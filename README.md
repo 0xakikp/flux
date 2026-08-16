@@ -12,6 +12,12 @@ A terminal-first download manager for macOS, Windows, and Linux. Download anythi
 - **Styled CLI** — ASCII banner, gradient headers, boxed panels, progress bars, emojis
 - **Browser Extension** — 1-click downloads & right-click context menu integration for Chrome, Firefox, Edge, and Brave
 - **Browser cookies** — Use `--cookies-from-browser chrome|firefox|safari|edge|brave` for private/protected downloads
+- **Tor routing** — `--tor` per download, `KELEX_TOR_DEFAULT` global, and smart auto-retry through Tor on geo-block/anti-bot failures
+- **RSS auto-downloader** — Feeds + regex rules auto-queue matching torrents (`kelex rss ...`)
+- **Per-site credentials** — Stored username/password auto-applied to yt-dlp downloads (`kelex creds ...`)
+- **Duplicate detection** — Same URL or magnet infohash is skipped unless `--force`
+- **Auto-retry + YouTube anti-bot fallback** — `KELEX_MAX_RETRIES`, android player client fallback
+- **Per-download logs** — `kelex logs <id>` shows backend output for a download
 - **One-click open** — Open downloaded files or their folders straight from the terminal
 - **Exact errors** — Full backend error messages, with `--debug` for stack traces
 - **Clipboard monitoring** — Auto-detects URLs and adds to queue
@@ -112,6 +118,14 @@ Opens the live dashboard across the whole terminal. Press `Ctrl+C` to exit.
 ./kelex download "https://youtube.com/watch?v=..." --cookies-from-browser chrome
 ./kelex youtube download "https://youtube.com/watch?v=..." --cookies-from-browser firefox
 
+# Route a download through a proxy or Tor
+./kelex download "https://example.com/file.zip" --proxy "socks5://127.0.0.1:9050"
+./kelex download "https://example.com/file.zip" --tor
+
+# Force-add a duplicate URL / override torrent seed time
+./kelex download "https://example.com/file.zip" --force
+./kelex torrent "magnet:?xt=..." --seed-time 60
+
 # Open downloaded files / folders
 ./kelex open <id>
 ./kelex open-dir [id]
@@ -139,6 +153,20 @@ kelex youtube info <url>      # Show YouTube video info
 kelex youtube search <query>  # Search YouTube
 kelex youtube download <url>  # Add a YouTube download
 kelex torrent <url>           # Add a torrent or magnet link
+kelex logs <id>               # Show backend logs for a download
+kelex clear <status>          # Bulk-remove downloads by status (completed, error, ...)
+kelex tor                     # Show Tor SOCKS5 status
+kelex storage                 # Show disk usage breakdown (video/audio/image/other)
+kelex rss feeds               # List RSS auto-downloader feeds
+kelex rss add-feed <name> <url> [--interval <mins>]
+kelex rss remove-feed <id>
+kelex rss check <feedId>      # Force an immediate feed check
+kelex rss rules               # List RSS matching rules
+kelex rss add-rule <pattern> [--feed <feedId>]
+kelex rss remove-rule <id>
+kelex creds list              # List per-site credentials (passwords never shown)
+kelex creds set <domain> <username> <password>
+kelex creds remove <domain>
 kelex files                   # List downloaded files
 kelex file-delete <name>      # Delete a downloaded file
 kelex stats                   # Show download statistics
@@ -219,6 +247,7 @@ Kelex includes a native **Manifest V3 Web Extension** located in the `extension/
 
 ### Features
 - ⚡ **1-Click Download Current Tab**: Click the extension icon on any YouTube video, direct file, or web page to queue it instantly.
+- 🎬 **Media Sniffer**: Detects video/audio/stream (HLS/DASH) requests on the page, shows a per-tab badge count, and lists them in the popup with 1-click download buttons.
 - 🖱️ **Context Menu**: Right-click any link, video, audio, or image $\rightarrow$ **"⬇️ Download with Kelex"**.
 - 🔐 **Session Cookie Forwarding**: Automatically forwards current session cookies for private, paywalled, or age-restricted downloads.
 - 🟢 **Live Backend Status & Speed**: Shows real-time backend connection status, active count, and download speeds.
@@ -228,20 +257,30 @@ Kelex includes a native **Manifest V3 Web Extension** located in the `extension/
 | Method | Endpoint | Description |
 |--------|----------|-------------|
 | GET | `/health` | Health check |
-| POST | `/api/v1/downloads` | Start download |
+| POST | `/api/v1/downloads` | Start download (accepts `proxy`, `seedTime`, `force`; returns `{duplicate:true}` if already queued) |
 | GET | `/api/v1/downloads` | List all downloads |
 | GET | `/api/v1/downloads/stats` | Download statistics |
 | POST | `/api/v1/downloads/:id/pause` | Pause download |
 | POST | `/api/v1/downloads/:id/resume` | Resume download |
 | POST | `/api/v1/downloads/:id/cancel` | Cancel download |
 | POST | `/api/v1/downloads/:id/retry` | Retry failed download |
+| GET | `/api/v1/downloads/:id/logs` | Rolling per-download log buffer (last 200 lines) |
+| POST | `/api/v1/downloads/clear` | Bulk-remove downloads by status `{ "status": "completed" }` |
 | DELETE | `/api/v1/downloads/:id` | Remove download |
 | POST | `/api/v1/torrents/add` | Add magnet/torrent |
 | GET | `/api/v1/youtube/info?url=` | YouTube video info |
 | GET | `/api/v1/youtube/search?q=` | YouTube search |
 | POST | `/api/v1/convert` | Convert video/audio |
-| GET | `/api/v1/files/` | List downloaded files |
+| GET/POST/PATCH/DELETE | `/api/v1/rss/feeds[/:id]` | RSS auto-downloader feeds |
+| POST | `/api/v1/rss/feeds/:id/check` | Force an immediate feed check |
+| GET/POST/PATCH/DELETE | `/api/v1/rss/rules[/:id]` | RSS regex matching rules |
+| GET/POST/DELETE | `/api/v1/settings/credentials[/:domain]` | Per-site credentials (passwords never returned) |
+| GET | `/api/v1/files/` | List downloaded files (includes category folders) |
 | GET | `/api/v1/files/download/:name` | Download a file |
+| GET | `/api/v1/files/stream/:path` | Stream a file inline with HTTP Range support |
+| GET | `/api/v1/files/thumbnail/:id` | Auto-extracted video thumbnail (JPEG) |
+| GET | `/api/v1/system/storage/breakdown` | Disk usage bucketed by video/audio/image/other |
+| GET | `/api/v1/system/tor/status` | Tor SOCKS5 availability probe |
 | DELETE | `/api/v1/files/:name` | Delete a file |
 | WS | `/ws/progress` | Real-time progress |
 
@@ -268,6 +307,15 @@ Run any command with `--debug` to see:
 | `NODE_ENV` | `development` | Runtime environment |
 | `KELEX_DEFAULT_BROWSER` | — | Default browser for `--cookies-from-browser` (e.g. `chrome`, `firefox`, `safari`, `edge`, `brave`) |
 | `MAX_CONCURRENT` | `5` | Maximum simultaneous downloads |
+| `KELEX_MAX_RETRIES` | `3` | Auto-retry attempts per failed download |
+| `KELEX_SEED_TIME` | `0` | Torrent seeding time in minutes (`0` = stop immediately) |
+| `KELEX_MAX_UPLOAD` | `1K` | Torrent upload limit (aria2c format, e.g. `500K`, `2M`) |
+| `KELEX_TOR_PROXY` | `socks5://127.0.0.1:9050` | Tor SOCKS5 address used for `useTor` downloads and smart Tor retry |
+| `KELEX_TOR_DEFAULT` | — | Set to `true` to route every download through Tor by default |
+
+New download options (POST `/api/v1/downloads` body): `proxy` (SOCKS5/HTTP proxy per download, e.g. `socks5://127.0.0.1:9050`), `useTor` (route via Tor), `seedTime` (per-download seeding override), `force` (bypass duplicate detection).
+
+**Smart Tor retry:** when a download fails with a geo-block / anti-bot signal (403, 429, SSL, captcha, "not available in your country", etc.), Kelex waits for the Tor SOCKS5 port (up to 90s) and retries the download through Tor automatically. YouTube downloads additionally switch to the android player client on Tor retry. Check Tor availability at `GET /api/v1/system/tor/status`.
 
 ## License
 

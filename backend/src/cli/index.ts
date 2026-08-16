@@ -32,6 +32,20 @@ import {
   changeTheme,
   searchTorrentsCLI,
   convertMediaCLI,
+  showDownloadLogs,
+  clearDownloads,
+  showTorStatus,
+  showStorageBreakdown,
+  listRssFeeds,
+  addRssFeed,
+  removeRssFeed,
+  checkRssFeed,
+  listRssRules,
+  addRssRule,
+  removeRssRule,
+  listCredentials,
+  setCredential,
+  removeCredential,
 } from './commands/index.js';
 
 const program = new Command();
@@ -51,9 +65,21 @@ program
   .option('-t, --type <type>', 'download type (http, youtube, magnet, torrent)')
   .option('-n, --filename <name>', 'custom filename')
   .option('--cookies-from-browser <browser>', 'browser to load cookies from (chrome, firefox, safari, edge, brave)')
+  .option('--proxy <proxy>', 'proxy URL (e.g. http://127.0.0.1:8080)')
+  .option('--tor', 'route download through Tor')
+  .option('--seed-time <minutes>', 'minutes to keep seeding after completion', (v: string) => Number(v))
+  .option('--force', 'add even if the URL/magnet is already queued')
   .action(async (url, options) => {
     await ensureBackend();
-    await addDownload(url, options.type, options.filename, options.cookiesFromBrowser);
+    await addDownload(url, {
+      type: options.type,
+      filename: options.filename,
+      cookiesFromBrowser: options.cookiesFromBrowser,
+      proxy: options.proxy,
+      useTor: options.tor,
+      seedTime: options.seedTime,
+      force: options.force,
+    });
   });
 
 program
@@ -276,6 +302,127 @@ program
   .action(async (id, format) => {
     await ensureBackend();
     await convertMediaCLI(id, format || 'mp3');
+  });
+
+program
+  .command('logs <id>')
+  .description('Show recent yt-dlp/aria2c log output for a download')
+  .action(async (id) => {
+    await ensureBackend();
+    await showDownloadLogs(id);
+  });
+
+program
+  .command('clear <status>')
+  .description('Clear all downloads with a status (queued, downloading, paused, completed, error, converting, seeding)')
+  .action(async (status) => {
+    await ensureBackend();
+    await clearDownloads(status);
+  });
+
+program
+  .command('tor')
+  .description('Show Tor proxy status')
+  .action(async () => {
+    await ensureBackend();
+    await showTorStatus();
+  });
+
+program
+  .command('storage')
+  .description('Show storage breakdown by file type')
+  .action(async () => {
+    await ensureBackend();
+    await showStorageBreakdown();
+  });
+
+const rss = program.command('rss').description('RSS feed auto-download management');
+
+rss
+  .command('feeds')
+  .description('List RSS feeds')
+  .action(async () => {
+    await ensureBackend();
+    await listRssFeeds();
+  });
+
+rss
+  .command('add-feed <name> <url>')
+  .description('Add an RSS feed')
+  .option('--interval <mins>', 'check interval in minutes', (v: string) => Number(v))
+  .option('--disabled', 'add feed in disabled state')
+  .action(async (name, url, options) => {
+    await ensureBackend();
+    await addRssFeed(name, url, options.interval, options.disabled);
+  });
+
+rss
+  .command('remove-feed <id>')
+  .description('Remove an RSS feed')
+  .action(async (id) => {
+    await ensureBackend();
+    await removeRssFeed(id);
+  });
+
+rss
+  .command('check <feedId>')
+  .description('Force-check a feed for new matching items')
+  .action(async (feedId) => {
+    await ensureBackend();
+    await checkRssFeed(feedId);
+  });
+
+rss
+  .command('rules')
+  .description('List RSS auto-download rules')
+  .action(async () => {
+    await ensureBackend();
+    await listRssRules();
+  });
+
+rss
+  .command('add-rule <pattern>')
+  .description('Add an RSS auto-download rule (regex or plain text match)')
+  .option('--feed <feedId>', 'scope rule to a specific feed')
+  .option('--disabled', 'add rule in disabled state')
+  .action(async (pattern, options) => {
+    await ensureBackend();
+    await addRssRule(pattern, options.feed, options.disabled);
+  });
+
+rss
+  .command('remove-rule <id>')
+  .description('Remove an RSS rule')
+  .action(async (id) => {
+    await ensureBackend();
+    await removeRssRule(id);
+  });
+
+const creds = program.command('creds').description('Saved site credentials management');
+
+creds
+  .command('list')
+  .description('List saved credentials (domains and usernames)')
+  .action(async () => {
+    await ensureBackend();
+    await listCredentials();
+  });
+
+creds
+  .command('set <domain> <username> <password>')
+  .description('Save credentials for a domain')
+  .action(async (domain, username, password) => {
+    await ensureBackend();
+    await setCredential(domain, username, password);
+  });
+
+creds
+  .command('remove <domain>')
+  .alias('rm')
+  .description('Remove saved credentials for a domain')
+  .action(async (domain) => {
+    await ensureBackend();
+    await removeCredential(domain);
   });
 
 const server = program.command('server').description('Backend server management');

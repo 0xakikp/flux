@@ -1,29 +1,59 @@
 import type { FastifyInstance } from 'fastify';
 import { execSync } from 'child_process';
-import { statfs } from 'fs/promises';
+import { readdir, stat, statfs } from 'fs/promises';
 import os from 'os';
-import { join } from 'path';
+import { join, extname } from 'path';
 import { downloadManager } from '../services/download-manager.js';
+
+const DOWNLOAD_DIR = process.env.DOWNLOAD_DIR || join(os.homedir(), 'kelex-downloads');
+
+const breakdownBuckets: Record<string, string[]> = {
+  video: ['.mp4', '.mkv', '.webm', '.avi', '.mov', '.m4v', '.flv'],
+  audio: ['.mp3', '.flac', '.wav', '.aac', '.m4a', '.ogg', '.opus'],
+  image: ['.jpg', '.jpeg', '.png', '.gif', '.webp', '.svg'],
+};
+
+async function walkSizes(dir: string, acc: Record<string, { bytes: number; count: number }>) {
+  let entries;
+  try {
+    entries = await readdir(dir, { withFileTypes: true });
+  } catch {
+    return;
+  }
+  for (const entry of entries) {
+    const path = join(dir, entry.name);
+    if (entry.isDirectory()) {
+      if (entry.name === '.kelex') continue; // internal state/thumbnails
+      await walkSizes(path, acc);
+    } else if (entry.isFile()) {
+      const ext = extname(entry.name).toLowerCase();
+      const bucket = Object.keys(breakdownBuckets).find(k => breakdownBuckets[k].includes(ext)) || 'other';
+      try {
+        const s = await stat(path);
+        acc[bucket].bytes += s.size;
+        acc[bucket].count += 1;
+      } catch { /* skip unreadable */ }
+    }
+  }
+}
 
 export async function systemRoutes(fastify: FastifyInstance) {
   fastify.get('/system/info', async () => {
-    const totalMem = execSync('free -m | awk \'/Mem:/ {print $2}\'').toString().trim();
-    const usedMem = execSync('free -m | awk \'/Mem:/ {print $3}\'').toString().trim();
-    const loadAvg = execSync('cat /proc/loadavg').toString().trim().split(' ')[0];
-    const uptime = execSync('cat /proc/uptime').toString().trim().split(' ')[0];
-    const disk = await statfs(process.env.DOWNLOAD_DIR || join(os.homedir(), 'kelex-downloads')).catch(() => null);
+    const totalMem = os.totalmem() / (1024 * 1024);
+    const freeMem = os.freemem() / (1024 * 1024);
+    const disk = await statfs(DOWNLOAD_DIR).catch(() => null);
 
     return {
       platform: process.platform,
       nodeVersion: process.version,
-      uptime: Math.floor(parseFloat(uptime)),
+      uptime: Math.floor(os.uptime()),
       memory: {
-        total: parseInt(totalMem, 10),
-        used: parseInt(usedMem, 10),
-        free: parseInt(totalMem, 10) - parseInt(usedMem, 10),
+        total: Math.round(totalMem),
+        used: Math.round(totalMem - freeMem),
+        free: Math.round(freeMem),
       },
       cpu: {
-        loadAverage: parseFloat(loadAvg),
+        loadAverage: os.loadavg()[0],
         count: os.cpus().length,
       },
       disk: disk ? {
@@ -32,6 +62,25 @@ export async function systemRoutes(fastify: FastifyInstance) {
         used: disk.bsize * (disk.blocks - disk.bfree),
       } : null,
     };
+  });
+
+  // Storage usage of the download directory, bucketed by media type
+  fastify.get('/system/storage/breakdown', async () => {
+    const acc: Record<string, { bytes: number; count: number }> = {
+      video: { bytes: 0, count: 0 },
+      audio: { bytes: 0, count: 0 },
+      image: { bytes: 0, count: 0 },
+      other: { bytes: 0, count: 0 },
+    };
+    await walkSizes(DOWNLOAD_DIR, acc);
+    const totalBytes = Object.values(acc).reduce((s, b) => s + b.bytes, 0);
+    return { dir: DOWNLOAD_DIR, totalBytes, breakdown: acc };
+  });
+
+  // Tor availability: TCP-connect probe of the configured SOCKS5 port
+  fastify.get('/system/tor/status', async () => {
+    const running = await downloadManager.checkTor();
+    return { running, proxy: downloadManager.getTorProxy() };
   });
 
   fastify.get('/system/config', async () => {

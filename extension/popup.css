@@ -302,3 +302,86 @@ body {
 .toast.hidden {
   display: none;
 }
+
+/* Detected Media */
+.media-empty {
+  font-size: 11px;
+  color: #64748b;
+  text-align: center;
+  padding: 10px 0;
+}
+
+.media-empty.hidden {
+  display: none;
+}
+
+.media-list {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  max-height: 220px;
+  overflow-y: auto;
+}
+
+.media-item {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  background: rgba(0, 0, 0, 0.25);
+  border: 1px solid rgba(255, 255, 255, 0.06);
+  border-radius: 8px;
+  padding: 7px 8px;
+}
+
+.media-chip {
+  flex-shrink: 0;
+}
+
+.media-chip.video {
+  background: rgba(10, 132, 255, 0.2);
+  color: #0A84FF;
+}
+
+.media-chip.audio {
+  background: rgba(48, 209, 88, 0.2);
+  color: #30d158;
+}
+
+.media-chip.stream {
+  background: rgba(175, 82, 222, 0.2);
+  color: #AF52DE;
+}
+
+.media-info {
+  flex: 1;
+  min-width: 0;
+}
+
+.media-name {
+  font-size: 11px;
+  font-weight: 600;
+  color: #f8fafc;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.media-meta {
+  font-size: 9px;
+  color: #64748b;
+  margin-top: 1px;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.media-btn {
+  padding: 5px 9px;
+  font-size: 12px;
+  flex-shrink: 0;
+}
+
+.media-btn:disabled {
+  opacity: 0.5;
+  cursor: default;
+}

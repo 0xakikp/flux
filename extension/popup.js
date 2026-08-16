@@ -4,13 +4,15 @@ let currentTab = null;
 
 document.addEventListener('DOMContentLoaded', async () => {
   initSettings();
-  detectCurrentTab();
+  await detectCurrentTab();
   checkBackendHealth();
   fetchStats();
+  loadSniffedMedia();
 
   setInterval(() => {
     checkBackendHealth();
     fetchStats();
+    loadSniffedMedia();
   }, 2000);
 
   // Bind Buttons
@@ -215,4 +217,108 @@ function initSettings() {
   toggle.addEventListener('change', () => {
     chrome.storage.local.set({ forwardCookies: toggle.checked });
   });
+}
+
+// ── Detected Media (sniffer) ──
+let lastMediaJson = '';
+
+async function loadSniffedMedia() {
+  if (!currentTab || currentTab.id === undefined) return;
+
+  try {
+    const res = await chrome.runtime.sendMessage({ action: 'getSniffedMedia', tabId: currentTab.id });
+    const entries = (res && res.entries) || [];
+    const json = JSON.stringify(entries);
+    if (json === lastMediaJson) return; // avoid re-render churn
+    lastMediaJson = json;
+    renderMediaList(entries);
+  } catch {
+    // Background service worker not ready yet — retry on next tick
+  }
+}
+
+function renderMediaList(entries) {
+  const list = document.getElementById('media-list');
+  const empty = document.getElementById('media-empty');
+  const count = document.getElementById('media-count');
+
+  count.textContent = String(entries.length);
+  list.innerHTML = '';
+
+  if (entries.length === 0) {
+    empty.classList.remove('hidden');
+    return;
+  }
+  empty.classList.add('hidden');
+
+  for (const entry of entries) {
+    const row = document.createElement('div');
+    row.className = 'media-item';
+
+    const chip = document.createElement('span');
+    const kind = (entry.kind || 'VIDEO').toLowerCase();
+    chip.className = `badge media-chip ${kind}`;
+    chip.textContent = entry.kind || 'VIDEO';
+
+    const info = document.createElement('div');
+    info.className = 'media-info';
+
+    const name = document.createElement('div');
+    name.className = 'media-name';
+    name.textContent = entry.filename || 'media';
+    name.title = entry.url;
+
+    const meta = document.createElement('div');
+    meta.className = 'media-meta';
+    meta.textContent = [formatBytes(entry.size), entry.type].filter(Boolean).join(' · ');
+
+    info.appendChild(name);
+    info.appendChild(meta);
+
+    const btn = document.createElement('button');
+    btn.className = 'btn btn-secondary media-btn';
+    btn.textContent = '⬇️';
+    btn.title = 'Download with Kelex';
+    btn.addEventListener('click', () => handleSniffedDownload(entry, btn));
+
+    row.appendChild(chip);
+    row.appendChild(info);
+    row.appendChild(btn);
+    list.appendChild(row);
+  }
+}
+
+// Send a sniffed media URL through the existing background sendDownload flow.
+// Passing the page tab keeps cookie forwarding working in background.js.
+async function handleSniffedDownload(entry, btn) {
+  btn.disabled = true;
+  try {
+    const res = await chrome.runtime.sendMessage({
+      action: 'sendDownload',
+      url: entry.url,
+      tab: currentTab,
+    });
+    if (res && res.success) {
+      showToast('✓ Sent to Kelex', 'success');
+      fetchStats();
+    } else {
+      showToast(`✕ Failed: ${(res && res.error) || 'Unknown error'}`, 'error');
+    }
+  } catch {
+    showToast('✕ Cannot reach background worker', 'error');
+  } finally {
+    btn.disabled = false;
+  }
+}
+
+function formatBytes(bytes) {
+  if (!bytes || bytes <= 0) return '';
+  const units = ['B', 'KB', 'MB', 'GB'];
+  let i = 0;
+  let v = bytes;
+  while (v >= 1024 && i < units.length - 1) {
+    v /= 1024;
+    i++;
+  }
+  return `${v.toFixed(i === 0 || v >= 100 ? 0 : 1)} ${units[i]}`;
 }

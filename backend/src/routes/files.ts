@@ -1,8 +1,25 @@
 import type { FastifyInstance } from 'fastify';
 import { readdir, stat, unlink, access } from 'fs/promises';
-import { join, extname } from 'path';
+import { createReadStream } from 'fs';
+import os from 'os';
+import { join, extname, resolve, sep } from 'path';
 
-const DOWNLOAD_DIR = process.env.DOWNLOAD_DIR || '/opt/kelex-downloads';
+const DOWNLOAD_DIR = process.env.DOWNLOAD_DIR || join(os.homedir(), 'kelex-downloads');
+const THUMB_DIR = join(DOWNLOAD_DIR, '.kelex', 'thumbnails');
+
+const mimeByExt: Record<string, string> = {
+  '.mp4': 'video/mp4', '.mkv': 'video/x-matroska', '.webm': 'video/webm', '.avi': 'video/x-msvideo', '.mov': 'video/quicktime', '.m4v': 'video/mp4',
+  '.mp3': 'audio/mpeg', '.flac': 'audio/flac', '.aac': 'audio/aac', '.wav': 'audio/wav', '.m4a': 'audio/mp4', '.ogg': 'audio/ogg',
+  '.jpg': 'image/jpeg', '.jpeg': 'image/jpeg', '.png': 'image/png', '.gif': 'image/gif', '.webp': 'image/webp',
+  '.pdf': 'application/pdf',
+};
+
+// Resolves a user-supplied name inside DOWNLOAD_DIR, guarding against path traversal.
+function safePath(name: string): string | null {
+  const root = resolve(DOWNLOAD_DIR);
+  const target = resolve(root, name);
+  return target === root || target.startsWith(root + sep) ? target : null;
+}
 
 const fileTypeMap: Record<string, string> = {
   '.mp4': 'video', '.mkv': 'video', '.avi': 'video', '.webm': 'video', '.mov': 'video',
@@ -17,16 +34,26 @@ const fileTypeMap: Record<string, string> = {
 export async function fileRoutes(fastify: FastifyInstance) {
   fastify.get('/', async () => {
     const files: any[] = [];
-    try {
-      const entries = await readdir(DOWNLOAD_DIR);
+
+    // Walk one level deep so category folders (Videos/, Audio/, converted/, ...) are included
+    async function collect(dir: string, prefix: string) {
+      let entries: string[];
+      try {
+        entries = await readdir(dir);
+      } catch {
+        return;
+      }
       for (const entry of entries) {
-        const path = join(DOWNLOAD_DIR, entry);
+        if (!prefix && entry === '.kelex') continue; // internal state dir
+        const path = join(dir, entry);
         try {
           const s = await stat(path);
-          if (s.isFile()) {
+          if (s.isDirectory()) {
+            if (!prefix) await collect(path, entry); // descend one level
+          } else if (s.isFile()) {
             const ext = extname(entry).toLowerCase();
             files.push({
-              name: entry,
+              name: prefix ? `${prefix}/${entry}` : entry,
               size: s.size,
               type: fileTypeMap[ext] || 'unknown',
               modified: s.mtime.toISOString(),
@@ -35,37 +62,70 @@ export async function fileRoutes(fastify: FastifyInstance) {
           }
         } catch { /* skip unreadable */ }
       }
-    } catch { /* directory may not exist yet */ }
+    }
 
-    // Also check converted subdir
-    try {
-      const convertedDir = join(DOWNLOAD_DIR, 'converted');
-      const entries = await readdir(convertedDir);
-      for (const entry of entries) {
-        const path = join(convertedDir, entry);
-        try {
-          const s = await stat(path);
-          if (s.isFile()) {
-            const ext = extname(entry).toLowerCase();
-            files.push({
-              name: entry,
-              size: s.size,
-              type: fileTypeMap[ext] || 'unknown',
-              modified: s.mtime.toISOString(),
-              path,
-            });
-          }
-        } catch { /* skip */ }
-      }
-    } catch { /* converted dir may not exist */ }
+    await collect(DOWNLOAD_DIR, '');
 
     return { total: files.length, files: files.sort((a, b) => new Date(b.modified).getTime() - new Date(a.modified).getTime()) };
   });
 
-  fastify.get('/download/:name', async (request, reply) => {
-    const { name } = request.params as { name: string };
+  // Inline streaming with HTTP Range support (for in-browser playback). Supports
+  // nested paths like "Videos/movie.mp4" since downloads land in category folders.
+  fastify.get('/stream/*', async (request, reply) => {
+    const name = (request.params as { '*': string })['*'];
+    const path = safePath(decodeURIComponent(name));
+    if (!path) return reply.status(403).send({ error: 'Invalid path' });
+
+    const s = await stat(path).catch(() => null);
+    if (!s || !s.isFile()) return reply.status(404).send({ error: 'File not found' });
+
+    const contentType = mimeByExt[extname(path).toLowerCase()] || 'application/octet-stream';
+    const range = request.headers.range;
+
+    if (range) {
+      const match = range.match(/bytes=(\d*)-(\d*)/);
+      if (match) {
+        const start = match[1] ? parseInt(match[1], 10) : 0;
+        const end = match[2] ? Math.min(parseInt(match[2], 10), s.size - 1) : s.size - 1;
+        if (start >= s.size || start > end) {
+          return reply.status(416).header('Content-Range', `bytes */${s.size}`).send();
+        }
+        reply.status(206).headers({
+          'Content-Range': `bytes ${start}-${end}/${s.size}`,
+          'Accept-Ranges': 'bytes',
+          'Content-Length': end - start + 1,
+          'Content-Type': contentType,
+        });
+        return reply.send(createReadStream(path, { start, end }));
+      }
+    }
+
+    reply.headers({
+      'Content-Length': s.size,
+      'Content-Type': contentType,
+      'Accept-Ranges': 'bytes',
+    });
+    return reply.send(createReadStream(path));
+  });
+
+  // Auto-extracted video thumbnails (written by the download manager on completion)
+  fastify.get('/thumbnail/:id', async (request, reply) => {
+    const { id } = request.params as { id: string };
+    if (!/^[a-zA-Z0-9-]+$/.test(id)) return reply.status(400).send({ error: 'Invalid id' });
+    const path = join(THUMB_DIR, `${id}.jpg`);
+    try {
+      await access(path);
+      return reply.type('image/jpeg').send(createReadStream(path));
+    } catch {
+      return reply.status(404).send({ error: 'Thumbnail not found' });
+    }
+  });
+
+  fastify.get('/download/*', async (request, reply) => {
+    const name = (request.params as { '*': string })['*'];
     const decoded = decodeURIComponent(name);
-    const path = join(DOWNLOAD_DIR, decoded);
+    const path = safePath(decoded);
+    if (!path) return reply.status(403).send({ error: 'Invalid path' });
     try {
       await access(path);
       return reply.sendFile(decoded, DOWNLOAD_DIR);
@@ -74,10 +134,11 @@ export async function fileRoutes(fastify: FastifyInstance) {
     }
   });
 
-  fastify.delete('/:name', async (request, reply) => {
-    const { name } = request.params as { name: string };
+  fastify.delete('/*', async (request, reply) => {
+    const name = (request.params as { '*': string })['*'];
     const decoded = decodeURIComponent(name);
-    const path = join(DOWNLOAD_DIR, decoded);
+    const path = safePath(decoded);
+    if (!path) return reply.status(403).send({ error: 'Invalid path' });
     try {
       await unlink(path);
       return { success: true };

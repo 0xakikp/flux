@@ -23,6 +23,10 @@ export interface Download {
   format?: string;
   outputPath?: string;
   cookiesFromBrowser?: string;
+  proxy?: string;
+  useTor?: boolean;
+  seedTime?: number;
+  thumbnailPath?: string;
   seeds?: number;
   leechers?: number;
   peers?: number;
@@ -38,6 +42,9 @@ export interface DownloadCreateInput {
   quality?: string;
   format?: string;
   cookiesFromBrowser?: string;
+  proxy?: string;
+  useTor?: boolean;
+  seedTime?: number;
 }
 
 export interface DownloadUpdateInput {

@@ -92,20 +92,59 @@ export function renderDownloadCard(download: Download, title = 'Download Added')
   box(title, lines.join('\n'));
 }
 
+export interface AddDownloadOptions {
+  type?: string;
+  filename?: string;
+  cookiesFromBrowser?: string;
+  proxy?: string;
+  useTor?: boolean;
+  seedTime?: number;
+  force?: boolean;
+}
+
 export async function addDownload(
   url: string,
-  type?: string,
-  filename?: string,
-  cookiesFromBrowser?: string,
+  options: AddDownloadOptions = {},
 ): Promise<void> {
-  const inferredType = type || inferType(url);
-  const body: Record<string, string | undefined> = { url, type: inferredType };
-  if (filename) body.filename = filename;
-  if (cookiesFromBrowser) body.cookiesFromBrowser = cookiesFromBrowser;
+  const inferredType = options.type || inferType(url);
+  const body: Record<string, string | number | boolean | undefined> = { url, type: inferredType };
+  if (options.filename) body.filename = options.filename;
+  if (options.cookiesFromBrowser) body.cookiesFromBrowser = options.cookiesFromBrowser;
+  if (options.proxy) body.proxy = options.proxy;
+  if (options.useTor) body.useTor = true;
+  if (options.seedTime != null) body.seedTime = options.seedTime;
+  if (options.force) body.force = true;
 
-  const download: Download = await apiPost('/api/v1/downloads', body);
+  const res: { duplicate?: boolean; download?: Download } & Download = await apiPost('/api/v1/downloads', body);
   console.log();
-  renderDownloadCard(download, '✓ Download Started');
+
+  if (res.duplicate && res.download) {
+    const existing = res.download;
+    const color = statusColors[existing.status] || chalk.white;
+    console.log(chalk.yellow('⚠ Already in queue — duplicate skipped.'));
+    console.log(chalk.gray(`   Existing download: ${chalk.white(existing.filename || existing.url)}`));
+    console.log(`   ${color((existing.status || 'queued').toUpperCase())} · ${chalk.gray(existing.id)}`);
+    console.log(chalk.gray('   Use --force to add it anyway.'));
+    console.log();
+    return;
+  }
+
+  renderDownloadCard(res, '✓ Download Started');
+  console.log();
+}
+
+const CLEARABLE_STATUSES = ['queued', 'downloading', 'paused', 'completed', 'error', 'converting', 'seeding'] as const;
+
+export async function clearDownloads(status: string): Promise<void> {
+  if (!CLEARABLE_STATUSES.includes(status as (typeof CLEARABLE_STATUSES)[number])) {
+    console.log(chalk.red(`✕ Invalid status: ${status}`));
+    console.log(chalk.gray(`  Allowed: ${CLEARABLE_STATUSES.join(', ')}`));
+    return;
+  }
+
+  const data = await apiPost('/api/v1/downloads/clear', { status });
+  console.log();
+  console.log(chalk.cyan(`🗑 Cleared ${data.cleared ?? 0} ${status} download${data.cleared === 1 ? '' : 's'}.`));
   console.log();
 }
 

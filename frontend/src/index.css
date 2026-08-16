@@ -1,42 +1,141 @@
+@import url('https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700;800&family=JetBrains+Mono:wght@400;600&display=swap');
+
 :root {
-  --bg-app: #030303;
-  --text-main: #00ff66; /* Terminal Green */
-  --text-dim: #00aa44;
-  --text-white: #33ff77;
-  --text-muted: #4b5563;
-  
-  --primary: #00ff66;
-  --secondary: #33ff77;
-  --accent: #ff0055;
-  
-  --success: #00ff66;
-  --warning: #ffcc00;
-  --danger: #ff3333;
-  
-  --border-light: #112211;
-  --border-active: #00ff66;
+  /* Material You-inspired pitch-black (AMOLED) palette */
+  --bg: #000000;
+  --bg-elevated: #000000;
+  --surface: #000000;
+  --surface-2: #101010;
+  --surface-3: #1a1a1a;
+
+  --primary: #7c9eff;
+  --primary-container: #2e3f6e;
+  --on-primary: #0b1023;
+  --on-primary-container: #c9d6ff;
+
+  --secondary: #4fd8c4;
+  --secondary-container: #1e3f3a;
+
+  --danger: #ff6b6b;
+  --danger-container: #4a2028;
+  --warning: #ffc069;
+  --success: #52d273;
+
+  --text: #e8eaf2;
+  --text-muted: #9aa3b8;
+  --text-faint: #6b7387;
+
+  --outline: #2e2e2e;
+  --outline-soft: #222222;
+
+  /* Elevation shadows */
+  --shadow-1: 0 1px 2px rgba(0,0,0,.4), 0 1px 3px rgba(0,0,0,.3);
+  --shadow-2: 0 2px 6px rgba(0,0,0,.45), 0 4px 12px rgba(0,0,0,.3);
+  --shadow-3: 0 8px 24px rgba(0,0,0,.5);
+
+  --radius-sm: 8px;
+  --radius-md: 14px;
+  --radius-lg: 20px;
+  --radius-full: 999px;
 }
 
 * {
   box-sizing: border-box;
   margin: 0;
   padding: 0;
-  font-family: 'Fira Code', 'Courier New', Courier, monospace;
+}
+
+html, body {
+  height: 100%;
 }
 
 body {
-  background-color: var(--bg-app);
-  color: var(--text-main);
+  font-family: 'Inter', system-ui, -apple-system, sans-serif;
+  background: var(--bg);
+  color: var(--text);
   min-height: 100vh;
-  padding: 1.5rem;
+  -webkit-font-smoothing: antialiased;
 }
 
-/* Animations */
-@keyframes blink {
-  0%, 100% { opacity: 1; }
-  50% { opacity: 0; }
+code, .mono {
+  font-family: 'JetBrains Mono', monospace;
 }
 
-.cursor-blink {
-  animation: blink 1s infinite;
+::selection {
+  background: var(--primary-container);
+  color: var(--on-primary-container);
+}
+
+/* Scrollbar */
+::-webkit-scrollbar { width: 10px; height: 10px; }
+::-webkit-scrollbar-track { background: transparent; }
+::-webkit-scrollbar-thumb {
+  background: var(--surface-3);
+  border-radius: var(--radius-full);
+  border: 2px solid var(--bg);
+}
+::-webkit-scrollbar-thumb:hover { background: var(--outline); }
+
+/* Shared material interactions */
+@keyframes fadeUp {
+  from { opacity: 0; transform: translateY(12px); }
+  to   { opacity: 1; transform: translateY(0); }
+}
+
+@keyframes snackIn {
+  from { opacity: 0; transform: translate(-50%, 16px); }
+  to   { opacity: 1; transform: translate(-50%, 0); }
+}
+
+@keyframes pulseDot {
+  0%, 100% { box-shadow: 0 0 0 0 rgba(82, 210, 115, .5); }
+  50%      { box-shadow: 0 0 0 6px rgba(82, 210, 115, 0); }
+}
+
+@keyframes pulseDotOff {
+  0%, 100% { box-shadow: 0 0 0 0 rgba(255, 107, 107, .5); }
+  50%      { box-shadow: 0 0 0 6px rgba(255, 107, 107, 0); }
+}
+
+/* Moving barber-pole stripes on active progress bars */
+@keyframes barberpole {
+  from { background-position: 0 0, 0 0; }
+  to   { background-position: 0 0, 32px 0; }
+}
+
+/* Glow pulse on the progress fill of an active download */
+@keyframes progressGlow {
+  0%, 100% { box-shadow: 0 0 4px rgba(124, 158, 255, .4); }
+  50%      { box-shadow: 0 0 14px rgba(124, 158, 255, .8); }
+}
+
+/* Slow gradient drift on the brand icon */
+@keyframes gradientDrift {
+  0%, 100% { background-position: 0% 50%; }
+  50%      { background-position: 100% 50%; }
+}
+
+/* Gentle float for the empty-state icon */
+@keyframes floatY {
+  0%, 100% { transform: translateY(0); }
+  50%      { transform: translateY(-6px); }
+}
+
+/* Number tick on stat cards when values change */
+@keyframes statPop {
+  0%   { transform: scale(1); }
+  40%  { transform: scale(1.12); }
+  100% { transform: scale(1); }
+}
+
+@keyframes spin {
+  to { transform: rotate(360deg); }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  *, *::before, *::after {
+    animation-duration: .01ms !important;
+    animation-iteration-count: 1 !important;
+    transition-duration: .01ms !important;
+  }
 }

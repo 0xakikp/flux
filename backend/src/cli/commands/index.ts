@@ -13,3 +13,7 @@ export * from './limit.js';
 export * from './theme.js';
 export * from './search.js';
 export * from './convert.js';
+export * from './logs.js';
+export * from './system.js';
+export * from './rss.js';
+export * from './creds.js';

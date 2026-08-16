@@ -27,6 +27,20 @@ import {
   searchTorrentsCLI,
   convertMediaCLI,
   installExtension,
+  showDownloadLogs,
+  clearDownloads,
+  showTorStatus,
+  showStorageBreakdown,
+  listRssFeeds,
+  addRssFeed,
+  removeRssFeed,
+  checkRssFeed,
+  listRssRules,
+  addRssRule,
+  removeRssRule,
+  listCredentials,
+  setCredential,
+  removeCredential,
 } from './commands/index.js';
 
 const COMMANDS = [
@@ -35,10 +49,13 @@ const COMMANDS = [
   'pause', 'resume', 'cancel', 'stop', 'retry', 'remove', 'rm', 'delete',
   'youtube info', 'youtube search', 'youtube download',
   'torrent add', 'search',
-  'limit', 'convert',
+  'limit', 'convert', 'logs',
   'theme', 'extension',
   'files', 'file delete',
-  'stats', 'status', 's',
+  'stats', 'status', 's', 'tor', 'storage',
+  'rss feeds', 'rss add-feed', 'rss remove-feed', 'rss check',
+  'rss rules', 'rss add-rule', 'rss remove-rule',
+  'creds list', 'creds set', 'creds remove',
   'info', 'config', 'open', 'open-dir', 'od',
   'watch', 'clear', 'help', 'quit', 'exit',
 ];
@@ -53,6 +70,18 @@ function printHelp(): void {
     ['search <query>', 'Search public torrents directly'],
     ['torrent add <magnet>', 'Add magnet link or torrent'],
     ['convert <id> <format>', 'Convert video to MP3 or 720p/1080p MP4'],
+    ['logs <id>', 'Show recent downloader log output'],
+    ['clear <status>', 'Bulk-clear downloads by status (completed, error, ...)'],
+    ['tor', 'Show Tor proxy status'],
+    ['storage', 'Show storage breakdown by file type'],
+    ['rss feeds / rules', 'List RSS feeds and auto-download rules'],
+    ['rss add-feed <name> <url>', 'Add an RSS feed'],
+    ['rss add-rule <pattern>', 'Add an RSS auto-download rule'],
+    ['rss check <feedId>', 'Force-check a feed'],
+    ['rss remove-feed / remove-rule', 'Remove a feed or rule by id'],
+    ['creds list', 'List saved site credentials'],
+    ['creds set <domain> <user> <pass>', 'Save credentials for a domain'],
+    ['creds remove <domain>', 'Remove saved credentials'],
     ['limit <speed>', 'Set speed limit (e.g. 5M, 500K, or off)'],
     ['theme [name]', 'Switch UI theme (cyber, dracula, matrix, nord, sunset)'],
     ['extension install', 'Auto-load extension in Brave/Chrome/Edge'],
@@ -88,11 +117,18 @@ export async function executeLine(line: string): Promise<boolean> {
     switch (cmd.toLowerCase()) {
       case 'download':
       case 'dl': {
-        if (!args[0]) { console.log(chalk.yellow('Usage: download <url> [--cookies-from-browser <browser>]')); break; }
+        if (!args[0]) { console.log(chalk.yellow('Usage: download <url> [--cookies-from-browser <browser>] [--proxy <proxy>] [--tor] [--seed-time <mins>] [--force]')); break; }
         const url = args[0];
         const cbIdx = args.indexOf('--cookies-from-browser');
-        const cookies = cbIdx >= 0 ? args[cbIdx + 1] : undefined;
-        await addDownload(url, undefined, undefined, cookies);
+        const proxyIdx = args.indexOf('--proxy');
+        const seedIdx = args.indexOf('--seed-time');
+        await addDownload(url, {
+          cookiesFromBrowser: cbIdx >= 0 ? args[cbIdx + 1] : undefined,
+          proxy: proxyIdx >= 0 ? args[proxyIdx + 1] : undefined,
+          useTor: args.includes('--tor'),
+          seedTime: seedIdx >= 0 ? Number(args[seedIdx + 1]) : undefined,
+          force: args.includes('--force'),
+        });
         break;
       }
 
@@ -235,8 +271,70 @@ export async function executeLine(line: string): Promise<boolean> {
         await showStatusLive();
         break;
 
+      case 'logs':
+        if (!args[0]) { console.log(chalk.yellow('Usage: logs <id>')); break; }
+        await showDownloadLogs(args[0]);
+        break;
+
+      case 'tor':
+        await showTorStatus();
+        break;
+
+      case 'storage':
+        await showStorageBreakdown();
+        break;
+
+      case 'rss': {
+        const sub = args[0]?.toLowerCase();
+        if (sub === 'feeds') {
+          await listRssFeeds();
+        } else if (sub === 'add-feed') {
+          if (!args[1] || !args[2]) { console.log(chalk.yellow('Usage: rss add-feed <name> <url> [--interval <mins>] [--disabled]')); break; }
+          const intIdx = args.indexOf('--interval');
+          await addRssFeed(args[1], args[2], intIdx >= 0 ? Number(args[intIdx + 1]) : undefined, args.includes('--disabled'));
+        } else if (sub === 'remove-feed') {
+          if (!args[1]) { console.log(chalk.yellow('Usage: rss remove-feed <id>')); break; }
+          await removeRssFeed(args[1]);
+        } else if (sub === 'check') {
+          if (!args[1]) { console.log(chalk.yellow('Usage: rss check <feedId>')); break; }
+          await checkRssFeed(args[1]);
+        } else if (sub === 'rules') {
+          await listRssRules();
+        } else if (sub === 'add-rule') {
+          if (!args[1]) { console.log(chalk.yellow('Usage: rss add-rule <pattern> [--feed <feedId>] [--disabled]')); break; }
+          const feedIdx = args.indexOf('--feed');
+          await addRssRule(args[1], feedIdx >= 0 ? args[feedIdx + 1] : undefined, args.includes('--disabled'));
+        } else if (sub === 'remove-rule') {
+          if (!args[1]) { console.log(chalk.yellow('Usage: rss remove-rule <id>')); break; }
+          await removeRssRule(args[1]);
+        } else {
+          console.log(chalk.yellow('Usage: rss <feeds|add-feed|remove-feed|check|rules|add-rule|remove-rule> ...'));
+        }
+        break;
+      }
+
+      case 'creds': {
+        const sub = args[0]?.toLowerCase();
+        if (sub === 'list') {
+          await listCredentials();
+        } else if (sub === 'set') {
+          if (!args[1] || !args[2] || !args[3]) { console.log(chalk.yellow('Usage: creds set <domain> <username> <password>')); break; }
+          await setCredential(args[1], args[2], args[3]);
+        } else if (sub === 'remove' || sub === 'rm') {
+          if (!args[1]) { console.log(chalk.yellow('Usage: creds remove <domain>')); break; }
+          await removeCredential(args[1]);
+        } else {
+          console.log(chalk.yellow('Usage: creds <list|set|remove> ...'));
+        }
+        break;
+      }
+
       case 'clear':
-        console.clear();
+        if (args[0]) {
+          await clearDownloads(args[0]);
+        } else {
+          console.clear();
+        }
         break;
 
       case 'help':

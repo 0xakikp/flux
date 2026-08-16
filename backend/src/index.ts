@@ -11,6 +11,8 @@ import { torrentRoutes } from './routes/torrents.js';
 import { convertRoutes } from './routes/converter.js';
 import { systemRoutes } from './routes/system.js';
 import { fileRoutes } from './routes/files.js';
+import { rssRoutes } from './routes/rss.js';
+import { settingsRoutes } from './routes/settings.js';
 import { wsHandler } from './websocket/progress.js';
 
 const __filename = fileURLToPath(import.meta.url);
@@ -49,6 +51,8 @@ await app.register(torrentRoutes, { prefix: '/api/v1/torrents' });
 await app.register(convertRoutes, { prefix: '/api/v1/convert' });
 await app.register(systemRoutes, { prefix: '/api/v1' });
 await app.register(fileRoutes, { prefix: '/api/v1/files' });
+await app.register(rssRoutes, { prefix: '/api/v1/rss' });
+await app.register(settingsRoutes, { prefix: '/api/v1/settings' });
 
 // Health check
 app.get('/health', async () => ({ status: 'ok', version: '2.0.0' }));

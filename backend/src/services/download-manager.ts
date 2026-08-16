@@ -4,9 +4,11 @@ import { mkdir, unlink, access, readdir, readFile, writeFile, rename } from 'fs/
 import { dirname, join, basename, extname } from 'path';
 import { Readable } from 'stream';
 import { finished } from 'stream/promises';
+import net from 'net';
 import os from 'os';
 import { v4 as uuidv4 } from 'uuid';
 import { logger } from '../utils/logger.js';
+import { credentialStore } from './credentials.js';
 import type { Download, DownloadCreateInput } from '../models/download.js';
 import { broadcastProgress } from '../websocket/progress.js';
 import { resolveBinary } from '../utils/dependencies.js';
@@ -18,6 +20,24 @@ async function fileExists(path: string): Promise<boolean> {
   } catch {
     return false;
   }
+}
+
+// TCP-connect probe of a proxy's host:port (used to check whether Tor is up)
+export function probeTcp(proxyUrl: string, timeoutMs = 3000): Promise<boolean> {
+  return new Promise((resolve) => {
+    try {
+      const u = new URL(proxyUrl);
+      const port = Number(u.port) || (u.protocol.startsWith('socks') ? 9050 : 8080);
+      const socket = net.connect({ host: u.hostname, port }, () => {
+        socket.destroy();
+        resolve(true);
+      });
+      socket.setTimeout(timeoutMs, () => { socket.destroy(); resolve(false); });
+      socket.on('error', () => { socket.destroy(); resolve(false); });
+    } catch {
+      resolve(false);
+    }
+  });
 }
 
 const DEFAULT_DOWNLOAD_DIR = process.env.DOWNLOAD_DIR || join(os.homedir(), 'kelex-downloads');
@@ -67,13 +87,67 @@ async function tryExtractArchive(outputPath: string): Promise<string | null> {
 }
 
 class DownloadManager {
+  private static MAX_LOG_LINES = 200;
   private downloads: Map<string, Download> = new Map();
   private activeProcesses: Map<string, ChildProcess> = new Map();
+  private logs: Map<string, string[]> = new Map();
+  private androidFallback: Set<string> = new Set();
+  private torRetried: Set<string> = new Set();
   private queue: string[] = [];
   private activeCount = 0;
   private loaded = false;
   private dirty = false;
   private speedLimitBps = 0; // 0 = unlimited
+  private maxRetries = Number(process.env.KELEX_MAX_RETRIES) || 3;
+  private torProxy = process.env.KELEX_TOR_PROXY || 'socks5://127.0.0.1:9050';
+  private torDefault = /^(1|true|yes)$/i.test(process.env.KELEX_TOR_DEFAULT || '');
+
+  getTorProxy(): string {
+    return this.torProxy;
+  }
+
+  private appendLog(id: string, chunk: string) {
+    const buf = this.logs.get(id) || [];
+    for (const line of chunk.split('\n')) {
+      if (line.trim()) buf.push(line.trimEnd());
+    }
+    while (buf.length > DownloadManager.MAX_LOG_LINES) buf.shift();
+    this.logs.set(id, buf);
+  }
+
+  getLogs(id: string): string[] {
+    return this.logs.get(id) || [];
+  }
+
+  // Poll the Tor SOCKS5 port until it accepts connections (or the timeout hits)
+  private async waitForTor(timeoutMs = 90000): Promise<boolean> {
+    const deadline = Date.now() + timeoutMs;
+    while (Date.now() < deadline) {
+      if (await probeTcp(this.torProxy)) return true;
+      await new Promise(r => setTimeout(r, 3000));
+    }
+    return false;
+  }
+
+  checkTor(): Promise<boolean> {
+    return probeTcp(this.torProxy);
+  }
+
+  private magnetInfoHash(url: string): string | null {
+    const match = url.match(/xt=urn:btih:([a-zA-Z0-9]+)/i);
+    return match ? match[1].toLowerCase() : null;
+  }
+
+  // Returns an existing non-terminal download for the same URL (or same magnet infohash)
+  findDuplicate(url: string): Download | undefined {
+    const hash = this.magnetInfoHash(url);
+    for (const d of this.downloads.values()) {
+      if (d.status === 'completed' || d.status === 'error') continue;
+      if (d.url === url) return d;
+      if (hash && this.magnetInfoHash(d.url) === hash) return d;
+    }
+    return undefined;
+  }
 
   constructor() {
     this.ensureDownloadDir();
@@ -224,6 +298,9 @@ class DownloadManager {
       quality: input.quality,
       format: input.format,
       cookiesFromBrowser: input.cookiesFromBrowser || process.env.KELEX_DEFAULT_BROWSER,
+      useTor: input.useTor || this.torDefault || undefined,
+      proxy: input.proxy || (input.useTor || this.torDefault ? this.torProxy : undefined),
+      seedTime: input.seedTime,
     };
 
     this.downloads.set(id, download);
@@ -268,19 +345,64 @@ class DownloadManager {
       }
       if ((download as any).status === 'completed' && download.outputPath) {
         await tryExtractArchive(download.outputPath);
+        this.extractThumbnail(download);
       }
     } catch (err: any) {
-      download.retries = (download.retries || 0) + 1;
-      if (download.retries <= 3) {
-        logger.warn({ id: download.id, err: err.message, retry: download.retries }, 'Download failed, auto-retrying');
+      // YouTube anti-bot fallback: on bot/auth signals, retry once via the
+      // android player client (no cookies), which bypasses most checks.
+      const botSignals = /sign in to confirm|not a bot|captcha|http error 403|forbidden|this video is private|cookies/i;
+      // Errors that suggest the download might succeed via Tor (geo-block, SSL, rate limit)
+      const torSignals = /ssl|certificate|403|access denied|geo|not available in your country|connection reset|unable to connect|network is unreachable|timed out|blocked|captcha|429|\bbot\b|sign in/i;
+      if (
+        download.type === 'youtube' &&
+        !this.androidFallback.has(download.id) &&
+        botSignals.test(err.message || '')
+      ) {
+        this.androidFallback.add(download.id);
+        logger.warn({ id: download.id }, 'YouTube anti-bot signal detected, retrying with android client');
         download.status = 'queued';
-        download.error = `Failed (retrying ${download.retries}/3): ${err.message}`;
+        download.error = 'Anti-bot check detected — retrying with alternate client...';
         this.queue.push(download.id);
-        setTimeout(() => this.processQueue(), 5000); // Wait 5s before processing queue again
+        this.sortQueue();
+        setTimeout(() => this.processQueue(), 2000);
+      } else if (
+        !download.proxy &&
+        !this.torRetried.has(download.id) &&
+        torSignals.test(err.message || '')
+      ) {
+        // Smart Tor retry: wait for the SOCKS5 port to accept connections, then
+        // re-queue through Tor. YouTube also gets the android client over Tor.
+        this.torRetried.add(download.id);
+        download.error = `Geo-block/anti-bot detected — waiting for Tor (${this.torProxy})...`;
+        this.broadcast(download);
+        if (await this.waitForTor()) {
+          download.proxy = this.torProxy;
+          download.useTor = true;
+          if (download.type === 'youtube') this.androidFallback.add(download.id);
+          logger.warn({ id: download.id }, 'Retrying download via Tor');
+          download.status = 'queued';
+          download.error = 'Retrying via Tor...';
+          this.queue.push(download.id);
+          this.sortQueue();
+          setTimeout(() => this.processQueue(), 1000);
+        } else {
+          download.status = 'error';
+          download.error = `${err.message} (Tor not reachable at ${this.torProxy})`;
+          logger.error({ id: download.id }, 'Tor retry aborted: Tor not reachable');
+        }
       } else {
-        download.status = 'error';
-        download.error = err.message || 'Download failed';
-        logger.error({ id: download.id, err }, 'Download failed after max retries');
+        download.retries = (download.retries || 0) + 1;
+        if (download.retries <= this.maxRetries) {
+          logger.warn({ id: download.id, err: err.message, retry: download.retries }, 'Download failed, auto-retrying');
+          download.status = 'queued';
+          download.error = `Failed (retrying ${download.retries}/${this.maxRetries}): ${err.message}`;
+          this.queue.push(download.id);
+          setTimeout(() => this.processQueue(), 5000); // Wait 5s before processing queue again
+        } else {
+          download.status = 'error';
+          download.error = err.message || 'Download failed';
+          logger.error({ id: download.id, err }, 'Download failed after max retries');
+        }
       }
     } finally {
       this.activeCount--;
@@ -363,13 +485,14 @@ class DownloadManager {
         '--summary-interval', '1',
         '--console-log-level', 'warn',
         '--download-result', 'hide',
-        '--continue', 'true',
+        '--continue=true',
         '--auto-file-renaming=false',
         '--file-allocation=none',
         '-d', dirname(outputPath),
         '-o', basename(outputPath),
         download.url,
       ];
+      if (download.proxy) args.splice(args.length - 1, 0, '--all-proxy', download.proxy);
 
       const proc = spawn(binary, args, { stdio: ['ignore', 'pipe', 'pipe'] });
       this.activeProcesses.set(download.id, proc);
@@ -379,6 +502,7 @@ class DownloadManager {
       // Parse real progress from aria2c stdout/stderr
       proc.stdout?.on('data', (data) => {
         const line = data.toString();
+        this.appendLog(download.id, line);
 
         // aria2c progress: [#abc123 42MiB/120MiB(35%) CN:4 DL:5.2MiB ETA:15s]
         const progressMatch = line.match(/\((\d+)%\)/);
@@ -419,6 +543,7 @@ class DownloadManager {
       proc.stderr?.on('data', (data) => {
         const str = data.toString();
         stderrOutput += str;
+        this.appendLog(download.id, str);
 
         // Also parse progress from stderr (aria2c outputs to stderr sometimes)
         const match = str.match(/\((\d+)%\)/);
@@ -562,11 +687,28 @@ class DownloadManager {
       '--user-agent', 'Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/122.0.0.0 Safari/537.36',
     ];
 
+    if (download.proxy) args.push('--proxy', download.proxy);
+
+    // Anti-bot fallback: retry through the android player client without cookies
+    const useAndroidClient = this.androidFallback.has(download.id);
+    if (useAndroidClient) {
+      args.push('--extractor-args', 'youtube:player_client=android');
+    }
+
+    // Stored per-site credentials (mirrors the cookie guard: skipped on android fallback)
+    if (!useAndroidClient) {
+      const creds = credentialStore.getForUrl(download.url);
+      if (creds) {
+        args.push('--username', creds.username, '--password', creds.password);
+        logger.info({ id: download.id, url: download.url, username: creds.username }, 'Applied stored site credentials for yt-dlp');
+      }
+    }
+
     // Cookie handling: if cookiesFromBrowser is a browser name (chrome, brave, etc.),
     // use --cookies-from-browser. If it's a cookie string from the extension,
     // write a Netscape cookie jar file for yt-dlp.
     let cookieJarPath: string | null = null;
-    if (download.cookiesFromBrowser) {
+    if (download.cookiesFromBrowser && !useAndroidClient) {
       const knownBrowsers = ['chrome', 'chromium', 'brave', 'firefox', 'edge', 'opera', 'safari', 'vivaldi'];
       if (knownBrowsers.includes(download.cookiesFromBrowser.toLowerCase())) {
         args.push('--cookies-from-browser', download.cookiesFromBrowser);
@@ -605,10 +747,15 @@ class DownloadManager {
       this.activeProcesses.set(download.id, proc);
 
       let stderrOutput = '';
-      proc.stderr?.on('data', (d) => { stderrOutput += d.toString(); });
+      proc.stderr?.on('data', (d) => {
+        const str = d.toString();
+        stderrOutput += str;
+        this.appendLog(download.id, str);
+      });
 
       proc.stdout?.on('data', (data) => {
         const line = data.toString();
+        this.appendLog(download.id, line);
         
         // Capture actual actual filename/path from yt-dlp
         const destMatch = line.match(/\[download\] Destination:\s+(.+)/) || 
@@ -714,17 +861,20 @@ class DownloadManager {
 
   private async downloadTorrent(download: Download, outputPath: string): Promise<void> {
     const binary = await resolveBinary('aria2c');
+    const seedTime = download.seedTime ?? (Number(process.env.KELEX_SEED_TIME) || 0);
+    const maxUpload = process.env.KELEX_MAX_UPLOAD || '1K';
     return new Promise((resolve, reject) => {
       const args = [
-        '--seed-time', '0',
-        '--max-upload-limit', '1K',
+        '--seed-time', String(seedTime),
+        '--max-upload-limit', maxUpload,
         '--summary-interval', '1',
-        '--continue', 'true',
+        '--continue=true',
         '--auto-file-renaming=false',
         '-d', dirname(outputPath),
         '-o', basename(outputPath),
         download.url,
       ];
+      if (download.proxy) args.splice(args.length - 1, 0, '--all-proxy', download.proxy);
 
       const proc = spawn(binary, args, { stdio: ['ignore', 'pipe', 'pipe'] });
       this.activeProcesses.set(download.id, proc);
@@ -742,6 +892,7 @@ class DownloadManager {
 
       proc.stderr?.on('data', (data) => {
         const line = data.toString();
+        this.appendLog(download.id, line);
         const match = line.match(/(\d+)%/);
         if (match) lastProgress = parseInt(match[1], 10);
         const seedMatch = line.match(/(?:seeders?|seeds?):\s*(\d+)/i);
@@ -769,6 +920,31 @@ class DownloadManager {
 
       proc.on('error', reject);
     });
+  }
+
+  // Extract a thumbnail frame (3s in) for completed video files. Fire-and-forget.
+  private async extractThumbnail(download: Download) {
+    const filePath = download.outputPath;
+    if (!filePath || !/\.(mp4|mkv|webm|avi|mov|m4v)$/i.test(filePath)) return;
+    try {
+      const binary = await resolveBinary('ffmpeg');
+      const thumbDir = join(STATE_DIR, 'thumbnails');
+      await mkdir(thumbDir, { recursive: true });
+      const thumbPath = join(thumbDir, `${download.id}.jpg`);
+      await new Promise<void>((done) => {
+        const proc = spawn(binary, ['-y', '-ss', '3', '-i', filePath, '-frames:v', '1', '-q:v', '3', thumbPath], { stdio: 'ignore' });
+        proc.on('close', (code) => {
+          if (code === 0) {
+            download.thumbnailPath = thumbPath;
+            this.saveState();
+          }
+          done();
+        });
+        proc.on('error', () => done());
+      });
+    } catch (err: any) {
+      logger.warn({ id: download.id, err: err.message }, 'Thumbnail extraction skipped');
+    }
   }
 
   pause(id: string): boolean {
@@ -828,6 +1004,9 @@ class DownloadManager {
     this.cancel(id);
     this.downloads.delete(id);
     this.queue = this.queue.filter(qid => qid !== id);
+    this.logs.delete(id);
+    this.androidFallback.delete(id);
+    this.torRetried.delete(id);
     if (download.outputPath) {
       unlink(download.outputPath).catch(() => {});
       unlink(`${download.outputPath}.aria2`).catch(() => {});
@@ -895,6 +1074,13 @@ class DownloadManager {
     for (const id of this.downloads.keys()) {
       this.resume(id);
     }
+  }
+
+  // Bulk-remove every download with the given status (also deletes files, like remove())
+  clearByStatus(status: Download['status']): number {
+    const targets = this.getAll().filter(d => d.status === status);
+    for (const d of targets) this.remove(d.id);
+    return targets.length;
   }
 
   private broadcast(download: Download) {

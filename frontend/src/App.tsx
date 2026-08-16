@@ -1,4 +1,27 @@
-import React, { useState, useEffect } from 'react';
+import React, { useState, useEffect, useRef, useCallback } from 'react';
+import {
+  ArrowDownToLine,
+  Link2,
+  Pause,
+  Play,
+  RotateCcw,
+  Trash2,
+  Search,
+  HardDrive,
+  Film,
+  Magnet,
+  FileDown,
+  RefreshCw,
+  AlertCircle,
+  CheckCircle2,
+  Activity,
+  Gauge,
+  Zap,
+  CheckCheck,
+  PauseCircle,
+  PlayCircle,
+  FolderDown,
+} from 'lucide-react';
 import './App.css';
 
 interface Download {
@@ -28,13 +51,26 @@ interface Stats {
   totalSpeed: number;
 }
 
+type Snack = { text: string; kind: 'success' | 'error' } | null;
+
+const CATEGORIES = ['all', 'videos', 'torrents', 'audio', 'documents'];
+
+function typeIcon(type: Download['type']) {
+  switch (type) {
+    case 'youtube': return <Film size={22} />;
+    case 'torrent':
+    case 'magnet': return <Magnet size={22} />;
+    case 'convert': return <RefreshCw size={22} />;
+    default: return <FileDown size={22} />;
+  }
+}
+
 function App() {
   const [downloads, setDownloads] = useState<Download[]>([]);
   const [stats, setStats] = useState<Stats>({ active: 0, completed: 0, totalSpeed: 0 });
   const [diskFree, setDiskFree] = useState<string>('-- GB');
   const [wsOnline, setWsOnline] = useState<boolean>(false);
-  
-  // States
+
   const [searchQuery, setSearchQuery] = useState('');
   const [activeCategory, setActiveCategory] = useState<string>('all');
   const [newUrl, setNewUrl] = useState('');
@@ -42,9 +78,16 @@ function App() {
   const [format, setFormat] = useState('default');
   const [speedLimit, setSpeedLimit] = useState('');
   const [isSubmitting, setIsSubmitting] = useState(false);
+  const [snack, setSnack] = useState<Snack>(null);
+  const snackTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
 
-  // Fetch initial data
-  const fetchData = async () => {
+  const showSnack = useCallback((text: string, kind: 'success' | 'error' = 'success') => {
+    setSnack({ text, kind });
+    if (snackTimer.current) clearTimeout(snackTimer.current);
+    snackTimer.current = setTimeout(() => setSnack(null), 3200);
+  }, []);
+
+  const fetchData = useCallback(async () => {
     try {
       const res = await fetch('/api/v1/downloads');
       const data = await res.json();
@@ -59,22 +102,20 @@ function App() {
     } catch (err) {
       console.error('Failed to fetch initial state', err);
     }
-  };
+  }, []);
 
   useEffect(() => {
     fetchData();
-    
+
     const protocol = window.location.protocol === 'https:' ? 'wss:' : 'ws:';
     const wsUrl = `${protocol}//${window.location.host}/ws/progress`;
     let ws: WebSocket;
 
     const connectWS = () => {
       ws = new WebSocket(wsUrl);
-      
-      ws.onopen = () => {
-        setWsOnline(true);
-      };
-      
+
+      ws.onopen = () => setWsOnline(true);
+
       ws.onmessage = (event) => {
         try {
           const message = JSON.parse(event.data);
@@ -86,13 +127,10 @@ function App() {
                 const copy = [...prev];
                 copy[index] = updated;
                 return copy;
-              } else {
-                return [updated, ...prev];
               }
+              return [updated, ...prev];
             });
-            if (message.stats) {
-              setStats(message.stats);
-            }
+            if (message.stats) setStats(message.stats);
           }
         } catch (e) {
           console.error(e);
@@ -106,10 +144,8 @@ function App() {
     };
 
     connectWS();
-    return () => {
-      if (ws) ws.close();
-    };
-  }, []);
+    return () => { if (ws) ws.close(); };
+  }, [fetchData]);
 
   const formatSize = (bytes: number) => {
     if (!bytes || bytes === 0) return '0 B';
@@ -119,9 +155,7 @@ function App() {
     return parseFloat((bytes / Math.pow(k, i)).toFixed(1)) + ' ' + sizes[i];
   };
 
-  const formatSpeed = (bytesPerSec: number) => {
-    return formatSize(bytesPerSec) + '/s';
-  };
+  const formatSpeed = (bytesPerSec: number) => formatSize(bytesPerSec) + '/s';
 
   const handleAddDownload = async (e: React.FormEvent) => {
     e.preventDefault();
@@ -139,12 +173,14 @@ function App() {
       });
       if (res.ok) {
         setNewUrl('');
+        showSnack('Download added to queue');
         fetchData();
       } else {
-        alert('Failed to add download');
+        showSnack('Failed to add download', 'error');
       }
     } catch (err) {
       console.error(err);
+      showSnack('Failed to reach backend', 'error');
     } finally {
       setIsSubmitting(false);
     }
@@ -154,22 +190,26 @@ function App() {
     try {
       let endpoint = `/api/v1/downloads/${id}/${actionType}`;
       let method = 'POST';
-      
+
       if (actionType === 'delete') {
         endpoint = `/api/v1/downloads/${id}`;
         method = 'DELETE';
       }
-      
+
       const res = await fetch(endpoint, { method });
       if (res.ok) {
         if (actionType === 'delete') {
           setDownloads(prev => prev.filter(d => d.id !== id));
+          showSnack('Download removed');
         } else {
           fetchData();
         }
+      } else {
+        showSnack(`Failed to ${actionType}`, 'error');
       }
     } catch (err) {
       console.error(`Failed to execute ${actionType} action`, err);
+      showSnack(`Failed to ${actionType}`, 'error');
     }
   };
 
@@ -182,11 +222,12 @@ function App() {
         body: JSON.stringify({ limit: speedLimit.trim() || 'off' }),
       });
       if (res.ok) {
-        alert(`Speed limit set: ${speedLimit || 'off'}`);
+        showSnack(`Speed limit: ${speedLimit.trim() || 'off'}`);
         setSpeedLimit('');
       }
     } catch (err) {
       console.error(err);
+      showSnack('Failed to set speed limit', 'error');
     }
   };
 
@@ -208,192 +249,249 @@ function App() {
     }
   };
 
-  // Text-based progress bar drawing
-  const drawProgressBar = (progress: number) => {
-    const width = 20;
-    const filledLength = Math.round((Math.min(100, Math.max(0, progress)) / 100) * width);
-    const emptyLength = width - filledLength;
-    return '[' + '█'.repeat(filledLength) + '░'.repeat(emptyLength) + ']';
-  };
-
-  // Filtering
   const filteredDownloads = downloads.filter((d) => {
-    const matchesSearch = (d.filename || '').toLowerCase().includes(searchQuery.toLowerCase()) ||
-                          (d.url || '').toLowerCase().includes(searchQuery.toLowerCase());
+    const matchesSearch =
+      (d.filename || '').toLowerCase().includes(searchQuery.toLowerCase()) ||
+      (d.url || '').toLowerCase().includes(searchQuery.toLowerCase());
     if (activeCategory === 'all') return matchesSearch;
     return matchesSearch && (d.category || '').toLowerCase() === activeCategory.toLowerCase();
   });
 
   return (
-    <div className="terminal-container">
-      {/* Header bar */}
-      <header className="term-header">
-        <div className="term-title">KELEX ENGINE v2.0.0</div>
-        <div className="term-stats-bar">
-          <div>STATUS: <span style={{ color: wsOnline ? 'var(--success)' : 'var(--danger)' }}>{wsOnline ? 'ONLINE' : 'OFFLINE'}</span></div>
-          <div>ACTIVE: <span>{stats.active}</span></div>
-          <div>COMPLETED: <span>{stats.completed}</span></div>
-          <div>SPEED: <span>{formatSpeed(stats.totalSpeed)}</span></div>
-          <div>DISK_FREE: <span>{diskFree}</span></div>
-          <div style={{ marginLeft: 'auto', display: 'flex', gap: '10px' }}>
-            <button onClick={handlePauseAll} className="action-link" style={{ textDecoration: 'underline' }}>[PAUSE ALL]</button>
-            <button onClick={handleResumeAll} className="action-link" style={{ textDecoration: 'underline' }}>[RESUME ALL]</button>
+    <div className="app-shell">
+      {/* Top app bar */}
+      <header className="top-bar">
+        <div className="brand">
+          <div className="brand-icon">
+            <ArrowDownToLine size={20} strokeWidth={2.5} />
+          </div>
+          <div>
+            Kelex
+            <small>Download Engine</small>
           </div>
         </div>
+        <div className="top-bar-spacer" />
+        <span className="disk-chip">
+          <HardDrive size={13} />
+          {diskFree} free
+        </span>
+        <span className={`conn-chip ${wsOnline ? '' : 'offline'}`}>
+          <span className="conn-dot" />
+          {wsOnline ? 'Live' : 'Offline'}
+        </span>
       </header>
 
-      {/* Speed Limit Input */}
-      <div style={{ display: 'flex', gap: '10px', fontSize: '0.8rem', color: 'var(--text-dim)' }}>
-        <span>kelexd --limit</span>
-        <form onSubmit={handleSetSpeedLimit} style={{ display: 'inline-flex', gap: '5px' }}>
-          <input 
-            type="text" 
-            placeholder="[off]" 
-            value={speedLimit} 
-            onChange={(e) => setSpeedLimit(e.target.value)}
-            style={{ background: 'transparent', border: '1px solid var(--border-light)', color: 'var(--text-white)', fontSize: '0.8rem', padding: '0 4px', outline: 'none', width: '60px' }}
-          />
-          <button type="submit" style={{ background: 'transparent', border: 'none', color: 'var(--text-white)', textDecoration: 'underline', cursor: 'pointer', fontFamily: 'inherit', fontSize: '0.8rem' }}>[SET]</button>
-        </form>
-      </div>
+      {/* Stats */}
+      <section className="stats-grid">
+        <div className="stat-card accent">
+          <div className="stat-label"><Activity size={13} /> Active</div>
+          <div className="stat-value" key={stats.active} style={{ animation: 'statPop .3s ease' }}>{stats.active}</div>
+        </div>
+        <div className="stat-card green">
+          <div className="stat-label"><CheckCheck size={13} /> Completed</div>
+          <div className="stat-value" key={stats.completed} style={{ animation: 'statPop .3s ease' }}>{stats.completed}</div>
+        </div>
+        <div className="stat-card teal">
+          <div className="stat-label"><Zap size={13} /> Speed</div>
+          <div className="stat-value" key={Math.round(stats.totalSpeed * 10)} style={{ animation: 'statPop .3s ease' }}>{formatSpeed(stats.totalSpeed)}</div>
+        </div>
+      </section>
 
-      {/* Form Command Prompt */}
-      <section className="prompt-box">
+      {/* Add download */}
+      <section className="card">
+        <div className="card-title">
+          <Link2 size={17} />
+          New download
+        </div>
         <form onSubmit={handleAddDownload}>
-          <div className="prompt-line">
-            <span className="prompt-symbol">kelex add --url</span>
-            <textarea 
-              className="prompt-input prompt-textarea"
-              placeholder="http://example.com/file.zip (Shift+Enter for multiple URLs)"
-              value={newUrl}
-              onChange={(e) => setNewUrl(e.target.value)}
-              onKeyDown={(e) => {
-                if (e.key === 'Enter' && !e.shiftKey) {
-                  e.preventDefault();
-                  handleAddDownload(e);
-                }
-              }}
-              disabled={isSubmitting}
-              autoComplete="off"
-              spellCheck={false}
-              rows={1}
-            />
-            <span className="cursor-blink">_</span>
+          <div className="url-row">
+            <div className="field">
+              <span className="field-icon"><Link2 size={16} /></span>
+              <textarea
+                placeholder="Paste a URL — http, YouTube, or magnet…"
+                value={newUrl}
+                onChange={(e) => setNewUrl(e.target.value)}
+                onKeyDown={(e) => {
+                  if (e.key === 'Enter' && !e.shiftKey) {
+                    e.preventDefault();
+                    handleAddDownload(e);
+                  }
+                }}
+                disabled={isSubmitting}
+                autoComplete="off"
+                spellCheck={false}
+                rows={1}
+              />
+            </div>
+            <button type="submit" className="btn btn-filled" disabled={isSubmitting || !newUrl.trim()}>
+              {isSubmitting ? <span className="spinner" /> : <ArrowDownToLine size={16} strokeWidth={2.5} />}
+              {isSubmitting ? 'Adding…' : 'Download'}
+            </button>
           </div>
-          
-          <div className="prompt-options" style={{ marginTop: '0.5rem' }}>
-            <div>
-              <span>--quality</span>{' '}
+
+          <div className="options-row">
+            <div className="select-group">
+              <label>Quality</label>
               <select value={quality} onChange={(e) => setQuality(e.target.value)}>
-                <option value="best">best</option>
+                <option value="best">Best</option>
                 <option value="1080p">1080p</option>
                 <option value="720p">720p</option>
                 <option value="480p">480p</option>
-                <option value="audio">audio-only</option>
+                <option value="audio">Audio only</option>
               </select>
             </div>
-            <div>
-              <span>--format</span>{' '}
+            <div className="select-group">
+              <label>Convert to</label>
               <select value={format} onChange={(e) => setFormat(e.target.value)}>
-                <option value="default">none</option>
-                <option value="mp4">mp4</option>
-                <option value="mkv">mkv</option>
-                <option value="webm">webm</option>
-                <option value="mp3">mp3</option>
+                <option value="default">No conversion</option>
+                <option value="mp4">MP4</option>
+                <option value="mkv">MKV</option>
+                <option value="webm">WebM</option>
+                <option value="mp3">MP3</option>
               </select>
+            </div>
+            <div className="select-group">
+              <label><Gauge size={11} style={{ verticalAlign: '-1px' }} /> Speed limit</label>
+              <form onSubmit={handleSetSpeedLimit} style={{ display: 'flex', gap: '.5rem' }}>
+                <input
+                  type="text"
+                  className="limit-input"
+                  placeholder="e.g. 2M / off"
+                  value={speedLimit}
+                  onChange={(e) => setSpeedLimit(e.target.value)}
+                />
+              </form>
             </div>
           </div>
         </form>
       </section>
 
-      {/* Filters row */}
-      <div className="controls-row">
-        <div className="category-filters">
-          {['all', 'videos', 'torrents', 'audio', 'documents'].map(cat => (
-            <button 
-              key={cat} 
-              className={`filter-btn ${activeCategory === cat ? 'active' : ''}`}
+      {/* Queue heading + bulk actions */}
+      <div className="section-head">
+        <h2>
+          Queue
+          <span>{filteredDownloads.length} item{filteredDownloads.length === 1 ? '' : 's'}</span>
+        </h2>
+        <div className="bulk-actions">
+          <button className="bulk-btn" onClick={handlePauseAll}>
+            <PauseCircle size={14} /> Pause all
+          </button>
+          <button className="bulk-btn" onClick={handleResumeAll}>
+            <PlayCircle size={14} /> Resume all
+          </button>
+        </div>
+      </div>
+
+      {/* Filters */}
+      <div className="toolbar">
+        <div className="chips">
+          {CATEGORIES.map(cat => (
+            <button
+              key={cat}
+              className={`chip ${activeCategory === cat ? 'active' : ''}`}
               onClick={() => setActiveCategory(cat)}
             >
-              [{cat.toUpperCase()}]
+              {cat.charAt(0).toUpperCase() + cat.slice(1)}
             </button>
           ))}
         </div>
-
-        <div className="search-container">
-          <span>grep</span>
-          <input 
-            type="text" 
-            className="search-field"
-            placeholder="pattern"
+        <div className="search-wrap">
+          <Search size={15} />
+          <input
+            type="text"
+            placeholder="Search downloads…"
             value={searchQuery}
             onChange={(e) => setSearchQuery(e.target.value)}
           />
         </div>
       </div>
 
-      {/* Queue items */}
-      <div className="queue-list">
+      {/* Download list */}
+      <div className="queue">
         {filteredDownloads.length === 0 ? (
-          <div className="empty-term-state">
-            No items in queue. Add URLs above to begin.
+          <div className="empty-state">
+            <div className="empty-icon"><FolderDown size={34} /></div>
+            <p>
+              <strong>Nothing here yet</strong>
+              Paste a link above and Kelex will take it from there.
+            </p>
           </div>
         ) : (
-          filteredDownloads.map(d => (
-            <div key={d.id} className={`queue-item ${d.status}`}>
-              
-              <div className="item-header">
-                <div className="item-title-section">
-                  <div className="item-filename">
-                    &gt; [{d.type.toUpperCase()}] {d.filename || d.url}
-                  </div>
-                  <div className="item-meta-row">
-                    <div>SIZE: <span>{formatSize(d.size)}</span></div>
-                    <div>SPEED: <span>{formatSpeed(d.speed)}</span></div>
-                    <div>ETA: <span>{d.eta || '--'}</span></div>
-                    <div>STATUS: <span className={`status-text-${d.status}`}>{d.status.toUpperCase()}</span></div>
+          filteredDownloads.map((d, i) => (
+            <div key={d.id} className={`dl-card ${d.status}`} style={{ animationDelay: `${Math.min(i, 8) * 0.06}s` }}>
+              <div className="dl-top">
+                <div className={`type-badge ${d.type}`}>
+                  {typeIcon(d.type)}
+                </div>
+
+                <div className="dl-info">
+                  <div className="dl-name">{d.filename || d.url}</div>
+                  <div className="dl-url">{d.url}</div>
+                  <div className="dl-meta">
+                    <span>Size <b>{formatSize(d.size)}</b></span>
+                    <span>Speed <b>{formatSpeed(d.speed)}</b></span>
+                    <span>ETA <b>{d.eta || '--'}</b></span>
                     {d.type === 'torrent' || d.type === 'magnet' ? (
                       <>
-                        <div>SEEDS: <span>{d.seeds || 0}</span></div>
-                        <div>PEERS: <span>{d.leechers || 0}</span></div>
+                        <span>Seeds <b>{d.seeds || 0}</b></span>
+                        <span>Peers <b>{d.leechers || 0}</b></span>
                       </>
                     ) : (
-                      <div>CONN: <span>{d.connections || 0}</span></div>
+                      <span>Conn <b>{d.connections || 0}</b></span>
                     )}
+                    <span className={`status-chip ${d.status}`}>{d.status}</span>
                   </div>
                 </div>
 
-                <div className="item-actions">
+                <div className="dl-actions">
                   {d.status === 'downloading' || d.status === 'queued' ? (
-                    <button className="action-link" onClick={() => handleAction(d.id, 'pause')}>[PAUSE]</button>
+                    <button className="btn-icon" title="Pause" onClick={() => handleAction(d.id, 'pause')}>
+                      <Pause size={17} />
+                    </button>
                   ) : (
                     (d.status === 'paused' || d.status === 'error') && (
-                      <button className="action-link" onClick={() => handleAction(d.id, 'resume')}>[RESUME]</button>
+                      <button className="btn-icon primary" title="Resume" onClick={() => handleAction(d.id, 'resume')}>
+                        <Play size={17} />
+                      </button>
                     )
                   )}
-                  <button className="action-link" onClick={() => handleAction(d.id, 'retry')}>[RESTART]</button>
-                  <button className="action-link danger" onClick={() => handleAction(d.id, 'delete')}>[REMOVE]</button>
+                  <button className="btn-icon" title="Restart" onClick={() => handleAction(d.id, 'retry')}>
+                    <RotateCcw size={16} />
+                  </button>
+                  <button className="btn-icon danger" title="Remove" onClick={() => handleAction(d.id, 'delete')}>
+                    <Trash2 size={16} />
+                  </button>
                 </div>
               </div>
 
-              {/* Text-based progress bar */}
-              <div className="progress-drawing-row">
-                <span className="progress-bar-drawing">{drawProgressBar(d.progress)}</span>
-                <span>{d.progress ? d.progress.toFixed(1) : '0.0'}%</span>
-                <span>({formatSize(d.downloaded)} done)</span>
+              <div className="progress-row">
+                <div className="progress-track">
+                  <div
+                    className={`progress-fill ${d.status === 'downloading' ? 'striped' : ''}`}
+                    style={{ width: `${Math.min(100, Math.max(0, d.progress || 0))}%` }}
+                  />
+                </div>
+                <span className="progress-pct">{(d.progress || 0).toFixed(1)}%</span>
               </div>
 
-              {/* Error Output box */}
               {d.status === 'error' && d.error && (
-                <div className="error-box">
-                  <div>[ERR]: {d.error}</div>
+                <div className="error-banner">
+                  <AlertCircle size={15} />
+                  <span>{d.error}</span>
                 </div>
               )}
-
             </div>
           ))
         )}
       </div>
+
+      {/* Snackbar */}
+      {snack && (
+        <div className={`snackbar ${snack.kind}`}>
+          {snack.kind === 'success' ? <CheckCircle2 size={17} /> : <AlertCircle size={17} />}
+          {snack.text}
+        </div>
+      )}
     </div>
   );
 }

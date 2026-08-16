@@ -1,0 +1,116 @@
+import type { FastifyInstance } from 'fastify';
+import { z } from 'zod';
+import { rssManager } from '../services/rss.js';
+
+const feedCreateSchema = z.object({
+  name: z.string().min(1),
+  url: z.string().url().refine((u) => /^https?:\/\//i.test(u), 'URL must be http(s)'),
+  checkIntervalMins: z.number().int().min(1).optional(),
+  enabled: z.boolean().optional(),
+});
+
+const feedPatchSchema = z.object({
+  name: z.string().min(1).optional(),
+  url: z.string().url().refine((u) => /^https?:\/\//i.test(u), 'URL must be http(s)').optional(),
+  checkIntervalMins: z.number().int().min(1).optional(),
+  enabled: z.boolean().optional(),
+});
+
+const ruleCreateSchema = z.object({
+  pattern: z.string().min(1),
+  feedId: z.string().optional(),
+  enabled: z.boolean().optional(),
+});
+
+const rulePatchSchema = z.object({
+  pattern: z.string().min(1).optional(),
+  feedId: z.string().optional(),
+  enabled: z.boolean().optional(),
+});
+
+function regexValid(pattern: string): boolean {
+  try {
+    new RegExp(pattern, 'i');
+    return true;
+  } catch {
+    return false;
+  }
+}
+
+export async function rssRoutes(fastify: FastifyInstance) {
+  fastify.setErrorHandler((err, request, reply) => {
+    if (err instanceof z.ZodError) {
+      return reply.status(400).send({ error: 'Validation failed', issues: err.issues.map((i) => i.message) });
+    }
+    request.log.error(err);
+    const e = err as { statusCode?: number; message?: string };
+    return reply.status(e.statusCode ?? 500).send({ error: e.message ?? 'Internal error' });
+  });
+
+  fastify.get('/feeds', async () => {
+    return { feeds: rssManager.listFeeds() };
+  });
+
+  fastify.post('/feeds', async (request, reply) => {
+    const body = feedCreateSchema.parse(request.body);
+    const feed = rssManager.addFeed(body);
+    return reply.status(201).send(feed);
+  });
+
+  fastify.patch('/feeds/:id', async (request) => {
+    const { id } = request.params as { id: string };
+    const body = feedPatchSchema.parse(request.body);
+    const feed = rssManager.updateFeed(id, body);
+    if (!feed) return fastify.httpErrors.notFound('Feed not found');
+    return feed;
+  });
+
+  fastify.delete('/feeds/:id', async (request) => {
+    const { id } = request.params as { id: string };
+    if (!rssManager.removeFeed(id)) return fastify.httpErrors.notFound('Feed not found');
+    return { success: true };
+  });
+
+  fastify.post('/feeds/:id/check', async (request) => {
+    const { id } = request.params as { id: string };
+    if (!rssManager.getFeed(id)) return fastify.httpErrors.notFound('Feed not found');
+    const matched = await rssManager.checkFeed(id);
+    return { checked: true, matched };
+  });
+
+  fastify.get('/rules', async () => {
+    return { rules: rssManager.listRules() };
+  });
+
+  fastify.post('/rules', async (request, reply) => {
+    const body = ruleCreateSchema.parse(request.body);
+    if (!regexValid(body.pattern)) {
+      return fastify.httpErrors.badRequest('Invalid regex pattern');
+    }
+    if (body.feedId && !rssManager.getFeed(body.feedId)) {
+      return fastify.httpErrors.badRequest('feedId does not match an existing feed');
+    }
+    const rule = rssManager.addRule(body);
+    return reply.status(201).send(rule);
+  });
+
+  fastify.patch('/rules/:id', async (request) => {
+    const { id } = request.params as { id: string };
+    const body = rulePatchSchema.parse(request.body);
+    if (body.pattern !== undefined && !regexValid(body.pattern)) {
+      return fastify.httpErrors.badRequest('Invalid regex pattern');
+    }
+    if (body.feedId && !rssManager.getFeed(body.feedId)) {
+      return fastify.httpErrors.badRequest('feedId does not match an existing feed');
+    }
+    const rule = rssManager.updateRule(id, body);
+    if (!rule) return fastify.httpErrors.notFound('Rule not found');
+    return rule;
+  });
+
+  fastify.delete('/rules/:id', async (request) => {
+    const { id } = request.params as { id: string };
+    if (!rssManager.removeRule(id)) return fastify.httpErrors.notFound('Rule not found');
+    return { success: true };
+  });
+}
