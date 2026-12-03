@@ -1,7 +1,7 @@
 {
   "name": "kelex-downloader",
   "version": "2.0.0",
-  "description": "Kelex Download Engine - terminal-first download manager",
+  "description": "Kelex Download Engine - desktop app + terminal download manager",
   "type": "module",
   "author": {
     "name": "0xakikp",
@@ -17,9 +17,11 @@
   },
   "scripts": {
     "dev": "cd backend && npm run dev",
-    "build": "cd frontend && npm run build && cd ../backend && npm run build",
+    "build": "cd backend && npm run build",
     "start": "cd backend && npm run start",
-    "cli": "cd backend && npm run cli"
+    "cli": "cd backend && npm run cli",
+    "app:dev": "cd desktop && npm run dev",
+    "app:build": "cd desktop && npm run build"
   },
   "engines": {
     "node": ">=20.0.0"

@@ -21,8 +21,10 @@ import {
   PauseCircle,
   PlayCircle,
   FolderDown,
+  Shield,
 } from 'lucide-react';
 import './App.css';
+import { apiUrl, wsUrl } from './api';
 
 interface Download {
   id: string;
@@ -43,6 +45,9 @@ interface Download {
   format?: string;
   seeds?: number;
   leechers?: number;
+  proxy?: string;
+  useTor?: boolean;
+  speedHistory?: number[];
 }
 
 interface Stats {
@@ -54,6 +59,60 @@ interface Stats {
 type Snack = { text: string; kind: 'success' | 'error' } | null;
 
 const CATEGORIES = ['all', 'videos', 'torrents', 'audio', 'documents'];
+
+const GRAPH_SAMPLES = 90;
+
+// Smooth area chart for the global bandwidth series
+function BandwidthGraph({ data }: { data: number[] }) {
+  const W = 600, H = 90, PAD = 4;
+  const max = Math.max(...data, 1);
+  const stepX = (W - PAD * 2) / Math.max(data.length - 1, 1);
+  const points = data.map((v, i) => [PAD + i * stepX, H - PAD - (v / max) * (H - PAD * 2)] as const);
+
+  const line = points.map((p, i) => `${i === 0 ? 'M' : 'L'} ${p[0].toFixed(1)} ${p[1].toFixed(1)}`).join(' ');
+  const area = `${line} L ${points[points.length - 1]?.[0] ?? PAD} ${H - PAD} L ${PAD} ${H - PAD} Z`;
+
+  return (
+    <svg className="bw-graph" viewBox={`0 0 ${W} ${H}`} preserveAspectRatio="none" aria-label="Bandwidth graph">
+      <defs>
+        <linearGradient id="bwFill" x1="0" y1="0" x2="0" y2="1">
+          <stop offset="0" stopColor="#7c9eff" stopOpacity=".35" />
+          <stop offset="1" stopColor="#7c9eff" stopOpacity="0" />
+        </linearGradient>
+        <linearGradient id="bwLine" x1="0" y1="0" x2="1" y2="0">
+          <stop offset="0" stopColor="#7c9eff" />
+          <stop offset="1" stopColor="#b388ff" />
+        </linearGradient>
+      </defs>
+      {[0.25, 0.5, 0.75].map(f => (
+        <line key={f} x1={PAD} x2={W - PAD} y1={H * f} y2={H * f} className="bw-gridline" />
+      ))}
+      {points.length > 1 && (
+        <>
+          <path d={area} fill="url(#bwFill)" />
+          <path d={line} fill="none" stroke="url(#bwLine)" strokeWidth="2" strokeLinejoin="round" strokeLinecap="round" />
+          <circle cx={points[points.length - 1][0]} cy={points[points.length - 1][1]} r="3.5" fill="#b388ff" className="bw-head" />
+        </>
+      )}
+      {points.length <= 1 && (
+        <text x={W / 2} y={H / 2 + 4} textAnchor="middle" className="bw-empty">Waiting for activity…</text>
+      )}
+    </svg>
+  );
+}
+
+// Tiny inline sparkline for a single download's speedHistory (MiB/s samples)
+function Sparkline({ data }: { data: number[] }) {
+  const W = 90, H = 22;
+  const max = Math.max(...data, 0.01);
+  const stepX = W / Math.max(data.length - 1, 1);
+  const points = data.map((v, i) => `${(i * stepX).toFixed(1)},${(H - 1 - (v / max) * (H - 3)).toFixed(1)}`);
+  return (
+    <svg className="sparkline" viewBox={`0 0 ${W} ${H}`} width={W} height={H} aria-hidden="true">
+      <polyline points={points.join(' ')} fill="none" strokeWidth="1.6" strokeLinejoin="round" strokeLinecap="round" />
+    </svg>
+  );
+}
 
 function typeIcon(type: Download['type']) {
   switch (type) {
@@ -79,7 +138,24 @@ function App() {
   const [speedLimit, setSpeedLimit] = useState('');
   const [isSubmitting, setIsSubmitting] = useState(false);
   const [snack, setSnack] = useState<Snack>(null);
+  const [torRunning, setTorRunning] = useState<boolean | null>(null);
+  const [torProxy, setTorProxy] = useState<string>('');
+  const [useTorForNew, setUseTorForNew] = useState(false);
+  const [speedSeries, setSpeedSeries] = useState<number[]>([]);
   const snackTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
+  const statsRef = useRef(stats);
+  statsRef.current = stats;
+
+  // Sample total speed once a second for the bandwidth graph
+  useEffect(() => {
+    const t = setInterval(() => {
+      setSpeedSeries(prev => {
+        const next = [...prev, statsRef.current.totalSpeed];
+        return next.length > GRAPH_SAMPLES ? next.slice(-GRAPH_SAMPLES) : next;
+      });
+    }, 1000);
+    return () => clearInterval(t);
+  }, []);
 
   const showSnack = useCallback((text: string, kind: 'success' | 'error' = 'success') => {
     setSnack({ text, kind });
@@ -89,12 +165,12 @@ function App() {
 
   const fetchData = useCallback(async () => {
     try {
-      const res = await fetch('/api/v1/downloads');
+      const res = await fetch(apiUrl('/api/v1/downloads'));
       const data = await res.json();
       if (data.downloads) setDownloads(data.downloads);
       if (data.stats) setStats(data.stats);
 
-      const sysRes = await fetch('/api/v1/system/info');
+      const sysRes = await fetch(apiUrl('/api/v1/system/info'));
       const sys = await sysRes.json();
       if (sys.disk) {
         setDiskFree((sys.disk.free / (1024 * 1024 * 1024)).toFixed(1) + ' GB');
@@ -104,15 +180,27 @@ function App() {
     }
   }, []);
 
+  const fetchTorStatus = useCallback(async () => {
+    try {
+      const res = await fetch(apiUrl('/api/v1/system/tor/status'));
+      const data = await res.json();
+      setTorRunning(!!data.running);
+      setTorProxy(data.proxy || '');
+    } catch {
+      setTorRunning(null);
+    }
+  }, []);
+
   useEffect(() => {
     fetchData();
+    fetchTorStatus();
+    const torTimer = setInterval(fetchTorStatus, 30000);
 
-    const protocol = window.location.protocol === 'https:' ? 'wss:' : 'ws:';
-    const wsUrl = `${protocol}//${window.location.host}/ws/progress`;
+    const progressUrl = wsUrl('/ws/progress');
     let ws: WebSocket;
 
     const connectWS = () => {
-      ws = new WebSocket(wsUrl);
+      ws = new WebSocket(progressUrl);
 
       ws.onopen = () => setWsOnline(true);
 
@@ -144,31 +232,36 @@ function App() {
     };
 
     connectWS();
-    return () => { if (ws) ws.close(); };
-  }, [fetchData]);
+    return () => {
+      if (ws) ws.close();
+      clearInterval(torTimer);
+    };
+  }, [fetchData, fetchTorStatus]);
 
   const formatSize = (bytes: number) => {
-    if (!bytes || bytes === 0) return '0 B';
+    if (!bytes || bytes === 0 || !isFinite(bytes)) return '0 B';
     const k = 1024;
     const sizes = ['B', 'KB', 'MB', 'GB', 'TB'];
-    const i = Math.floor(Math.log(bytes) / Math.log(k));
+    const i = Math.min(sizes.length - 1, Math.floor(Math.log(bytes) / Math.log(k)));
     return parseFloat((bytes / Math.pow(k, i)).toFixed(1)) + ' ' + sizes[i];
   };
 
-  const formatSpeed = (bytesPerSec: number) => formatSize(bytesPerSec) + '/s';
+  // Backend reports speed in MiB/s (aria2c/yt-dlp parsed values) — convert to bytes for display
+  const formatSpeed = (mibPerSec: number) => formatSize((mibPerSec || 0) * 1024 * 1024) + '/s';
 
   const handleAddDownload = async (e: React.FormEvent) => {
     e.preventDefault();
     if (!newUrl.trim()) return;
     setIsSubmitting(true);
     try {
-      const res = await fetch('/api/v1/downloads', {
+      const res = await fetch(apiUrl('/api/v1/downloads'), {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({
           url: newUrl.trim(),
           quality: quality !== 'best' ? quality : undefined,
           format: format !== 'default' ? format : undefined,
+          useTor: useTorForNew || undefined,
         }),
       });
       if (res.ok) {
@@ -196,7 +289,7 @@ function App() {
         method = 'DELETE';
       }
 
-      const res = await fetch(endpoint, { method });
+      const res = await fetch(apiUrl(endpoint), { method });
       if (res.ok) {
         if (actionType === 'delete') {
           setDownloads(prev => prev.filter(d => d.id !== id));
@@ -216,7 +309,7 @@ function App() {
   const handleSetSpeedLimit = async (e: React.FormEvent) => {
     e.preventDefault();
     try {
-      const res = await fetch('/api/v1/system/speed-limit', {
+      const res = await fetch(apiUrl('/api/v1/system/speed-limit'), {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({ limit: speedLimit.trim() || 'off' }),
@@ -233,7 +326,7 @@ function App() {
 
   const handlePauseAll = async () => {
     try {
-      await fetch('/api/v1/downloads/pause-all', { method: 'POST' });
+      await fetch(apiUrl('/api/v1/downloads/pause-all'), { method: 'POST' });
       fetchData();
     } catch (err) {
       console.error(err);
@@ -242,7 +335,7 @@ function App() {
 
   const handleResumeAll = async () => {
     try {
-      await fetch('/api/v1/downloads/resume-all', { method: 'POST' });
+      await fetch(apiUrl('/api/v1/downloads/resume-all'), { method: 'POST' });
       fetchData();
     } catch (err) {
       console.error(err);
@@ -263,7 +356,7 @@ function App() {
       <header className="top-bar">
         <div className="brand">
           <div className="brand-icon">
-            <ArrowDownToLine size={20} strokeWidth={2.5} />
+            <img src={`${import.meta.env.BASE_URL}favicon.svg`} alt="Kelex logo" width={40} height={40} />
           </div>
           <div>
             Kelex
@@ -271,6 +364,13 @@ function App() {
           </div>
         </div>
         <div className="top-bar-spacer" />
+        <span
+          className={`conn-chip tor-chip ${torRunning ? 'on' : 'off'}`}
+          title={torProxy ? `Tor proxy: ${torProxy}` : 'Tor status unknown'}
+        >
+          <Shield size={13} />
+          Tor {torRunning === null ? '…' : torRunning ? 'ON' : 'OFF'}
+        </span>
         <span className="disk-chip">
           <HardDrive size={13} />
           {diskFree} free
@@ -295,6 +395,18 @@ function App() {
           <div className="stat-label"><Zap size={13} /> Speed</div>
           <div className="stat-value" key={Math.round(stats.totalSpeed * 10)} style={{ animation: 'statPop .3s ease' }}>{formatSpeed(stats.totalSpeed)}</div>
         </div>
+      </section>
+
+      {/* Bandwidth graph */}
+      <section className="card graph-card">
+        <div className="card-title">
+          <Activity size={17} />
+          Bandwidth
+          <span className="graph-peak mono">
+            {formatSpeed(stats.totalSpeed)} · peak {formatSpeed(Math.max(...speedSeries, 0))}
+          </span>
+        </div>
+        <BandwidthGraph data={speedSeries} />
       </section>
 
       {/* Add download */}
@@ -361,6 +473,17 @@ function App() {
                   onChange={(e) => setSpeedLimit(e.target.value)}
                 />
               </form>
+            </div>
+            <div className="select-group">
+              <label><Shield size={11} style={{ verticalAlign: '-1px' }} /> Privacy</label>
+              <button
+                type="button"
+                className={`chip tor-toggle ${useTorForNew ? 'active' : ''}`}
+                onClick={() => setUseTorForNew(v => !v)}
+                title={torRunning === false ? 'Tor is not reachable — the download will fail unless Tor is started' : 'Route this download through Tor'}
+              >
+                {useTorForNew ? '⧉ Via Tor' : 'Direct'}
+              </button>
             </div>
           </div>
         </form>
@@ -440,6 +563,11 @@ function App() {
                       <span>Conn <b>{d.connections || 0}</b></span>
                     )}
                     <span className={`status-chip ${d.status}`}>{d.status}</span>
+                    {(d.useTor || d.proxy) && (
+                      <span className="status-chip tor" title={d.proxy || 'Routed via Tor'}>
+                        <Shield size={10} /> {d.useTor ? 'Tor' : 'Proxy'}
+                      </span>
+                    )}
                   </div>
                 </div>
 
@@ -471,6 +599,9 @@ function App() {
                     style={{ width: `${Math.min(100, Math.max(0, d.progress || 0))}%` }}
                   />
                 </div>
+                {d.status === 'downloading' && d.speedHistory && d.speedHistory.length > 1 && (
+                  <Sparkline data={d.speedHistory} />
+                )}
                 <span className="progress-pct">{(d.progress || 0).toFixed(1)}%</span>
               </div>
 

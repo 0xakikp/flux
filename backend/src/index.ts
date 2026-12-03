@@ -1,10 +1,10 @@
 import Fastify from 'fastify';
 import cors from '@fastify/cors';
-import staticPlugin from '@fastify/static';
 import websocket from '@fastify/websocket';
 import sensible from '@fastify/sensible';
-import { fileURLToPath } from 'url';
-import { dirname, join } from 'path';
+import staticPlugin from '@fastify/static';
+import os from 'os';
+import { join } from 'path';
 import { downloadRoutes } from './routes/downloads.js';
 import { youtubeRoutes } from './routes/youtube.js';
 import { torrentRoutes } from './routes/torrents.js';
@@ -15,12 +15,10 @@ import { rssRoutes } from './routes/rss.js';
 import { settingsRoutes } from './routes/settings.js';
 import { wsHandler } from './websocket/progress.js';
 
-const __filename = fileURLToPath(import.meta.url);
-const __dirname = dirname(__filename);
-
 const PORT = Number(process.env.PORT) || 3001;
 const HOST = process.env.HOST || '127.0.0.1';
 
+async function main() {
 const app = Fastify({
   logger: true,
   trustProxy: true,
@@ -34,9 +32,11 @@ await app.register(cors, {
 await app.register(sensible);
 await app.register(websocket);
 
+// No UI is served here (the UI lives in the Tauri desktop app); this only enables
+// reply.sendFile() for the files API.
 await app.register(staticPlugin, {
-  root: join(__dirname, '../public'),
-  prefix: '/app',
+  root: process.env.DOWNLOAD_DIR || join(os.homedir(), 'kelex-downloads'),
+  serve: false,
 });
 
 // WebSocket for real-time progress
@@ -87,4 +87,10 @@ try {
     }
     process.exit(0);
   });
+});
+}
+
+main().catch((err) => {
+  console.error(err);
+  process.exit(1);
 });

@@ -1,9 +1,10 @@
 # Kelex Download Engine
 
-A terminal-first download manager for macOS, Windows, and Linux. Download anything — HTTP, HTTPS, YouTube, torrents, magnets — from the command line.
+A download manager for macOS, Windows, and Linux, available as a native desktop app (Tauri) and from the command line. Download anything — HTTP, HTTPS, YouTube, torrents, magnets.
 
 ## Features
 
+- **Desktop app** — Native Tauri app with the full Kelex UI; the download engine runs inside it, no browser needed
 - **HTTP/HTTPS downloads** — Multi-threaded with resume support
 - **YouTube downloads** — Format selection, audio/video extraction
 - **Torrents & magnets** — Via aria2c backend
@@ -29,9 +30,24 @@ A terminal-first download manager for macOS, Windows, and Linux. Download anythi
 
 | Layer | Technology |
 |-------|-----------|
+| Desktop app | Tauri 2 (Rust) + React, engine bundled as a sidecar |
 | Backend | Fastify + TypeScript + yt-dlp + aria2c + ffmpeg |
 | CLI | Node.js + Commander + Chalk + Ora |
 | Real-time | WebSocket progress feed |
+
+## Desktop App
+
+The desktop app lives in [`desktop/`](desktop/). It bundles the React UI from [`frontend/`](frontend/) and ships the backend as a standalone sidecar executable, so end users do not need Node.js installed. On launch it starts the engine on `http://127.0.0.1:3001` (or reuses one that is already running, e.g. from the CLI) and stops it when the app quits. The browser extension and the `kelex` CLI talk to the same engine while the app is open.
+
+Requirements to build: Node.js 20+, Rust (stable) and the [Tauri prerequisites](https://v2.tauri.app/start/prerequisites/) for your OS. `yt-dlp`, `aria2c` and `ffmpeg` must be installed on the machine that runs the app.
+
+```bash
+cd desktop && npm install && cd ..
+npm run app:dev     # run the app in development (hot-reloading UI)
+npm run app:build   # build installers → desktop/src-tauri/target/release/bundle/
+```
+
+Engine logs are written to `~/Library/Logs/com.kelex.downloadengine/engine.log` on macOS (the app log directory on other platforms).
 
 ## Quick Start (1-Click Setup)
 
@@ -315,7 +331,7 @@ Run any command with `--debug` to see:
 
 New download options (POST `/api/v1/downloads` body): `proxy` (SOCKS5/HTTP proxy per download, e.g. `socks5://127.0.0.1:9050`), `useTor` (route via Tor), `seedTime` (per-download seeding override), `force` (bypass duplicate detection).
 
-**Smart Tor retry:** when a download fails with a geo-block / anti-bot signal (403, 429, SSL, captcha, "not available in your country", etc.), Kelex waits for the Tor SOCKS5 port (up to 90s) and retries the download through Tor automatically. YouTube downloads additionally switch to the android player client on Tor retry. Check Tor availability at `GET /api/v1/system/tor/status`.
+**Smart Tor retry:** when a download fails with a geo-block / anti-bot signal (403, 429, SSL, captcha, "not available in your country", etc.), Kelex probes the Tor SOCKS5 port once — if Tor is running, the download is retried through it automatically (YouTube downloads additionally switch to the android player client). If Tor isn't running, the normal retry path applies and nothing stalls. Check Tor availability at `GET /api/v1/system/tor/status`.
 
 ## License
 

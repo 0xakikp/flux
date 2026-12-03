@@ -36,14 +36,19 @@
 .brand-icon {
   display: grid;
   place-items: center;
-  width: 38px;
-  height: 38px;
+  width: 42px;
+  height: 42px;
   border-radius: 12px;
-  background: linear-gradient(135deg, var(--primary) 0%, #b388ff 50%, var(--primary) 100%);
-  background-size: 200% 200%;
-  color: var(--on-primary);
-  box-shadow: 0 4px 14px rgba(124, 158, 255, .35);
-  animation: gradientDrift 6s ease infinite;
+  overflow: hidden;
+  border: 1px solid var(--outline-soft);
+  background: #000;
+  box-shadow: 0 4px 14px rgba(124, 158, 255, .2);
+  transition: transform .2s ease, box-shadow .2s ease;
+}
+
+.brand-icon:hover {
+  transform: scale(1.06) rotate(-2deg);
+  box-shadow: 0 6px 20px rgba(124, 158, 255, .35);
 }
 
 .brand small {
@@ -486,6 +491,23 @@
 .status-chip.paused    { background: var(--surface-3); color: var(--text-muted); }
 .status-chip.completed { background: rgba(82,210,115,.15);  color: var(--success); }
 .status-chip.error     { background: rgba(255,107,107,.15); color: var(--danger); }
+.status-chip.tor {
+  background: rgba(179,136,255,.16);
+  color: #b388ff;
+}
+
+/* Tor status chip in the header */
+.tor-chip { cursor: default; }
+.tor-chip.on  { color: #b388ff; border-color: rgba(179,136,255,.35); }
+.tor-chip.off { color: var(--text-faint); }
+
+/* Tor toggle in the new-download card */
+.tor-toggle { text-transform: none; letter-spacing: 0; }
+.tor-toggle.active {
+  background: rgba(179,136,255,.16);
+  color: #b388ff;
+  border-color: transparent;
+}
 
 /* Progress */
 .progress-row {
@@ -643,6 +665,45 @@
   border-top-color: var(--on-primary);
   border-radius: 50%;
   animation: spin .7s linear infinite;
+}
+
+/* ---------- Bandwidth graph ---------- */
+.graph-card { padding-bottom: 1rem; }
+
+.graph-peak {
+  margin-left: auto;
+  font-size: .75rem;
+  font-weight: 500;
+  color: var(--text-muted);
+}
+
+.bw-graph {
+  display: block;
+  width: 100%;
+  height: 90px;
+}
+
+.bw-gridline {
+  stroke: var(--outline-soft);
+  stroke-width: 1;
+  stroke-dasharray: 3 5;
+}
+
+.bw-head {
+  animation: pulseDot 2s infinite;
+}
+
+.bw-empty {
+  fill: var(--text-faint);
+  font-size: 12px;
+  font-family: inherit;
+}
+
+/* Per-download sparkline */
+.sparkline {
+  flex-shrink: 0;
+  stroke: var(--secondary);
+  opacity: .9;
 }
 
 @media (max-width: 640px) {

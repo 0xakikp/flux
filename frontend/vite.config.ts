@@ -1,12 +1,14 @@
 import { defineConfig } from 'vite'
 import react from '@vitejs/plugin-react'
 
-// https://vite.dev/config/
+// Built into dist/ and bundled inside the Tauri desktop app (desktop/src-tauri).
 export default defineConfig({
   plugins: [react()],
-  base: '/app/',
+  base: './',
+  clearScreen: false,
+  server: { port: 5173, strictPort: true },
   build: {
-    outDir: '../backend/public',
+    outDir: 'dist',
     emptyOutDir: true,
-  }
+  },
 })

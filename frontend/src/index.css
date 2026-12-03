@@ -139,3 +139,13 @@ code, .mono {
     transition-duration: .01ms !important;
   }
 }
+
+.boot-error {
+  padding: 48px;
+  color: #f4f4f5;
+  font-family: Inter, system-ui, sans-serif;
+}
+.boot-error pre {
+  white-space: pre-wrap;
+  color: #f87171;
+}

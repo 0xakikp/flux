@@ -33,6 +33,7 @@ echo "📦 1/4 Installing Node dependencies..."
 npm install --quiet
 cd backend && npm install --quiet && cd ..
 cd frontend && npm install --quiet && cd ..
+cd desktop && npm install --quiet && cd ..
 
 echo "🔨 2/4 Building Kelex Engine & CLI..."
 npm run build
@@ -48,6 +49,8 @@ npm link || true
 echo "🌐 4/4 Auto-Launching Browser with Kelex Extension..."
 node backend/dist/cli/index.js extension install
 
+echo ""
+echo "🖥️  Optional: build the desktop app with 'npm run app:build' (needs Rust + cargo)."
 echo ""
 echo "✅ Kelex setup complete! Run 'kelex' or 'kelexd-cli' anywhere in your terminal."
 echo ""

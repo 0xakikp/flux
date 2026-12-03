@@ -1,0 +1,21 @@
+{
+  "name": "kelex-desktop",
+  "version": "2.0.0",
+  "private": true,
+  "description": "Kelex Download Engine as a native desktop app (Tauri)",
+  "type": "module",
+  "scripts": {
+    "build:ui": "npm --prefix ../frontend run build",
+    "build:sidecar": "node scripts/build-sidecar.mjs",
+    "prepare:app": "npm run build:ui && npm run build:sidecar",
+    "icons": "tauri icon ../extension/icons/icon512.png",
+    "dev": "tauri dev",
+    "build": "tauri build",
+    "tauri": "tauri"
+  },
+  "devDependencies": {
+    "@tauri-apps/cli": "^2.11.2",
+    "esbuild": "^0.25.0",
+    "postject": "^1.0.0-alpha.6"
+  }
+}

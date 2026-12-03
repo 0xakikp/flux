@@ -119,16 +119,6 @@ class DownloadManager {
     return this.logs.get(id) || [];
   }
 
-  // Poll the Tor SOCKS5 port until it accepts connections (or the timeout hits)
-  private async waitForTor(timeoutMs = 90000): Promise<boolean> {
-    const deadline = Date.now() + timeoutMs;
-    while (Date.now() < deadline) {
-      if (await probeTcp(this.torProxy)) return true;
-      await new Promise(r => setTimeout(r, 3000));
-    }
-    return false;
-  }
-
   checkTor(): Promise<boolean> {
     return probeTcp(this.torProxy);
   }
@@ -368,28 +358,21 @@ class DownloadManager {
       } else if (
         !download.proxy &&
         !this.torRetried.has(download.id) &&
-        torSignals.test(err.message || '')
+        torSignals.test(err.message || '') &&
+        (await this.checkTor()) // single 3s probe — skip Tor entirely if the daemon isn't running
       ) {
-        // Smart Tor retry: wait for the SOCKS5 port to accept connections, then
-        // re-queue through Tor. YouTube also gets the android client over Tor.
+        // Smart Tor retry: Tor is reachable, so re-queue through it.
+        // YouTube also gets the android client over Tor.
         this.torRetried.add(download.id);
-        download.error = `Geo-block/anti-bot detected — waiting for Tor (${this.torProxy})...`;
-        this.broadcast(download);
-        if (await this.waitForTor()) {
-          download.proxy = this.torProxy;
-          download.useTor = true;
-          if (download.type === 'youtube') this.androidFallback.add(download.id);
-          logger.warn({ id: download.id }, 'Retrying download via Tor');
-          download.status = 'queued';
-          download.error = 'Retrying via Tor...';
-          this.queue.push(download.id);
-          this.sortQueue();
-          setTimeout(() => this.processQueue(), 1000);
-        } else {
-          download.status = 'error';
-          download.error = `${err.message} (Tor not reachable at ${this.torProxy})`;
-          logger.error({ id: download.id }, 'Tor retry aborted: Tor not reachable');
-        }
+        download.proxy = this.torProxy;
+        download.useTor = true;
+        if (download.type === 'youtube') this.androidFallback.add(download.id);
+        logger.warn({ id: download.id }, 'Retrying download via Tor');
+        download.status = 'queued';
+        download.error = 'Retrying via Tor...';
+        this.queue.push(download.id);
+        this.sortQueue();
+        setTimeout(() => this.processQueue(), 1000);
       } else {
         download.retries = (download.retries || 0) + 1;
         if (download.retries <= this.maxRetries) {
@@ -532,7 +515,7 @@ class DownloadManager {
         }
 
         if (etaMatch) {
-          download.eta = etaMatch[1];
+          download.eta = etaMatch[1].replace(/]$/, '');
         }
 
         download.speedHistory.shift();
