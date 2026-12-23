@@ -161,6 +161,32 @@ export function useEngine(onAdded: (id:string)=>void) {
     let reconnect: ReturnType<typeof setTimeout>;
     let changes: Map<string, Job | null> | undefined;
     let snapshot = 0;
+    // The engine sends a message per transfer per second. Apply them together, at most once a
+    // frame, so a busy queue costs one render instead of one per message.
+    let incoming = new Map<string, Job | null>();
+    let frame = 0;
+    const flush = () => {
+      frame = 0;
+      const batch = incoming;
+      incoming = new Map();
+      setJobs((list) => {
+        const next: Job[] = [];
+        const present = new Set(list.map((j) => j.id));
+        for (const job of batch.values()) if (job && !present.has(job.id)) next.push(job);
+        for (const job of list) {
+          if (!batch.has(job.id)) next.push(job);
+          else {
+            const update = batch.get(job.id);
+            if (update) next.push(update);
+          }
+        }
+        return next;
+      });
+    };
+    const queue = (id: string, job: Job | null) => {
+      incoming.set(id, job);
+      if (!frame) frame = document.hidden ? window.setTimeout(flush, 250) : requestAnimationFrame(flush);
+    };
     const refresh = async () => {
       const buffer = (changes = new Map<string, Job | null>());
       const ticket = ++snapshot;
@@ -233,18 +259,14 @@ export function useEngine(onAdded: (id:string)=>void) {
         }
         if (msg.type === 'download.removed') {
           changes?.set(msg.data.id, null);
-          setJobs((list) => list.filter((j) => j.id !== msg.data.id));
+          queue(msg.data.id, null);
         } else if (msg.type === 'pair.request' && msg.data?.id) {
           window.dispatchEvent(new CustomEvent('flux:pair-request', { detail: msg.data }));
         } else if (msg.type === 'download.progress' && msg.data?.id) {
           const updated = msg.data as Job;
           if (msg.created) added(updated.id);
           changes?.set(updated.id, updated);
-          setJobs((list) =>
-            list.some((j) => j.id === updated.id)
-              ? list.map((j) => (j.id === updated.id ? updated : j))
-              : [updated, ...list],
-          );
+          queue(updated.id, updated);
         }
       };
       socket.onclose = () => {
@@ -257,13 +279,20 @@ export function useEngine(onAdded: (id:string)=>void) {
     }
     connect();
     void refresh();
-    const timer = setInterval(refresh, 5000);
+    // The socket carries every change; a full reload is a fallback while it is down, and a
+    // periodic check otherwise.
+    let polls = 0;
+    const timer = setInterval(() => {
+      if (socket?.readyState !== WebSocket.OPEN || ++polls % 6 === 0) void refresh();
+    }, 5000);
     const systemTimer = setInterval(system, 30000);
     return () => {
       disposed = true;
       clearTimeout(reconnect);
       clearInterval(timer);
       clearInterval(systemTimer);
+      cancelAnimationFrame(frame);
+      clearTimeout(frame);
       socket.close();
     };
   }, []);
