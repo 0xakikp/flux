@@ -66,6 +66,7 @@ import { demo } from './demo';
 import { transferAction, useQueueSelection, type TransferAction } from './queueSelection';
 import { useWorkspaceLayout, useViewport, clamp, type Column } from './layout';
 import { LayoutDialog } from './LayoutDialog';
+import { useTheme } from './theme';
 import { MediaStudio } from './MediaStudio';
 import './App.css';
 
@@ -101,6 +102,7 @@ function App() {
   }
   const [detail, setDetail] = useState('');
   const { layout, change, reset } = useWorkspaceLayout();
+  const [theme, setTheme] = useTheme();
   const viewport = useViewport();
   const narrow = viewport.width <= 640;
   const compact = narrow && layout.stackMetrics;
@@ -600,8 +602,8 @@ function App() {
           </button>
           <div className="top-tools">
             <button
-              aria-label="Customize layout"
-              title="Customize layout"
+              aria-label="Appearance and layout"
+              title="Appearance and layout"
               onClick={() => setModal('layout')}
             >
               <PanelsTopLeft size={16} />
@@ -1169,6 +1171,8 @@ function App() {
       )}
       {modal === 'layout' && (
         <LayoutDialog
+          theme={theme}
+          setTheme={setTheme}
           padding={padding}
           maxPadding={maxPadding}
           layout={layout}
