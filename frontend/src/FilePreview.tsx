@@ -13,6 +13,16 @@ const covers = {
   Files: [File, 'FILE', 'slate'],
 } as const;
 
+// The queue's compact glyph: a single tinted icon, no tile.
+export function FileIcon({ job }: { job: Job }) {
+  const [Icon, , tint] = covers[kind(job)];
+  return (
+    <span className={'file-icon ' + tint} aria-hidden="true">
+      <Icon size={15} strokeWidth={1.75} />
+    </span>
+  );
+}
+
 export default function FilePreview({ job, large = false }: { job: Job; large?: boolean }) {
   const category = kind(job);
   const [Icon, fallback, tint] = covers[category];

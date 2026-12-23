@@ -2,7 +2,7 @@ import { useEffect, useRef, useState, useLayoutEffect } from 'react';
 import { ArrowDownToLine, ArrowUp, ArrowDown, FolderOpen, Trash2, ChevronDown } from 'lucide-react';
 import { isTauri, request, reveal } from './api';
 import { diagnosis, host, kind, labels, size, speed, type Job } from './downloads';
-import FilePreview from './FilePreview';
+import FilePreview, { FileIcon } from './FilePreview';
 import { defaults, type Layout, type ChangeLayout } from './layout';
 import { ResizeHandle } from './ResizeHandle';
 
@@ -268,7 +268,7 @@ export function TransferPane({
       />
       <div className="pane-inner">
         <header className="pane-head">
-          <FilePreview job={job} />
+          <FileIcon job={job} />
           <h2 title={job.filename}>{job.filename}</h2>
           <span className={'status ' + job.status}>
             <i />

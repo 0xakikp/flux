@@ -49,6 +49,18 @@ export const labels = {
   seeding: 'Seeding',
 };
 export const isActive = (j: Job) => ['downloading', 'converting', 'seeding'].includes(j.status);
+export const views = ['All transfers', 'Active', 'Queued', 'Paused', 'Completed', 'Failed'];
+export const categories = ['Videos', 'Audio', 'Images', 'Documents', 'Archives', 'Torrents', 'Files'];
+export const categoryNames: Record<string, string> = { Files: 'Other files' };
+export function matchesView(job: Job, view: string) {
+  if (view === 'All transfers') return true;
+  if (view === 'Active') return isActive(job);
+  if (view === 'Queued') return job.status === 'queued';
+  if (view === 'Paused') return job.status === 'paused';
+  if (view === 'Completed') return job.status === 'completed';
+  if (view === 'Failed') return job.status === 'error';
+  return false;
+}
 export function size(bytes: number) {
   if (!Number.isFinite(bytes) || bytes <= 0) return '0 B';
   const units = ['B', 'KB', 'MB', 'GB', 'TB'];
@@ -56,6 +68,32 @@ export function size(bytes: number) {
   return Number((bytes / 1024 ** exp).toFixed(1)) + ' ' + units[exp];
 }
 export const speed = (rate: number) => size((rate || 0) * 1048576) + '/s';
+// The engine reports aria2 ("7m46s", "1h2m") or yt-dlp ("466s") estimates while transferring.
+export function remaining(job: Job) {
+  if (job.status !== 'downloading' && job.status !== 'converting') return '';
+  const parts = /^(?:(\d+)h)?(?:(\d+)m)?(?:(\d+)s)?$/.exec(job.eta || '');
+  if (!parts || !parts[0]) return '';
+  let total = (+(parts[1] || 0)) * 3600 + (+(parts[2] || 0)) * 60 + +(parts[3] || 0);
+  if (!total) return '';
+  const h = Math.floor(total / 3600);
+  total -= h * 3600;
+  const m = Math.floor(total / 60);
+  const s = total - m * 60;
+  if (h) return h + 'h ' + m + 'm';
+  if (m) return m + 'm ' + String(s).padStart(2, '0') + 's';
+  return s + 's';
+}
+export function networkReading(jobs: Job[]) {
+  const network = jobs.filter((j) => j.status === 'downloading' || j.status === 'seeding');
+  const torrents = network.filter((j) => j.type === 'torrent' || j.type === 'magnet');
+  return {
+    down: network.reduce((sum, j) => sum + (j.speed || 0), 0),
+    up: !torrents.length || torrents.some((j) => j.uploadSpeed === undefined)
+      ? null
+      : torrents.reduce((sum, j) => sum + (j.uploadSpeed || 0), 0),
+    connections: network.reduce((sum, j) => sum + (j.connections || 0), 0),
+  };
+}
 export function host(link: string) {
   try {
     const url = new URL(link);

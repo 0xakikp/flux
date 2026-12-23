@@ -123,7 +123,7 @@ export function LayoutDialog({
   return (
     <Modal title="Customize layout" icon={<PanelsTopLeft size={18} />} onClose={close}>
       <div className="layout-tabs" role="group" aria-label="Layout sections">
-        {['Charts', 'Queue', 'Activity', 'Footer', 'Window'].map((t) => (
+        {['Charts', 'Queue', 'Activity', 'Status bar', 'Window'].map((t) => (
           <button key={t} aria-pressed={tab === t} onClick={() => setTab(t)}>
             {t}
           </button>
@@ -138,10 +138,10 @@ export function LayoutDialog({
                 checked={layout.fullWidth}
                 onChange={(e) => change({ fullWidth: e.target.checked })}
               />
-              Use full window width
+              Media Studio uses the full window width
             </label>
             <Slider
-              name="Side margins"
+              name="Media Studio side margins"
               min={4}
               max={maxPadding}
               value={padding}
@@ -158,7 +158,7 @@ export function LayoutDialog({
               update={(charts) => change({ charts })}
               hide={(hiddenCharts) => change({ hiddenCharts })}
             />
-            <label className="layout-check"><input type="checkbox" checked={layout.graphsOpen} onChange={e=>change({graphsOpen:e.target.checked})}/>Show detailed graphs</label>
+            <label className="layout-check"><input type="checkbox" checked={layout.graphsOpen} onChange={e=>change({graphsOpen:e.target.checked})}/>Show graphs panel</label>
             <Slider
               name="Chart height"
               value={chartHeight}
@@ -181,15 +181,15 @@ export function LayoutDialog({
             <Slider
               name="Row height"
               value={layout.rowHeight}
-              min={34}
-              max={74}
+              min={26}
+              max={64}
               set={(rowHeight) => change({ rowHeight })}
             />
             <Slider
               name="List text size"
               value={layout.listFont}
-              min={10}
-              max={17}
+              min={11}
+              max={16}
               step={0.5}
               set={(listFont) => change({ listFont })}
             />
@@ -199,7 +199,7 @@ export function LayoutDialog({
                 checked={layout.thumbnails}
                 onChange={(e) => change({ thumbnails: e.target.checked })}
               />
-              File previews
+              Thumbnails instead of file icons
             </label>
             <label className="layout-check">
               <input
@@ -219,7 +219,7 @@ export function LayoutDialog({
                 checked={layout.paneOpen}
                 onChange={(e) => change({ paneOpen: e.target.checked })}
               />
-              Expand activity pane
+              Show details pane
             </label>
             <Slider
               name="Pane height"
@@ -238,7 +238,7 @@ export function LayoutDialog({
             />
           </>
         )}
-        {tab === 'Footer' && (
+        {tab === 'Status bar' && (
           <>
             {(
               [
