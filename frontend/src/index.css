@@ -1,3 +1,4 @@
+/* One neutral ramp, one accent and four status hues. Components use these tokens only. */
 :root {
   font-family:
     Inter,
@@ -5,22 +6,47 @@
     BlinkMacSystemFont,
     'Segoe UI',
     sans-serif;
+  font-size: 13px;
   color-scheme: dark;
-  color: #f4f3f5;
-  --text: #f4f3f5;
-  --surface: #000;
-  --control: #101011;
-  --hover: #18181b;
-  --accent: #abc3f5;
-  --green: #8bbba7;
-  --coral: #f69887;
-  background: var(--surface);
+
+  /* Surfaces, darkest to lightest */
+  --bg: #0b0b0c;
+  --surface: var(--bg);
+  --chrome: #111113;
+  --raised: #18181b;
+  --control: #18181b;
+  --row-hover: #131316;
+  --hover: #1d1d21;
+  --active: #26262b;
+
+  /* Lines */
+  --line: #25252a;
+  --line-soft: #18181c;
+  --line-strong: #34343b;
+
+  /* Text */
+  --text: #ececef;
+  --text-2: #b9b9c0;
+  --muted: #8b8b93;
+  --faint: #5c5c64;
+
+  /* Accent and status */
+  --accent: #7aa5ff;
+  --accent-hover: #96b8ff;
+  --accent-ink: #08101f;
+  --accent-soft: rgb(122 165 255 / 0.14);
+  --selected: rgb(122 165 255 / 0.09);
+  --green: #4cc38a;
+  --amber: #e2a84b;
+  --coral: #f2766b;
+
+  --radius: 6px;
+  --mono: ui-monospace, 'SF Mono', SFMono-Regular, Menlo, Consolas, monospace;
+
+  color: var(--text);
+  background: var(--bg);
   font-synthesis: none;
   -webkit-font-smoothing: antialiased;
-  --muted: #a3a1aa;
-  --line: #28282a;
-  --selected: #1a1a1c;
-  --mono: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
 }
 * {
   box-sizing: border-box;
@@ -35,35 +61,27 @@ select,
 textarea {
   font: inherit;
   color: inherit;
-}
-button {
-  cursor: pointer;
-}
-button:disabled {
-  cursor: default;
-  opacity: 0.47;
-}
-button {
-  border: 0;
-  background: none;
-}
-button,
-input,
-select,
-textarea {
-  outline-offset: 3px;
-}
-:focus-visible {
-  outline: 2px solid var(--accent);
-}
-button,
-input,
-select,
-textarea {
+  outline-offset: 2px;
   -webkit-tap-highlight-color: transparent;
 }
 button {
+  cursor: pointer;
+  border: 0;
+  background: none;
   touch-action: manipulation;
+  transition:
+    background 0.12s,
+    color 0.12s,
+    border-color 0.12s,
+    box-shadow 0.12s,
+    opacity 0.12s;
+}
+button:disabled {
+  cursor: default;
+  opacity: 0.45;
+}
+:focus-visible {
+  outline: 2px solid var(--accent);
 }
 h1,
 h2,
@@ -75,14 +93,8 @@ button svg,
 span svg {
   flex-shrink: 0;
 }
-button {
-  transition:
-    background 0.14s,
-    color 0.14s,
-    box-shadow 0.14s;
-}
 ::selection {
-  background: #33425c;
+  background: rgb(122 165 255 / 0.32);
   color: white;
 }
 .sr {
@@ -96,9 +108,13 @@ button {
   max-width: 700px;
   margin: 12vh auto;
   padding: 28px;
-  background: var(--surface);
+  background: var(--raised);
   border: 1px solid var(--line);
-  border-radius: 16px;
+  border-radius: 12px;
+}
+.boot-error h2 {
+  font-size: 16px;
+  margin-bottom: 8px;
 }
 .boot-error pre {
   color: var(--muted);
@@ -107,11 +123,19 @@ button {
   overflow-wrap: anywhere;
 }
 
-.queue-scroll, .pane-activity, .pane-readings, .pane-details, .engine-output .log {
-  scrollbar-width:thin;
-  scrollbar-color:#3a3a3d transparent;
+.queue-scroll,
+.sidebar,
+.pane-activity,
+.pane-readings,
+.pane-details,
+.engine-output .log,
+.studio,
+.modal {
+  scrollbar-width: thin;
+  scrollbar-color: #35353b transparent;
 }
-@supports not (scrollbar-width:thin) {
-  :is(.queue-scroll,.pane-activity,.pane-readings,.pane-details,.engine-output .log)::-webkit-scrollbar { width:6px; height:6px; }
-  :is(.queue-scroll,.pane-activity,.pane-readings,.pane-details,.engine-output .log)::-webkit-scrollbar-thumb { background:#3a3a3d; border-radius:4px; }
+@media (prefers-reduced-motion: reduce) {
+  * {
+    transition: none !important;
+  }
 }

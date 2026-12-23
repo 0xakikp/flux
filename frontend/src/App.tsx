@@ -10,8 +10,11 @@ import {
   useState,
 } from 'react';
 import {
+  ArrowDown,
   ArrowRight,
   ArrowDownToLine,
+  ArrowUp,
+  ChartColumn,
   Clapperboard,
   ArrowUpDown,
   ChevronDown,
@@ -40,8 +43,24 @@ import { TransferMenu, type MenuAction } from './TransferMenu';
 import { TransferPane } from './TransferPane';
 import ActivityCards from './Activity';
 import QueueTable from './QueueTable';
-import FilePreview from './FilePreview';
-import { diagnosis, host, isActive, kind, labels, size, speed, useEngine, type Job } from './downloads';
+import FilePreview, { FileIcon } from './FilePreview';
+import {
+  categories,
+  categoryNames,
+  diagnosis,
+  host,
+  isActive,
+  kind,
+  labels,
+  matchesView,
+  networkReading,
+  remaining,
+  size,
+  speed,
+  useEngine,
+  views as navigation,
+  type Job,
+} from './downloads';
 import { isMacDesktop, isTauri, request, reveal } from './api';
 import { transferAction, useQueueSelection, type TransferAction } from './queueSelection';
 import { useWorkspaceLayout, useViewport, clamp, type Column } from './layout';
@@ -49,18 +68,24 @@ import { LayoutDialog } from './LayoutDialog';
 import { MediaStudio } from './MediaStudio';
 import './App.css';
 
-const navigation = ['All transfers', 'Active', 'Queued', 'Paused', 'Completed', 'Failed'];
-const categories = ['Videos', 'Images', 'Audio', 'Documents', 'Archives', 'Torrents'];
-function matchesView(job: Job, view: string) {
-  if (view === 'All transfers') return true;
-  if (view === 'Active') return isActive(job);
-  if (view === 'Queued') return job.status === 'queued';
-  if (view === 'Paused') return job.status === 'paused';
-  if (view === 'Completed') return job.status === 'completed';
-  if (view === 'Failed') return job.status === 'error';
-  return false;
-}
 const mac = /Mac|iPhone|iPad/.test(navigator.platform);
+const isTorrent = (job: Job) => job.type === 'torrent' || job.type === 'magnet';
+// "22.3 / 572.2 MB" when both sides share a unit, otherwise "512 KB / 1.2 GB".
+function sizePair(done: number, total: number) {
+  const [a, unitA] = size(done).split(' ');
+  const whole = size(total);
+  return unitA === whole.split(' ')[1] ? a + ' / ' + whole : size(done) + ' / ' + whole;
+}
+function rowNote(job: Job) {
+  if (job.status === 'error' && job.error) return diagnosis(job.error).split('. ')[0];
+  if (isTorrent(job) && isActive(job))
+    return (
+      (job.seeds ?? '—') + ' seeds · ' + (job.leechers ?? '—') + ' est. leechers · ' +
+      (job.peers ?? '—') + ' connections'
+    );
+  if (job.type === 'convert') return 'Media Studio';
+  return '';
+}
 
 function App() {
   const [workspace,setWorkspace]=useState<'Downloads'|'Media Studio'>('Downloads');
@@ -165,6 +190,11 @@ function App() {
     setStatus('any');
     setQuery('');
     setFilters(false);
+  }
+  // Graph shortcuts open a whole status view, so they also clear the file-type filter.
+  function showView(target: string) {
+    select(target);
+    setFileType('all');
   }
   useEffect(() => {
     function shortcut(e: KeyboardEvent) {
@@ -405,6 +435,26 @@ function App() {
     )
       return;
     if (
+      (event.key === 'ArrowDown' || event.key === 'ArrowUp') &&
+      !event.altKey &&
+      !event.metaKey &&
+      items.length &&
+      (!(event.target instanceof Element) ||
+        event.target === document.body ||
+        event.target.closest('.queue-scroll'))
+    ) {
+      event.preventDefault();
+      const at = detailJob ? items.indexOf(detailJob) : -1;
+      const next = items[clamp(at + (event.key === 'ArrowDown' ? 1 : -1), 0, items.length - 1)];
+      setDetail(next.id);
+      requestAnimationFrame(() => {
+        const cell = document.querySelector<HTMLButtonElement>(
+          '[data-job="' + CSS.escape(next.id) + '"] .file-cell',
+        );
+        cell?.focus({ preventScroll: true });
+        cell?.scrollIntoView({ block: 'nearest' });
+      });
+    } else if (
       (event.ctrlKey || event.metaKey) &&
       !event.altKey &&
       event.key.toLowerCase() === 'a' &&
@@ -439,6 +489,30 @@ function App() {
     targets: items.filter((j) => transferAction(j) === verb),
   }));
 
+  const net = networkReading(jobs);
+  // Tab counts follow the file-type filter so they always add up to what the list can show.
+  const typed = fileType === 'all' ? jobs : jobs.filter((j) => kind(j) === fileType);
+  const viewCounts = Object.fromEntries(
+    navigation.map((name) => [name, typed.filter((j) => matchesView(j, name)).length]),
+  );
+  const typeCounts = new Map<string, number>();
+  for (const job of jobs) typeCounts.set(kind(job), (typeCounts.get(kind(job)) || 0) + 1);
+  function pick(job: Job, event: React.MouseEvent) {
+    // Native list behaviour: ⌘/Ctrl-click toggles, Shift-click extends from the current row.
+    const toggle = event.metaKey || event.ctrlKey;
+    if (!toggle && !event.shiftKey) return false;
+    event.preventDefault();
+    if (!selection.selecting) {
+      selection.setSelecting(true);
+      if (detailJob && detailJob.id !== job.id) selection.toggle(detailJob.id, true, false);
+    }
+    selection.toggle(job.id, event.shiftKey ? true : !selection.ids?.has(job.id), event.shiftKey);
+    return true;
+  }
+  function openMenu(job: Job, x: number, y: number) {
+    setMenu({ id: job.id, x, y });
+  }
+
   return (
     <div
       className={
@@ -463,84 +537,89 @@ function App() {
             <img src="/favicon.svg" alt="" draggable={false} />
             <strong>Kelex</strong>
           </div>
-          <nav className="workspace-nav" aria-label="Workspaces">
+          <nav className="workspace-switch" aria-label="Workspaces">
             <button
               aria-current={!studio ? 'page' : undefined}
               onClick={() => setWorkspace('Downloads')}
             >
               <ArrowDownToLine size={14} />
-              Downloads
+              <span>Downloads</span>
             </button>
             <button aria-current={studio ? 'page' : undefined} onClick={() => openStudio()}>
               <Clapperboard size={14} />
-              Media Studio
+              <span>Media Studio</span>
             </button>
           </nav>
-          <div className="window-tools">
-            <button className="window-add" aria-label="New download" title="New download" onClick={() => setModal('add')}>
-              <Plus size={15}/><span>New download</span>
-            </button>
-            {!studio && (
-              <div className={'search' + (query ? ' has-query' : '')}>
-                <Search size={15} />
-                <input
-                  ref={search}
-                  aria-label="Search transfers"
-                  placeholder="Search transfers"
-                  onKeyDown={(e) => {
-                    if (e.key === 'Escape') {
-                      e.stopPropagation();
-                      e.currentTarget.blur();
-                      const tab = document.querySelector<HTMLButtonElement>(
-                        '.nav-item[aria-current="page"]',
-                      );
-                      if (tab?.offsetWidth) tab.focus();
-                      else
-                        document.querySelector<HTMLSelectElement>('.queue-view-picker select')?.focus();
-                    }
+          <div className="topbar-spacer" data-tauri-drag-region={isMacDesktop || undefined} />
+          {!studio && (
+            <div className={'search' + (query ? ' has-query' : '')}>
+              <Search size={14} />
+              <input
+                ref={search}
+                aria-label="Search transfers"
+                placeholder="Search"
+                onKeyDown={(e) => {
+                  if (e.key === 'Escape') {
+                    e.stopPropagation();
+                    e.currentTarget.blur();
+                    const tab = document.querySelector<HTMLButtonElement>(
+                      '.side-item[aria-current="page"], .nav-item[aria-current="page"]',
+                    );
+                    if (tab?.offsetWidth) tab.focus();
+                    else
+                      document.querySelector<HTMLSelectElement>('.queue-view-picker select')?.focus();
+                  }
+                }}
+                value={query}
+                onChange={(e) => setQuery(e.target.value)}
+              />
+              {query ? (
+                <button
+                  aria-label="Clear search"
+                  onClick={() => {
+                    setQuery('');
+                    search.current?.focus();
                   }}
-                  value={query}
-                  onChange={(e) => setQuery(e.target.value)}
-                />
-                {query ? (
-                  <button
-                    aria-label="Clear search"
-                    onClick={() => {
-                      setQuery('');
-                      search.current?.focus();
-                    }}
-                  >
-                    <X size={13} />
-                  </button>
-                ) : (
-                  <kbd>{mac ? '⌘' : 'Ctrl'} K</kbd>
-                )}
-              </div>
-            )}
-            <div className="top-tools">
-              <button
-                aria-label="Customize layout"
-                title="Customize layout"
-                onClick={() => setModal('layout')}
-              >
-                <PanelsTopLeft size={15} />
-              </button>
-              <button
-                aria-label="Browser extension"
-                title="Browser extension"
-                onClick={() => setModal('extension')}
-              >
-                <Puzzle size={15} />
-              </button>
-              <button aria-label="Settings" title="Settings" onClick={() => setModal('settings')}>
-                <Settings2 size={15} />
-              </button>
+                >
+                  <X size={13} />
+                </button>
+              ) : (
+                <kbd>{mac ? '⌘K' : 'Ctrl K'}</kbd>
+              )}
             </div>
+          )}
+          <button
+            className="btn primary new-download"
+            aria-label="New download"
+            title={'New download (' + (mac ? '⌘N' : 'Ctrl+N') + ')'}
+            onClick={() => setModal('add')}
+          >
+            <Plus size={15} />
+            <span>New download</span>
+          </button>
+          <div className="top-tools">
+            <button
+              aria-label="Customize layout"
+              title="Customize layout"
+              onClick={() => setModal('layout')}
+            >
+              <PanelsTopLeft size={16} />
+            </button>
+            <button
+              aria-label="Browser extension"
+              title="Browser extension"
+              onClick={() => setModal('extension')}
+            >
+              <Puzzle size={16} />
+            </button>
+            <button aria-label="Settings" title="Settings" onClick={() => setModal('settings')}>
+              <Settings2 size={16} />
+            </button>
           </div>
         </div>
       </header>
-      <main hidden={studio}>
-        <div className="content downloads-content">
+      <main className="downloads" hidden={studio}>
+        <div className="downloads-column">
           <h1 className="sr">Downloads</h1>
           {legacyVersion && online && (
             <p className="engine-notice" role="status">
@@ -548,458 +627,511 @@ function App() {
               app or stop its CLI engine. This window will connect to the updated engine automatically.
             </p>
           )}
-          <div className="transfer-surface">
-            <ActivityCards
-                disk={disk ?? null}
-                jobs={jobs}
-                online={online}
-                filter={select}
-                layout={layout}
-                change={change}
-                height={chartHeight}
-                maxHeight={maxChart}
-              compact={viewport.width <= 640}
-            />
-            <section className="queue-panel" aria-label="Transfer queue">
-              <div className="queue-toolbar">
-                <nav className="transfer-nav" aria-label="Transfer views">
-                  {navigation.map((name) => (
-                    <button
-                      key={name}
-                      className="nav-item"
-                      aria-label={name}
-                      aria-current={view === name ? 'page' : undefined}
-                      onClick={() => select(name)}
-                    >
-                      {name === 'All transfers' ? 'All' : name}
-                      {view === name && <span className="view-total">{items.length}</span>}
-                    </button>
+          <ActivityCards
+            disk={disk ?? null}
+            jobs={jobs}
+            online={online}
+            filter={showView}
+            layout={layout}
+            change={change}
+            height={chartHeight}
+            maxHeight={maxChart}
+            compact={viewport.width <= 640}
+          />
+          <section className="queue-panel" aria-label="Transfer queue">
+            <div className="queue-toolbar">
+              <nav className="transfer-nav" aria-label="Transfer views">
+                {navigation.map((name) => (
+                  <button
+                    key={name}
+                    className={'nav-item' + (name === 'Failed' && viewCounts[name] ? ' alert' : '')}
+                    aria-label={name + ', ' + viewCounts[name]}
+                    aria-current={view === name ? 'page' : undefined}
+                    onClick={() => select(name)}
+                  >
+                    {name === 'All transfers' ? 'All' : name}
+                    {viewCounts[name] > 0 && <span className="view-total">{viewCounts[name]}</span>}
+                  </button>
+                ))}
+                <label className="queue-view-picker">
+                  <select
+                    aria-label="Transfer view"
+                    value={view}
+                    onChange={(e) => select(e.target.value)}
+                  >
+                    {navigation.map((name) => (
+                      <option key={name} value={name}>
+                        {name} ({viewCounts[name]})
+                      </option>
+                    ))}
+                  </select>
+                  <ChevronDown size={12} aria-hidden="true" />
+                </label>
+              </nav>
+              <label className={'type-picker' + (fileType !== 'all' ? ' engaged' : '')}>
+                <span className="sr">File type</span>
+                <select value={fileType} onChange={(e) => setFileType(e.target.value)}>
+                  <option value="all">All types</option>
+                  {categories.map((name) => (
+                    <option key={name} value={name}>
+                      {(categoryNames[name] || name) + ' (' + (typeCounts.get(name) || 0) + ')'}
+                    </option>
                   ))}
-                  <label className="queue-view-picker">
-                    <select
-                      aria-label="Transfer view"
-                      value={view}
-                      onChange={(e) => select(e.target.value)}
+                </select>
+                <ChevronDown size={12} aria-hidden="true" />
+              </label>
+              {selection.selecting ? (
+                <div className="selection-toolbar" role="group" aria-label="Selected transfer actions">
+                  <strong aria-live="polite">{selected.length} selected</strong>
+                  <div className="selection-actions">
+                    {(['pause', 'resume', 'retry'] as const).map((verb) => {
+                      const count = selected.filter((j) => transferAction(j) === verb).length;
+                      if (!count) return null;
+                      const Icon = verb === 'pause' ? Pause : verb === 'resume' ? Play : RotateCw;
+                      return (
+                        <button
+                          className="tool-btn"
+                          key={verb}
+                          disabled={!!busy}
+                          onClick={() =>
+                            batch(
+                              verb,
+                              selected.filter((j) => transferAction(j) === verb),
+                            )
+                          }
+                          aria-label={verb + ' selected transfers'}
+                          title={verb + ' ' + count + ' eligible transfers'}
+                        >
+                          <Icon size={14} />
+                          <span>{verb === 'pause' ? 'Pause' : verb === 'resume' ? 'Resume' : 'Retry'}</span>
+                        </button>
+                      );
+                    })}
+                    <button className="tool-btn" disabled={!links.length} onClick={() => copyLinks()}>
+                      <Copy size={14} />
+                      <span>Copy links</span>
+                    </button>
+                    <button
+                      className="tool-btn danger-text"
+                      aria-label="Remove selected transfers"
+                      disabled={!!busy || !removable.length}
+                      onClick={() => setDeletion(removable)}
                     >
-                      {navigation.map((name) => (
-                        <option key={name}>{name}</option>
-                      ))}
-                    </select>
-                    <ChevronDown size={12} aria-hidden="true" />
-                  </label>
-                </nav>
-                {selection.selecting ? (
-                  <div className="selection-toolbar" role="group" aria-label="Selected transfer actions">
-                    <strong aria-live="polite">{selected.length} selected</strong>
-                    <div className="selection-actions">
-                      {(['pause', 'resume', 'retry'] as const).map((verb) => {
-                        const count = selected.filter((j) => transferAction(j) === verb).length;
-                        if (!count) return null;
-                        const Icon = verb === 'pause' ? Pause : verb === 'resume' ? Play : RotateCw;
-                        return (
-                          <button
-                            className="btn small"
-                            key={verb}
-                            disabled={!!busy}
-                            onClick={() =>
-                              batch(
-                                verb,
-                                selected.filter((j) => transferAction(j) === verb),
-                              )
-                            }
-                            aria-label={verb + ' selected transfers'}
-                            title={verb + ' ' + count + ' eligible transfers'}
-                          >
-                            <Icon size={13} />
-                            {verb === 'pause' ? 'Pause' : verb === 'resume' ? 'Resume' : 'Retry'}
-                          </button>
-                        );
-                      })}
-                      <button className="btn small" disabled={!links.length} onClick={() => copyLinks()}>
-                        <Copy size={13} />
-                        Copy links
-                      </button>
-                      <button
-                        className="btn small danger-text"
-                        aria-label="Remove selected transfers"
-                        disabled={!!busy || !removable.length}
-                        onClick={() => setDeletion(removable)}
-                      >
-                        <Trash2 size={13} />
-                        Remove
-                      </button>
-                    </div>
+                      <Trash2 size={14} />
+                      <span>Remove</span>
+                    </button>
+                    <span className="tool-sep" aria-hidden="true" />
+                    <button
+                      className="tool-btn"
+                      onClick={() => selection.setSelecting(false)}
+                      title="Finish selection (Esc)"
+                    >
+                      Done
+                    </button>
                   </div>
-                ) : (
-                  <div className="queue-tools">
-                    <label className="type-picker">
-                      <span className="sr">File type</span>
-                      <select value={fileType} onChange={(e) => setFileType(e.target.value)}>
-                        <option value="all">All file types</option>
-                        {categories.map((name) => (
-                          <option key={name} value={name}>
-                            {name}
-                          </option>
-                        ))}
-                        <option value="Files">Other files</option>
-                      </select>
-                      <ChevronDown size={13} aria-hidden="true" />
-                    </label>
-                    <div className="bulk">
-                      {visibleActions.map(({ verb, targets }) => {
-                        if (!targets.length && !(fullQueue && verb !== 'retry')) return null;
-                        const Icon = verb === 'pause' ? Pause : verb === 'resume' ? Play : RotateCw;
-                        const label =
-                          verb === 'retry'
-                            ? 'Retry failed'
-                            : (verb === 'pause' ? 'Pause' : 'Resume') +
-                              (fullQueue ? ' all' : ' visible');
-                        return (
-                          <button
-                            className="btn small"
-                            key={verb}
-                            disabled={!!busy || !targets.length}
-                            aria-label={label}
-                            title={label + ' (' + targets.length + ')'}
-                            onClick={() => {
-                              if (fullQueue && verb !== 'retry')
-                                void action(
-                                  verb + '-all',
-                                  'POST',
-                                  verb === 'pause' ? 'Queue paused.' : 'Paused downloads resumed.',
-                                );
-                              else void batch(verb, targets);
-                            }}
-                          >
-                            <Icon size={13} />
-                            <span>{label}</span>
-                          </button>
-                        );
-                      })}
+                </div>
+              ) : (
+                <div className="queue-tools">
+                  {visibleActions.map(({ verb, targets }) => {
+                    if (!targets.length && !(fullQueue && verb !== 'retry')) return null;
+                    const Icon = verb === 'pause' ? Pause : verb === 'resume' ? Play : RotateCw;
+                    const label =
+                      verb === 'retry'
+                        ? 'Retry failed'
+                        : (verb === 'pause' ? 'Pause' : 'Resume') + (fullQueue ? ' all' : ' visible');
+                    return (
                       <button
-                        className={
-                          'btn square ' +
-                          (filters || status !== 'any' || sort !== 'newest' ? 'engaged' : '')
-                        }
-                        title="Filter and sort"
-                        aria-label="Filter and sort"
-                        aria-expanded={filters}
-                        onClick={() => setFilters(!filters)}
+                        className="tool-btn"
+                        key={verb}
+                        disabled={!!busy || !targets.length}
+                        aria-label={label}
+                        title={label + ' (' + targets.length + ')'}
+                        onClick={() => {
+                          if (fullQueue && verb !== 'retry')
+                            void action(
+                              verb + '-all',
+                              'POST',
+                              verb === 'pause' ? 'Queue paused.' : 'Paused downloads resumed.',
+                            );
+                          else void batch(verb, targets);
+                        }}
                       >
-                        <SlidersHorizontal size={16} />
+                        <Icon size={14} />
+                        <span>{label}</span>
                       </button>
-                    </div>
-                  </div>
-                )}
-              </div>
-              {filters && (
-                <div className="filters">
-                  <label>
-                    <SlidersHorizontal size={14} />
-                    Status
-                    <select value={status} onChange={(e) => setStatus(e.target.value)}>
-                      <option value="any">All statuses</option>
-                      {Object.entries(labels).map(([v, s]) => (
-                        <option value={v} key={v}>
-                          {s}
-                        </option>
-                      ))}
-                    </select>
-                  </label>
-                  <label>
-                    <ArrowUpDown size={14} />
-                    Sort
-                    <select value={sort} onChange={(e) => setSort(e.target.value)}>
-                      <option value="newest">Newest first</option>
-                      <option value="oldest">Oldest first</option>
-                      <option value="name">File name</option>
-                      <option value="size">Largest first</option>
-                    </select>
-                  </label>
+                    );
+                  })}
+                  <span className="tool-sep" aria-hidden="true" />
+                  <button
+                    className={'tool-btn square' + (filters || status !== 'any' || sort !== 'newest' ? ' engaged' : '')}
+                    title="Filter and sort"
+                    aria-label="Filter and sort"
+                    aria-expanded={filters}
+                    onClick={() => setFilters(!filters)}
+                  >
+                    <SlidersHorizontal size={15} />
+                  </button>
                 </div>
               )}
-              <QueueTable
-                scrollRef={queueViewport}
-                layout={layout}
-                change={change}
-                visible={visibleColumns}
-                narrow={narrow}
-                compact={compact}
-                fileHeading={
-                  <>
-                    {selection.selecting ? (
-                      <label>
-                        <input
-                          type="checkbox"
-                          aria-label="Select all visible transfers"
-                          disabled={!!busy}
-                          checked={selection.all}
-                          ref={(el) => {
-                            if (el) el.indeterminate = selected.length > 0 && !selection.all;
-                          }}
-                          onChange={(e) => selection.selectAll(e.currentTarget.checked)}
-                        />
-                        Select all
-                      </label>
-                    ) : (
-                      <span>File name</span>
-                    )}
-                    {items.length > 0 && (
-                      <button
-                        ref={selectButton}
-                        className="selection-toggle"
-                        title={selection.selecting ? 'Finish selection (Esc)' : 'Select transfers'}
+            </div>
+            {filters && (
+              <div className="filters">
+                <label>
+                  <SlidersHorizontal size={13} />
+                  Status
+                  <select value={status} onChange={(e) => setStatus(e.target.value)}>
+                    <option value="any">All statuses</option>
+                    {Object.entries(labels).map(([v, s]) => (
+                      <option value={v} key={v}>
+                        {s}
+                      </option>
+                    ))}
+                  </select>
+                </label>
+                <label>
+                  <ArrowUpDown size={13} />
+                  Sort
+                  <select value={sort} onChange={(e) => setSort(e.target.value)}>
+                    <option value="newest">Newest first</option>
+                    <option value="oldest">Oldest first</option>
+                    <option value="name">File name</option>
+                    <option value="size">Largest first</option>
+                  </select>
+                </label>
+              </div>
+            )}
+            <QueueTable
+              scrollRef={queueViewport}
+              layout={layout}
+              change={change}
+              visible={visibleColumns}
+              narrow={narrow}
+              compact={compact}
+              fileHeading={
+                <>
+                  {selection.selecting ? (
+                    <label>
+                      <input
+                        type="checkbox"
+                        aria-label="Select all visible transfers"
                         disabled={!!busy}
-                        onClick={() => selection.setSelecting(!selection.selecting)}
+                        checked={selection.all}
+                        ref={(el) => {
+                          if (el) el.indeterminate = selected.length > 0 && !selection.all;
+                        }}
+                        onChange={(e) => selection.selectAll(e.currentTarget.checked)}
+                      />
+                      Select all
+                    </label>
+                  ) : (
+                    <span>Name</span>
+                  )}
+                  {items.length > 0 && !selection.selecting && (
+                    <button
+                      ref={selectButton}
+                      className="selection-toggle"
+                      title={'Select transfers (or ' + (mac ? '⌘' : 'Ctrl') + '-click rows)'}
+                      disabled={!!busy}
+                      onClick={() => selection.setSelecting(true)}
+                    >
+                      Select
+                    </button>
+                  )}
+                </>
+              }
+            >
+              {items.map((job) => {
+                const pct = Math.min(100, Math.max(0, job.progress || 0));
+                const verb = transferAction(job);
+                const Control = verb === 'pause' ? Pause : verb === 'retry' ? RotateCw : Play;
+                const note = rowNote(job);
+                const left = remaining(job);
+                const total = job.size > 0 && job.status !== 'completed';
+                const current = detailJob?.id === job.id && (inspecting || detail === job.id);
+                const cells: Record<Column, React.ReactNode> = {
+                  name: (
+                    <div className="selectable-file">
+                      {selection.selecting && (
+                        <label className="row-check">
+                          <input
+                            type="checkbox"
+                            aria-label={'Select ' + job.filename}
+                            disabled={!!busy}
+                            checked={selection.ids?.has(job.id)}
+                            onChange={(e) =>
+                              selection.toggle(
+                                job.id,
+                                e.currentTarget.checked,
+                                (e.nativeEvent as MouseEvent).shiftKey,
+                              )
+                            }
+                          />
+                        </label>
+                      )}
+                      <button
+                        className="file-cell"
+                        aria-controls={inspecting ? 'transfer-inspector' : undefined}
+                        aria-expanded={inspecting && detailJob.id === job.id}
+                        onClick={(e) => {
+                          if (!pick(job, e)) inspect(job.id, e.currentTarget, e.detail === 0);
+                        }}
                       >
-                        {selection.selecting ? 'Done' : 'Select'}
+                        {layout.thumbnails ? <FilePreview job={job} /> : <FileIcon job={job} />}
+                        <span className="file-info">
+                          <span className="file-line">
+                            <strong title={job.filename + '\n' + (job.importedTorrent ? 'Imported torrent' : host(job.url))}>
+                              {job.filename}
+                            </strong>
+                            {note && (
+                              <small
+                                className={job.status === 'error' ? 'note-error' : undefined}
+                                title={job.error ? diagnosis(job.error) : note}
+                              >
+                                {note}
+                              </small>
+                            )}
+                          </span>
+                          <span className="row-compact-stats">
+                            {[
+                              !layout.hiddenColumns.includes('received') &&
+                                (total ? sizePair(job.downloaded, job.size) : size(job.downloaded)),
+                              !layout.hiddenColumns.includes('progress') && Math.round(pct) + '%',
+                              !layout.hiddenColumns.includes('speed') &&
+                                job.status === 'downloading' &&
+                                '↓ ' + speed(job.speed),
+                              !layout.hiddenColumns.includes('speed') &&
+                                isActive(job) &&
+                                job.uploadSpeed !== undefined &&
+                                '↑ ' + speed(job.uploadSpeed),
+                            ]
+                              .filter(Boolean)
+                              .join(' · ')}
+                          </span>
+                        </span>
                       </button>
-                    )}
-                  </>
-                }
-              >
-                {items.map((job) => {
-                  const pct = Math.min(100, Math.max(0, job.progress || 0));
-                  const verb = transferAction(job);
-                  const Control = verb === 'pause' ? Pause : verb === 'retry' ? RotateCw : Play;
-                  const cells: Record<Column, React.ReactNode> = {
-                    name: (
-                      <div className="selectable-file">
-                        {selection.selecting && (
-                          <label className="row-check">
-                            <input
-                              type="checkbox"
-                              aria-label={'Select ' + job.filename}
-                              disabled={!!busy}
-                              checked={selection.ids?.has(job.id)}
-                              onChange={(e) =>
-                                selection.toggle(
-                                  job.id,
-                                  e.currentTarget.checked,
-                                  (e.nativeEvent as MouseEvent).shiftKey,
-                                )
-                              }
-                            />
-                          </label>
-                        )}
-                        <button
-                          className="file-cell"
-                          aria-controls={inspecting ? 'transfer-inspector' : undefined}
-                          aria-expanded={inspecting && detailJob.id === job.id}
-                          onClick={(e) => inspect(job.id, e.currentTarget, e.detail === 0)}
-                        >
-                          {layout.thumbnails && <FilePreview job={job} />}
-                          <span className="file-info">
-                            <strong title={job.filename}>{job.filename}</strong>
-                            <small title={job.error ? diagnosis(job.error) : undefined}>
-                              {job.status === 'error' && job.error
-                                ? diagnosis(job.error).split('. ')[0].slice(0, 75) + ' · '
-                                : ''}
-                              {(job.type === 'torrent' || job.type === 'magnet') && isActive(job)
-                                ? (job.seeds ?? '—') +
-                                  ' seeds · ' +
-                                  (job.leechers ?? '—') +
-                                  ' est. leechers · ' +
-                                  (job.peers ?? '—') +
-                                  ' connections'
-                                : job.type === 'convert'
-                                  ? 'Media Studio'
-                                  : host(job.url)}
-                            </small>
-                            <span className="row-compact-stats">
-                              {[
-                                !layout.hiddenColumns.includes('received') &&
-                                  size(job.downloaded) +
-                                    (job.size > 0 && job.status !== 'completed'
-                                      ? ' / ' + size(job.size)
-                                      : ''),
-                                !layout.hiddenColumns.includes('progress') && Math.round(pct) + '%',
-                                !layout.hiddenColumns.includes('speed') &&
-                                  job.status === 'downloading' &&
-                                  '↓ ' + speed(job.speed),
-                                !layout.hiddenColumns.includes('speed') &&
-                                  isActive(job) &&
-                                  job.uploadSpeed !== undefined &&
-                                  '↑ ' + speed(job.uploadSpeed),
-                              ]
-                                .filter(Boolean)
-                                .join(' · ')}
-                            </span>
-                          </span>
-                        </button>
-                      </div>
-                    ),
-                    status: (
-                      <span
-                        className={'status ' + job.status}
-                        title={job.error ? diagnosis(job.error) : job.eta}
-                      >
-                        <i />
-                        {job.status === 'queued' && job.eta === 'Retrying'
-                          ? 'Retrying'
-                          : labels[job.status]}
-                      </span>
-                    ),
-                    received: (
-                      <span
-                        className="file-size"
-                        title={
-                          (job.type === 'convert' ? 'Encoded ' : 'Downloaded ') +
-                          size(job.downloaded) +
-                          (job.size ? ' of ' + size(job.size) : '')
-                        }
-                      >
-                        {size(job.downloaded)}
-                        {job.size > 0 && job.status !== 'completed' && (
-                          <small>of {size(job.size)}</small>
-                        )}
-                      </span>
-                    ),
-                    progress: (
-                      <div className={'progress ' + job.status}>
-                        <span>{Math.round(pct)}%</span>
-                        <div>
-                          <i style={{ width: pct + '%' }} />
-                        </div>
-                      </div>
-                    ),
-                    speed: (
-                      <span className="queue-speed" aria-label="Download speed">
-                        {(job.type === 'torrent' || job.type === 'magnet') && isActive(job) ? (
-                          <span title="Download and upload rates">
-                            ↓ {speed(job.speed)}
-                            <br />↑ {job.uploadSpeed === undefined ? '—' : speed(job.uploadSpeed)}
-                          </span>
-                        ) : job.status === 'downloading' ? (
-                          speed(job.speed)
-                        ) : (
-                          '—'
-                        )}
-                      </span>
-                    ),
-                  };
-                  return (
-                    <div
-                      className={
-                        'row job-row' +
-                        (selection.ids?.has(job.id) ? ' selected' : '') +
-                        (inspecting && detailJob.id === job.id ? ' inspected' : '')
+                    </div>
+                  ),
+                  status: (
+                    <span
+                      className={'status ' + job.status}
+                      title={job.error ? diagnosis(job.error) : job.eta}
+                    >
+                      <i />
+                      {job.status === 'queued' && job.eta === 'Retrying'
+                        ? 'Retrying'
+                        : labels[job.status]}
+                    </span>
+                  ),
+                  received: (
+                    <span
+                      className="cell-num"
+                      title={
+                        (job.type === 'convert' ? 'Encoded ' : 'Downloaded ') +
+                        size(job.downloaded) +
+                        (job.size ? ' of ' + size(job.size) : '')
                       }
-                      key={job.id}
-                      onClick={(e) => {
-                        if (
-                          !(e.target as Element).closest('button,input,label') &&
-                          !selection.selecting
-                        ) {
-                          showJob(job.id, paneTab);
-                        }
-                      }}
-                      onContextMenu={(e) => {
+                    >
+                      {total ? sizePair(job.downloaded, job.size) : size(job.downloaded || job.size)}
+                    </span>
+                  ),
+                  progress: (
+                    <div className={'progress ' + job.status} title={pct.toFixed(1) + '%'}>
+                      <div className="bar">
+                        <i style={{ width: pct + '%' }} />
+                      </div>
+                      <span>{Math.round(pct)}%</span>
+                    </div>
+                  ),
+                  speed: (
+                    <span className="cell-num queue-speed" aria-label="Transfer speed">
+                      {isTorrent(job) && isActive(job) ? (
+                        <span title="Download and upload rates">
+                          {job.status === 'seeding' ? '' : speed(job.speed)}
+                          {job.uploadSpeed !== undefined && (
+                            <small>
+                              <ArrowUp size={10} aria-label="upload" />
+                              {speed(job.uploadSpeed)}
+                            </small>
+                          )}
+                        </span>
+                      ) : job.status === 'downloading' || job.status === 'converting' ? (
+                        speed(job.speed)
+                      ) : (
+                        <span className="cell-empty">—</span>
+                      )}
+                    </span>
+                  ),
+                  eta: (
+                    <span className="cell-num">{left || <span className="cell-empty">—</span>}</span>
+                  ),
+                };
+                return (
+                  <div
+                    className={
+                      'row job-row' +
+                      (selection.ids?.has(job.id) ? ' selected' : '') +
+                      (current ? ' inspected' : '')
+                    }
+                    key={job.id}
+                    data-job={job.id}
+                    onClick={(e) => {
+                      if ((e.target as Element).closest('button,input,label')) return;
+                      if (pick(job, e)) return;
+                      if (!selection.selecting) showJob(job.id, paneTab);
+                    }}
+                    onDoubleClick={(e) => {
+                      if ((e.target as Element).closest('.row-actions,input,label')) return;
+                      if (job.status === 'completed' && isTauri)
+                        void reveal(job.outputPath).catch((err) => notify(String(err)));
+                    }}
+                    onContextMenu={(e) => {
+                      e.preventDefault();
+                      const box = e.currentTarget.getBoundingClientRect();
+                      openMenu(job, e.clientX || box.left + 32, e.clientY || box.top + 18);
+                    }}
+                    onKeyDown={(e) => {
+                      if (e.key === 'ContextMenu' || (e.shiftKey && e.key === 'F10')) {
                         e.preventDefault();
                         const box = e.currentTarget.getBoundingClientRect();
-                        setMenu({
-                          id: job.id,
-                          x: e.clientX || box.left + 32,
-                          y: e.clientY || box.top + 18,
-                        });
-                      }}
-                      onKeyDown={(e) => {
-                        if (e.key === 'ContextMenu' || (e.shiftKey && e.key === 'F10')) {
-                          e.preventDefault();
-                          const box = e.currentTarget.getBoundingClientRect();
-                          setMenu({ id: job.id, x: box.left + 32, y: box.top + 18 });
-                        }
-                      }}
-                    >
-                      {visibleColumns.map((k) => (
-                        <Fragment key={k}>{cells[k]}</Fragment>
-                      ))}
-                      <div className="row-actions">
-                        {verb && (
-                          <button
-                            className="icon-btn"
-                            title={verb}
-                            aria-label={verb + ' ' + job.filename}
-                            disabled={!!busy}
-                            onClick={() => action(job.id + '/' + verb)}
-                          >
-                            <Control size={15} />
-                          </button>
-                        )}
-                        {job.status === 'completed' && isTauri && (
-                          <button
-                            className="icon-btn"
-                            title="Show in folder"
-                            onClick={() => reveal(job.outputPath).catch((err) => notify(String(err)))}
-                          >
-                            <FolderOpen size={15} />
-                          </button>
-                        )}
+                        openMenu(job, box.left + 32, box.top + 18);
+                      }
+                    }}
+                  >
+                    {visibleColumns.map((k) => (
+                      <Fragment key={k}>{cells[k]}</Fragment>
+                    ))}
+                    <div className="row-actions">
+                      {verb && (
                         <button
                           className="icon-btn"
-                          title="Transfer actions"
-                          aria-label={'Actions for ' + job.filename}
-                          aria-haspopup="menu"
-                          aria-expanded={menu?.id === job.id}
-                          onClick={(e) => {
-                            const box = e.currentTarget.getBoundingClientRect();
-                            setMenu({ id: job.id, x: box.right, y: box.bottom });
-                          }}
+                          title={verb[0].toUpperCase() + verb.slice(1)}
+                          aria-label={verb + ' ' + job.filename}
+                          disabled={!!busy}
+                          onClick={() => action(job.id + '/' + verb)}
                         >
-                          <MoreHorizontal size={18} />
+                          <Control size={14} />
                         </button>
-                      </div>
+                      )}
+                      {job.status === 'completed' && isTauri && (
+                        <button
+                          className="icon-btn"
+                          title="Show in folder"
+                          aria-label={'Show ' + job.filename + ' in folder'}
+                          onClick={() => reveal(job.outputPath).catch((err) => notify(String(err)))}
+                        >
+                          <FolderOpen size={14} />
+                        </button>
+                      )}
+                      <button
+                        className="icon-btn"
+                        title="More actions"
+                        aria-label={'Actions for ' + job.filename}
+                        aria-haspopup="menu"
+                        aria-expanded={menu?.id === job.id}
+                        onClick={(e) => {
+                          const box = e.currentTarget.getBoundingClientRect();
+                          openMenu(job, box.right, box.bottom);
+                        }}
+                      >
+                        <MoreHorizontal size={16} />
+                      </button>
                     </div>
-                  );
-                })}
-                {!items.length && (
-                  <div className="empty">
-                    <div className="empty-art">
-                      <span className="empty-sheet" />
-                      <span className="empty-sheet" />
-                      <div>
-                        <FolderDown size={30} strokeWidth={1.6} />
-                      </div>
-                    </div>
-                    <h3>
-                      {filtered
-                        ? 'No matching transfers'
+                  </div>
+                );
+              })}
+              {!items.length && (
+                <div className="empty">
+                  <div className="empty-art">
+                    <FolderDown size={26} strokeWidth={1.6} />
+                  </div>
+                  <h3>
+                    {query || status !== 'any'
+                      ? 'No matching transfers'
+                      : fileType !== 'all'
+                        ? 'No ' + (categoryNames[fileType] || fileType).toLowerCase() + ' yet'
                         : view === 'All transfers'
                           ? 'Your queue is ready'
                           : 'No ' + view.toLowerCase() + ' transfers'}
-                    </h3>
-                    <p>
-                      {filtered
-                        ? 'Try another search or change your filters.'
-                        : view === 'All transfers'
-                          ? 'Add a file, video or magnet link to start downloading.'
-                          : 'Transfers in this view will appear here.'}
-                    </p>
-                    {filtered ? (
-                      <button
-                        className="text-btn"
-                        onClick={() => {
-                          setQuery('');
-                          setStatus('any');
-                          setFileType('all');
-                        }}
-                      >
-                        Clear filters
+                  </h3>
+                  <p>
+                    {query || status !== 'any'
+                      ? 'Try another search or change your filters.'
+                      : view === 'All transfers' && fileType === 'all'
+                        ? 'Add a file, video or magnet link to start downloading.'
+                        : 'Transfers in this view will appear here.'}
+                  </p>
+                  {query || status !== 'any' ? (
+                    <button
+                      className="text-btn"
+                      onClick={() => {
+                        setQuery('');
+                        setStatus('any');
+                      }}
+                    >
+                      Clear filters
+                      <ArrowRight size={14} />
+                    </button>
+                  ) : (
+                    view === 'All transfers' &&
+                    fileType === 'all' && (
+                      <button className="text-btn" onClick={() => setModal('add')}>
+                        Add a download
                         <ArrowRight size={14} />
                       </button>
-                    ) : (
-                      view === 'All transfers' && (
-                        <button className="text-btn" onClick={() => setModal('add')}>
-                          Add a download
-                          <ArrowRight size={14} />
-                        </button>
-                      )
-                    )}
-                  </div>
+                    )
+                  )}
+                </div>
+              )}
+            </QueueTable>
+          </section>
+          {inspecting ? (
+            <TransferPane
+              key={detailJob.id}
+              online={online}
+              layout={layout}
+              change={change}
+              paneHeight={paneHeight}
+              maxPane={maxPane}
+              compact={viewport.width <= 550}
+              tab={paneTab}
+              setTab={setPaneTab}
+              added={showAdded}
+              job={detailJob}
+              close={closePane}
+              remove={() => setDeletion([detailJob])}
+            />
+          ) : (
+            <section className="activity-dock" aria-label="Download activity">
+              <button
+                ref={dockButton}
+                disabled={!detailJob}
+                aria-expanded={false}
+                aria-label="Expand activity pane"
+                onClick={() => {
+                  if (detailJob) showJob(detailJob.id, paneTab);
+                  requestAnimationFrame(() =>
+                    document.getElementById('transfer-inspector')?.focus({ preventScroll: true }),
+                  );
+                }}
+              >
+                <PanelBottom size={14} />
+                <strong>Details</strong>
+                <span className="dock-name">
+                  {detailJob?.filename ||
+                    (filtered || view !== 'All transfers' ? 'No matching downloads' : 'No downloads yet')}
+                </span>
+                {detailJob && (
+                  <>
+                    <span className={'status ' + detailJob.status}>
+                      <i />
+                      {labels[detailJob.status]}
+                    </span>
+                    <ChevronUp size={15} />
+                  </>
                 )}
-              </QueueTable>
+              </button>
             </section>
-          </div>
+          )}
         </div>
       </main>
       {studioVisited && (
@@ -1061,56 +1193,7 @@ function App() {
         />
       )}
       {modal === 'extension' && <Integration close={() => setModal(null)} />}
-      {!studio &&
-        (inspecting ? (
-          <TransferPane
-            key={detailJob.id}
-            online={online}
-            layout={layout}
-            change={change}
-            paneHeight={paneHeight}
-            maxPane={maxPane}
-            compact={viewport.width <= 550}
-            tab={paneTab}
-            setTab={setPaneTab}
-            added={showAdded}
-            job={detailJob}
-            close={closePane}
-            remove={() => setDeletion([detailJob])}
-          />
-        ) : (
-          <section className="activity-dock" aria-label="Download activity">
-            <button
-              ref={dockButton}
-              disabled={!detailJob}
-              aria-expanded={false}
-              aria-label="Expand activity pane"
-              onClick={() => {
-                if (detailJob) showJob(detailJob.id, paneTab);
-                requestAnimationFrame(() =>
-                  document.getElementById('transfer-inspector')?.focus({ preventScroll: true }),
-                );
-              }}
-            >
-              <PanelBottom size={14} />
-              <strong>Activity</strong>
-              <span className="dock-name">
-                {detailJob?.filename ||
-                  (filtered || view !== 'All transfers' ? 'No matching downloads' : 'No downloads yet')}
-              </span>
-              {detailJob && (
-                <>
-                  <span className={'status ' + detailJob.status}>
-                    <i />
-                    {labels[detailJob.status]}
-                  </span>
-                  <ChevronUp size={15} />
-                </>
-              )}
-            </button>
-          </section>
-        ))}
-      <footer className="queue-foot" aria-label="Engine status bar">
+      <footer className="statusbar" aria-label="Status bar">
         <span className="engine-state">
           <i className={'engine-dot' + (online ? ' on' : '')} />
           Engine {connection.toLowerCase()}
@@ -1132,8 +1215,21 @@ function App() {
         )}
         {layout.showFolder && (
           <span className="save-location" title={config?.downloadDir}>
-            <FolderOpen size={13} aria-hidden="true" />
+            <FolderOpen size={12} aria-hidden="true" />
             <span>{config?.downloadDir || 'Local download engine'}</span>
+          </span>
+        )}
+        <span className="status-spacer" />
+        {online && (
+          <span className="rate" title="Total download speed" aria-label={'Download ' + speed(net.down)}>
+            <ArrowDown size={12} aria-hidden="true" className={net.down > 0 ? 'live-down' : undefined} />
+            {speed(net.down)}
+          </span>
+        )}
+        {online && net.up !== null && (
+          <span className="rate" title="Total torrent upload speed" aria-label={'Upload ' + speed(net.up)}>
+            <ArrowUp size={12} aria-hidden="true" className={net.up > 0 ? 'live-up' : undefined} />
+            {speed(net.up)}
           </span>
         )}
         {layout.showDisk && (
@@ -1141,7 +1237,7 @@ function App() {
             className="disk"
             title={disk ? size(disk.free) + ' free of ' + size(disk.total) : undefined}
           >
-            <HardDrive size={13} aria-hidden="true" />
+            <HardDrive size={12} aria-hidden="true" />
             {disk ? size(disk.free) + ' free' : 'Storage unavailable'}
             {disk && disk.total > 0 && (
               <span className="disk-track" aria-hidden="true">
@@ -1153,6 +1249,18 @@ function App() {
               </span>
             )}
           </span>
+        )}
+        {!studio && (
+          <button
+            className="graphs-toggle"
+            aria-expanded={layout.graphsOpen}
+            aria-controls={layout.graphsOpen ? 'transfer-graphs' : undefined}
+            title={layout.graphsOpen ? 'Hide graphs' : 'Show graphs'}
+            onClick={() => change({ graphsOpen: !layout.graphsOpen })}
+          >
+            <ChartColumn size={13} aria-hidden="true" />
+            Graphs
+          </button>
         )}
       </footer>
       {deletion && (

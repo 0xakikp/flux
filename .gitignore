@@ -7,3 +7,6 @@ release/
 downloads/
 *.AppImage
 *.log
+
+# Local design review artifacts (screenshots, recordings, review board builds)
+design/review/

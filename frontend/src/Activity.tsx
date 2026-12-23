@@ -1,7 +1,6 @@
 import { useEffect, useEffectEvent, useState, type CSSProperties } from 'react';
 import {
   Activity,
-  ChevronDown,
   ArrowUp,
   ChartColumn,
   ListFilter,
@@ -10,8 +9,9 @@ import {
   HardDrive,
   Pause,
   Play,
+  X,
 } from 'lucide-react';
-import { isActive, size, speed, type SystemInfo, type Job } from './downloads';
+import { isActive, networkReading, size, speed, type SystemInfo, type Job } from './downloads';
 
 import {
   chartMinimum,
@@ -120,7 +120,7 @@ function Bandwidth({ reading, online }: { reading: NetworkReading; online: boole
           >
             <path
               d="M0 32H472 M0 12H472"
-              stroke="#39363e"
+              stroke="var(--line-strong)"
               strokeDasharray="2 5"
               fill="none"
               vectorEffect="non-scaling-stroke"
@@ -291,17 +291,7 @@ const shortChartNames: Record<Chart, string> = {
   storage: 'Storage',
 };
 
-export default function ActivityCards({
-  jobs,
-  online,
-  filter,
-  disk,
-  layout,
-  change,
-  height,
-  maxHeight,
-  compact,
-}: {
+type PanelProps = {
   disk: SystemInfo['disk'];
   layout: Layout;
   change: ChangeLayout;
@@ -311,21 +301,29 @@ export default function ActivityCards({
   jobs: Job[];
   online: boolean;
   filter: (view: string) => void;
-}) {
+};
+// The graphs panel above the queue. Live totals sit in the status bar; this opens from there.
+// It mounts only while open so its track measurement starts with the panel.
+export default function ActivityCards(props: PanelProps) {
+  return props.layout.graphsOpen ? <GraphsPanel {...props} /> : null;
+}
+function GraphsPanel({
+  jobs,
+  online,
+  filter,
+  disk,
+  layout,
+  change,
+  height,
+  maxHeight,
+  compact,
+}: PanelProps) {
   const ids = layout.charts.filter((k) => !layout.hiddenCharts.includes(k));
   const grid = useTracks(ids, chartMinimum, layout.chartWeights);
   const tabbed = compact || !grid.fits;
   const [tab, setTab] = useState<Chart>('network');
   const active = ids.includes(tab) ? tab : ids[0];
-  const network = jobs.filter((j) => j.status === 'downloading' || j.status === 'seeding');
-  const torrents = network.filter((j) => j.type === 'torrent' || j.type === 'magnet');
-  const reading = {
-    down: network.reduce((sum, j) => sum + (j.speed || 0), 0),
-    up: torrents.some((j) => j.uploadSpeed === undefined)
-      ? null
-      : torrents.reduce((sum, j) => sum + (j.uploadSpeed || 0), 0),
-    connections: network.reduce((sum, j) => sum + (j.connections || 0), 0),
-  };
+  const reading = networkReading(jobs);
   const metrics = [
     { label: 'Active', count: jobs.filter(isActive).length, color: 'var(--accent)' },
     {
@@ -342,35 +340,6 @@ export default function ActivityCards({
   ].join(', ');
   const days = weeklyDownloads(jobs);
   const weeklyTotal = days.reduce((sum, day) => sum + day.count, 0);
-  const received = size(
-    jobs.reduce((total, job) => total + (job.type === 'convert' ? 0 : job.downloaded || 0), 0),
-  );
-  const expanded = layout.graphsOpen && ids.length > 0;
-  const readings: Record<Chart, { label: string; value: string; title: string }> = {
-    network: {
-      label: 'Network',
-      value: online ? speed(reading.down) : '—',
-      title: 'Current download speed',
-    },
-    overview: {
-      label: 'Transfers',
-      value: String(jobs.length),
-      title: breakdown + ' · ' + received + ' downloaded',
-    },
-    history: {
-      label: 'This week',
-      value: weeklyTotal + ' completed',
-      title: 'Completed downloads over the last seven calendar days',
-    },
-    storage: {
-      label: 'Storage',
-      value:
-        disk && disk.total > 0 && disk.free >= 0 && disk.free <= disk.total
-          ? size(disk.free) + ' free'
-          : '—',
-      title: 'Available space on the download volume',
-    },
-  };
   const cards = {
     network: <Bandwidth reading={reading} online={online} />,
     history: <DownloadHistory days={days} total={weeklyTotal} />,
@@ -413,51 +382,13 @@ export default function ActivityCards({
     ),
   };
   return (
-    <div
+    <section
+      id="transfer-graphs"
       className="activity-strip"
-      role="region"
-      aria-label="Transfer statistics"
+      aria-label="Transfer graphs"
       style={{ '--chart-height': height + 'px' } as CSSProperties}
     >
-      <div className="stats-toolbar">
-        {expanded || !ids.length ? (
-          <div className="stats-caption">
-            {jobs.length} {jobs.length === 1 ? 'transfer' : 'transfers'} · {received} downloaded
-          </div>
-        ) : (
-          <dl className="quick-readings">
-            {ids.map((id) => (
-              <div key={id} title={readings[id].title}>
-                <dt>{readings[id].label}</dt>
-                <dd>
-                  {readings[id].value}
-                  {id === 'overview' && <small> · {received}</small>}
-                </dd>
-              </div>
-            ))}
-          </dl>
-        )}
-        <div className="stats-tools">
-          <button
-            className="graphs-toggle"
-            aria-expanded={expanded}
-            aria-controls="transfer-graphs"
-            disabled={!ids.length}
-            title={expanded ? 'Collapse graphs' : 'Expand graphs'}
-            onClick={() => change({ graphsOpen: !expanded })}
-          >
-            <ChartColumn size={13} />
-            Graphs
-            <ChevronDown size={11} />
-          </button>
-          <ChartPicker
-            order={layout.charts}
-            hidden={layout.hiddenCharts}
-            onChange={(hiddenCharts) => change({ hiddenCharts })}
-          />
-        </div>
-      </div>
-      <div id="transfer-graphs" hidden={!expanded}>
+      <div className="strip-body">
         {tabbed && ids.length > 1 && (
           <div className="chart-tabs" role="group" aria-label="Transfer charts">
             {ids.map((k) => (
@@ -467,41 +398,56 @@ export default function ActivityCards({
             ))}
           </div>
         )}
+        {!ids.length && <p className="strip-empty">All graphs are hidden. Choose some from the menu.</p>}
         <div
           className="metric-track"
           ref={grid.ref}
           style={{ gridTemplateColumns: tabbed ? 'minmax(0, 1fr)' : grid.tracks }}
         >
-          {expanded &&
-            ids.map((k, i) => (
-              <div className="metric-slot" key={k} hidden={tabbed && active !== k}>
-                {cards[k]}
-                {!tabbed && i < ids.length - 1 && (
-                  <ResizeHandle
-                    axis="vertical"
-                    className="chart-divider"
-                    label={'Resize ' + chartNames[k] + ' chart'}
-                    {...grid.bounds(i)}
-                    change={(v) => change({ chartWeights: grid.resize(i, v) })}
-                    reset={() => change({ chartWeights: defaults.chartWeights })}
-                  />
-                )}
-              </div>
-            ))}
+          {ids.map((k, i) => (
+            <div className="metric-slot" key={k} hidden={tabbed && active !== k}>
+              {cards[k]}
+              {!tabbed && i < ids.length - 1 && (
+                <ResizeHandle
+                  axis="vertical"
+                  className="chart-divider"
+                  label={'Resize ' + chartNames[k] + ' chart'}
+                  {...grid.bounds(i)}
+                  change={(v) => change({ chartWeights: grid.resize(i, v) })}
+                  reset={() => change({ chartWeights: defaults.chartWeights })}
+                />
+              )}
+            </div>
+          ))}
         </div>
-        {expanded && (
-          <ResizeHandle
-            axis="horizontal"
-            className="chart-bottom"
-            label="Resize chart height"
-            value={height}
-            min={108}
-            max={maxHeight}
-            change={(v) => change({ chartHeight: Math.round(v) })}
-            reset={() => change({ chartHeight: defaults.chartHeight })}
-          />
-        )}
       </div>
-    </div>
+      <div className="strip-tools">
+        <button
+          className="strip-close"
+          aria-label="Hide graphs"
+          title="Hide graphs"
+          onClick={() => change({ graphsOpen: false })}
+        >
+          <X size={14} />
+        </button>
+        <ChartPicker
+          order={layout.charts}
+          hidden={layout.hiddenCharts}
+          onChange={(hiddenCharts) => change({ hiddenCharts })}
+        />
+      </div>
+      {ids.length > 0 && (
+        <ResizeHandle
+          axis="horizontal"
+          className="chart-bottom"
+          label="Resize chart height"
+          value={height}
+          min={108}
+          max={maxHeight}
+          change={(v) => change({ chartHeight: Math.round(v) })}
+          reset={() => change({ chartHeight: defaults.chartHeight })}
+        />
+      )}
+    </section>
   );
 }
