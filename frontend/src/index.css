@@ -1,36 +1,70 @@
 /* One neutral ramp, one accent and four status hues. Components use these tokens only. */
+/* KELEX design tokens. Components read only these variables.
+   Themes: obsidian (true black), graphite (neutral dark), light. "System" picks
+   obsidian or light from the OS setting (see theme.ts). */
 :root {
   font-family:
-    Inter,
     -apple-system,
     BlinkMacSystemFont,
+    'SF Pro Text',
+    'Segoe UI Variable Text',
     'Segoe UI',
+    Inter,
+    system-ui,
     sans-serif;
   font-size: 13px;
+  font-synthesis: none;
+  -webkit-font-smoothing: antialiased;
+
+  --mono: ui-monospace, 'SF Mono', SFMono-Regular, 'Cascadia Mono', Menlo, Consolas, monospace;
+
+  /* Type scale */
+  --text-xs: 11px;
+  --text-sm: 12px;
+  --text-md: 13px;
+  --text-lg: 15px;
+  --text-xl: 18px;
+
+  /* Spacing (4px rhythm) */
+  --space-1: 4px;
+  --space-2: 8px;
+  --space-3: 12px;
+  --space-4: 16px;
+  --space-5: 20px;
+  --space-6: 24px;
+  --space-8: 32px;
+
+  /* Radius */
+  --radius-sm: 4px;
+  --radius: 6px;
+  --radius-lg: 10px;
+  --radius-xl: 12px;
+
+  /* Motion */
+  --ease: cubic-bezier(0.2, 0.7, 0.2, 1);
+  --ease-in-out: cubic-bezier(0.45, 0, 0.25, 1);
+  --dur-fast: 120ms;
+  --dur: 180ms;
+  --dur-slow: 280ms;
+}
+
+:root,
+[data-theme='obsidian'] {
   color-scheme: dark;
-
-  /* Surfaces, darkest to lightest */
-  --bg: #0b0b0c;
-  --surface: var(--bg);
-  --chrome: #111113;
-  --raised: #18181b;
-  --control: #18181b;
-  --row-hover: #131316;
-  --hover: #1d1d21;
-  --active: #26262b;
-
-  /* Lines */
-  --line: #25252a;
-  --line-soft: #18181c;
-  --line-strong: #34343b;
-
-  /* Text */
+  --bg: #000000;
+  --chrome: #0a0a0b;
+  --raised: #131315;
+  --control: #131315;
+  --row-hover: #0c0c0e;
+  --hover: #18181b;
+  --active: #222226;
+  --line: #1f1f23;
+  --line-soft: #121215;
+  --line-strong: #303036;
   --text: #ececef;
   --text-2: #b9b9c0;
   --muted: #8b8b93;
-  --faint: #5c5c64;
-
-  /* Accent and status */
+  --faint: #5a5a62;
   --accent: #7aa5ff;
   --accent-hover: #96b8ff;
   --accent-ink: #08101f;
@@ -39,14 +73,82 @@
   --green: #4cc38a;
   --amber: #e2a84b;
   --coral: #f2766b;
-
-  --radius: 6px;
-  --mono: ui-monospace, 'SF Mono', SFMono-Regular, Menlo, Consolas, monospace;
-
+  --danger: #b5463c;
+  --danger-hover: #c65045;
+  --progress-done: #45454c;
+  --shadow-pop: 0 12px 32px rgb(0 0 0 / 0.55);
+  --shadow-modal: 0 24px 64px rgb(0 0 0 / 0.65);
+  --backdrop: rgb(0 0 0 / 0.6);
+  --scrollbar: #303036;
+}
+[data-theme='graphite'] {
+  color-scheme: dark;
+  --bg: #161618;
+  --chrome: #1c1c1f;
+  --raised: #242428;
+  --control: #242428;
+  --row-hover: #1b1b1e;
+  --hover: #27272b;
+  --active: #303035;
+  --line: #2b2b30;
+  --line-soft: #1f1f23;
+  --line-strong: #3b3b42;
+  --text: #ededf0;
+  --text-2: #c2c2c9;
+  --muted: #96969e;
+  --faint: #66666e;
+  --accent: #7aa5ff;
+  --accent-hover: #96b8ff;
+  --accent-ink: #08101f;
+  --accent-soft: rgb(122 165 255 / 0.16);
+  --selected: rgb(122 165 255 / 0.1);
+  --green: #52c690;
+  --amber: #e4ac52;
+  --coral: #f37b70;
+  --danger: #b5463c;
+  --danger-hover: #c65045;
+  --progress-done: #55555d;
+  --shadow-pop: 0 12px 32px rgb(0 0 0 / 0.45);
+  --shadow-modal: 0 24px 64px rgb(0 0 0 / 0.55);
+  --backdrop: rgb(0 0 0 / 0.5);
+  --scrollbar: #45454c;
+}
+[data-theme='light'] {
+  color-scheme: light;
+  --bg: #ffffff;
+  --chrome: #f6f6f8;
+  --raised: #ffffff;
+  --control: #ffffff;
+  --row-hover: #f6f6f8;
+  --hover: #ededf0;
+  --active: #e4e4e9;
+  --line: #e2e2e7;
+  --line-soft: #efeff2;
+  --line-strong: #d0d0d7;
+  --text: #17171a;
+  --text-2: #3d3d44;
+  --muted: #696972;
+  --faint: #a2a2ab;
+  --accent: #2a62d8;
+  --accent-hover: #2357c4;
+  --accent-ink: #ffffff;
+  --accent-soft: rgb(42 98 216 / 0.1);
+  --selected: rgb(42 98 216 / 0.07);
+  --green: #1c9a5a;
+  --amber: #b5761b;
+  --coral: #d4443f;
+  --danger: #c93f37;
+  --danger-hover: #b5362f;
+  --progress-done: #c8c8cf;
+  --shadow-pop: 0 10px 30px rgb(20 20 30 / 0.12), 0 0 0 1px rgb(20 20 30 / 0.04);
+  --shadow-modal: 0 24px 64px rgb(20 20 30 / 0.18), 0 0 0 1px rgb(20 20 30 / 0.05);
+  --backdrop: rgb(30 30 40 / 0.28);
+  --scrollbar: #cfcfd6;
+}
+:root {
+  --surface: var(--bg);
   color: var(--text);
   background: var(--bg);
-  font-synthesis: none;
-  -webkit-font-smoothing: antialiased;
 }
 * {
   box-sizing: border-box;
@@ -70,11 +172,11 @@ button {
   background: none;
   touch-action: manipulation;
   transition:
-    background 0.12s,
-    color 0.12s,
-    border-color 0.12s,
-    box-shadow 0.12s,
-    opacity 0.12s;
+    background var(--dur-fast) var(--ease),
+    color var(--dur-fast) var(--ease),
+    border-color var(--dur-fast) var(--ease),
+    box-shadow var(--dur-fast) var(--ease),
+    opacity var(--dur-fast) var(--ease);
 }
 button:disabled {
   cursor: default;
@@ -94,8 +196,7 @@ span svg {
   flex-shrink: 0;
 }
 ::selection {
-  background: rgb(122 165 255 / 0.32);
-  color: white;
+  background: color-mix(in srgb, var(--accent) 32%, transparent);
 }
 .sr {
   position: absolute;
@@ -132,7 +233,7 @@ span svg {
 .studio,
 .modal {
   scrollbar-width: thin;
-  scrollbar-color: #35353b transparent;
+  scrollbar-color: var(--scrollbar) transparent;
 }
 @media (prefers-reduced-motion: reduce) {
   * {

@@ -211,12 +211,12 @@
   background: var(--accent-soft);
 }
 .btn.destructive {
-  background: #b5463c;
+  background: var(--danger);
   border-color: transparent;
   color: #fff;
 }
 .btn.destructive:not(:disabled):hover {
-  background: #c65045;
+  background: var(--danger-hover);
 }
 .danger-text,
 .btn.danger-text {
@@ -614,34 +614,6 @@ input[type='checkbox']:disabled {
   width: 18px;
   color: var(--tint);
 }
-.file-icon.violet,
-.file-preview.violet {
-  --tint: #b39cf2;
-}
-.file-icon.amber,
-.file-preview.amber {
-  --tint: #d6a45e;
-}
-.file-icon.blue,
-.file-preview.blue {
-  --tint: #82a9e6;
-}
-.file-icon.pink,
-.file-preview.pink {
-  --tint: #e39ab9;
-}
-.file-icon.teal,
-.file-preview.teal {
-  --tint: #6cc2af;
-}
-.file-icon.peach,
-.file-preview.peach {
-  --tint: #e2a692;
-}
-.file-icon.slate,
-.file-preview.slate {
-  --tint: #8f8f97;
-}
 .file-info {
   display: grid;
   gap: 2px;
@@ -697,9 +669,13 @@ input[type='checkbox']:disabled {
   background: var(--faint);
 }
 .status.downloading i,
-.status.converting i,
-.status.seeding i {
+.status.converting i {
   background: var(--accent);
+}
+/* Seeding: the file is complete and still shared, so a hollow green dot. */
+.status.seeding i {
+  background: transparent;
+  box-shadow: inset 0 0 0 1.5px var(--green);
 }
 .status.completed i {
   background: var(--green);
@@ -740,8 +716,11 @@ input[type='checkbox']:disabled {
 .progress.queued .bar i {
   background: var(--faint);
 }
+.progress.seeding .bar i {
+  background: color-mix(in srgb, var(--green) 70%, var(--progress-done));
+}
 .progress.completed .bar i {
-  background: #4b4b53;
+  background: var(--progress-done);
 }
 .progress > span {
   flex: none;
@@ -790,7 +769,7 @@ input[type='checkbox']:disabled {
   opacity: 1;
 }
 .file-preview {
-  --tint: #8f8f97;
+  --tint: var(--muted);
   position: relative;
   display: grid;
   place-items: center;
@@ -1283,10 +1262,10 @@ input[type='checkbox']:disabled {
   background: var(--raised);
   border: 1px solid var(--line-strong);
   border-radius: 12px;
-  box-shadow: 0 24px 64px rgb(0 0 0 / 0.6);
+  box-shadow: var(--shadow-modal);
 }
 .modal::backdrop {
-  background: rgb(0 0 0 / 0.55);
+  background: var(--backdrop);
   backdrop-filter: blur(2px);
 }
 .modal header {
@@ -1394,7 +1373,7 @@ select {
   margin: 14px 0;
   padding: 10px 12px;
   border-radius: 6px;
-  background: rgb(242 118 107 / 0.1);
+  background: color-mix(in srgb, var(--coral) 10%, transparent);
   color: var(--coral);
   font-size: 12px;
   line-height: 1.6;
@@ -1438,7 +1417,7 @@ select {
   border: 1px solid var(--line-strong);
   border-radius: 8px;
   background: var(--raised);
-  box-shadow: 0 12px 32px rgb(0 0 0 / 0.5);
+  box-shadow: var(--shadow-pop);
 }
 .transfer-menu button {
   display: block;
@@ -1482,7 +1461,7 @@ select {
   background: var(--raised);
   color: var(--text);
   font-size: 12.5px;
-  box-shadow: 0 12px 32px rgb(0 0 0 / 0.5);
+  box-shadow: var(--shadow-pop);
 }
 .chart-picker {
   position: relative;
@@ -1498,7 +1477,7 @@ select {
   border: 1px solid var(--line-strong);
   border-radius: 8px;
   background: var(--raised);
-  box-shadow: 0 12px 32px rgb(0 0 0 / 0.5);
+  box-shadow: var(--shadow-pop);
 }
 .chart-picker-panel label {
   display: flex;
@@ -1911,3 +1890,64 @@ select {
     bottom: 34px;
   }
 }
+
+/* Appearance */
+.theme-grid {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 8px;
+}
+.theme-choice {
+  display: grid;
+  grid-template-columns: auto 1fr;
+  grid-template-rows: auto auto;
+  column-gap: 10px;
+  align-items: center;
+  padding: 10px;
+  border: 1px solid var(--line);
+  border-radius: var(--radius);
+  text-align: left;
+  color: var(--text);
+}
+.theme-choice:hover {
+  background: var(--hover);
+}
+.theme-choice[aria-checked='true'] {
+  border-color: var(--accent);
+  box-shadow: inset 0 0 0 1px var(--accent);
+}
+.theme-choice strong {
+  font-size: var(--text-md);
+  font-weight: 500;
+}
+.theme-choice small {
+  grid-column: 2;
+  color: var(--muted);
+  font-size: var(--text-xs);
+}
+.theme-swatch {
+  grid-row: span 2;
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  grid-template-rows: 1fr 1fr;
+  width: 40px;
+  height: 28px;
+  overflow: hidden;
+  border: 1px solid var(--line-strong);
+  border-radius: 5px;
+}
+.theme-swatch i:first-child {
+  grid-row: span 2;
+}
+.theme-swatch.obsidian i:nth-child(1) { background: #000; }
+.theme-swatch.obsidian i:nth-child(2) { background: #131315; }
+.theme-swatch.obsidian i:nth-child(3) { background: #7aa5ff; }
+.theme-swatch.graphite i:nth-child(1) { background: #161618; }
+.theme-swatch.graphite i:nth-child(2) { background: #2b2b30; }
+.theme-swatch.graphite i:nth-child(3) { background: #7aa5ff; }
+.theme-swatch.light i:nth-child(1) { background: #fff; }
+.theme-swatch.light i:nth-child(2) { background: #ededf0; }
+.theme-swatch.light i:nth-child(3) { background: #2a62d8; }
+.theme-swatch.system i:nth-child(1) { background: linear-gradient(90deg, #000 50%, #fff 50%); }
+.theme-swatch.system i:nth-child(2) { background: #ededf0; }
+.theme-swatch.system i:nth-child(3) { background: #7aa5ff; }

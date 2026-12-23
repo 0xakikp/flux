@@ -1,6 +1,7 @@
 import { useState } from 'react';
 import { ChevronUp, ChevronDown, PanelsTopLeft, RotateCcw } from 'lucide-react';
 import { Modal } from './Dialogs';
+import { themes, type Theme } from './theme';
 import {
   chartNames,
   columnNames,
@@ -117,7 +118,11 @@ export function LayoutDialog({
   maxChart,
   padding,
   maxPadding,
+  theme,
+  setTheme,
 }: {
+  theme: Theme;
+  setTheme: (theme: Theme) => void;
   layout: Layout;
   change: ChangeLayout;
   reset: () => void;
@@ -129,17 +134,38 @@ export function LayoutDialog({
   padding: number;
   maxPadding: number;
 }) {
-  const [tab, setTab] = useState('Charts');
+  const [tab, setTab] = useState('Appearance');
   return (
-    <Modal title="Customize layout" icon={<PanelsTopLeft size={18} />} onClose={close}>
+    <Modal title="Appearance and layout" icon={<PanelsTopLeft size={18} />} onClose={close}>
       <div className="layout-tabs" role="group" aria-label="Layout sections">
-        {['Charts', 'Queue', 'Activity', 'Status bar', 'Window'].map((t) => (
+        {['Appearance', 'Queue', 'Charts', 'Activity', 'Status bar', 'Window'].map((t) => (
           <button key={t} aria-pressed={tab === t} onClick={() => setTab(t)}>
             {t}
           </button>
         ))}
       </div>
       <div className="layout-options">
+        {tab === 'Appearance' && (
+          <div className="theme-grid" role="radiogroup" aria-label="Theme">
+            {themes.map((t) => (
+              <button
+                key={t.id}
+                role="radio"
+                aria-checked={theme === t.id}
+                className="theme-choice"
+                onClick={() => setTheme(t.id)}
+              >
+                <span className={'theme-swatch ' + t.id} aria-hidden="true">
+                  <i />
+                  <i />
+                  <i />
+                </span>
+                <strong>{t.name}</strong>
+                <small>{t.note}</small>
+              </button>
+            ))}
+          </div>
+        )}
         {tab === 'Window' && (
           <>
             <label className="layout-check">

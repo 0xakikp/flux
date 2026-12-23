@@ -4,9 +4,21 @@
     <meta charset="UTF-8" />
     <link rel="icon" type="image/svg+xml" href="/favicon.svg" />
     <meta name="viewport" content="width=device-width, initial-scale=1.0" />
-    <meta name="color-scheme" content="dark" />
+    <meta name="color-scheme" content="dark light" />
     <meta name="theme-color" content="#000000" />
-    <style>html { background: #000; }</style>
+    <script>
+      // Pick the theme before the first paint so the window never flashes the wrong colours.
+      try {
+        var t = localStorage.getItem('flux.theme') || localStorage.getItem('kelex.theme') || 'system';
+        if (t === 'system') t = matchMedia('(prefers-color-scheme: light)').matches ? 'light' : 'obsidian';
+        document.documentElement.dataset.theme = t;
+      } catch (e) {}
+    </script>
+    <style>
+      html { background: #000; }
+      html[data-theme='graphite'] { background: #161618; }
+      html[data-theme='light'] { background: #fff; }
+    </style>
     <title>Kelex</title>
   </head>
   <body>
