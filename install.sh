@@ -37,7 +37,6 @@ cd desktop && npm install --quiet && cd ..
 
 echo "🔨 2/4 Building FLUX Engine and CLI..."
 npm run build
-node extension/generate-icons.js
 
 echo "🔗 3/4 Linking the flux command (kelex, kelex-cli and kelexd-cli keep working)..."
 CLI="$SCRIPT_DIR/backend/dist/cli/index.js"
