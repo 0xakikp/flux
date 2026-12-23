@@ -1,0 +1,273 @@
+import { useState } from 'react';
+import { ChevronUp, ChevronDown, PanelsTopLeft, RotateCcw } from 'lucide-react';
+import { Modal } from './Dialogs';
+import { chartNames, columnNames, type Layout, type ChangeLayout } from './layout';
+
+function OrderList<K extends string>({
+  order,
+  names,
+  hidden,
+  update,
+  hide,
+  required,
+}: {
+  order: K[];
+  names: Record<K, string>;
+  hidden: K[];
+  update: (order: K[]) => void;
+  hide: (keys: K[]) => void;
+  required?: K;
+}) {
+  const swap = (i: number, j: number) => {
+    const next = order.slice();
+    [next[i], next[j]] = [next[j], next[i]];
+    update(next);
+  };
+  return (
+    <ul className="layout-order">
+      {order.map((key, i) => (
+        <li key={key}>
+          <label>
+            <input
+              type="checkbox"
+              checked={!hidden.includes(key)}
+              disabled={key === required}
+              onChange={(e) =>
+                hide(e.target.checked ? hidden.filter((k) => k !== key) : [...hidden, key])
+              }
+            />
+            {names[key]}
+          </label>
+
+          <button
+            className="icon-btn"
+            aria-label={'Move ' + names[key] + ' earlier'}
+            disabled={i === 0}
+            onClick={() => swap(i, i - 1)}
+          >
+            <ChevronUp size={14} />
+          </button>
+          <button
+            className="icon-btn"
+            aria-label={'Move ' + names[key] + ' later'}
+            disabled={i === order.length - 1}
+            onClick={() => swap(i, i + 1)}
+          >
+            <ChevronDown size={14} />
+          </button>
+        </li>
+      ))}
+    </ul>
+  );
+}
+function Slider({
+  name,
+  value,
+  min,
+  max,
+  step = 1,
+  unit = 'px',
+  set,
+}: {
+  name: string;
+  value: number;
+  min: number;
+  max: number;
+  step?: number;
+  unit?: string;
+  set: (v: number) => void;
+}) {
+  return (
+    <label className="layout-slider">
+      <span>{name}</span>
+      <output>
+        {value}
+        {unit}
+      </output>
+      <input
+        type="range"
+        aria-label={name}
+        min={min}
+        max={max}
+        step={step}
+        value={value}
+        onChange={(e) => set(e.target.valueAsNumber)}
+      />
+    </label>
+  );
+}
+export function LayoutDialog({
+  layout,
+  change,
+  reset,
+  close,
+  paneHeight,
+  maxPane,
+  chartHeight,
+  maxChart,
+  padding,
+  maxPadding,
+}: {
+  layout: Layout;
+  change: ChangeLayout;
+  reset: () => void;
+  close: () => void;
+  paneHeight: number;
+  maxPane: number;
+  chartHeight: number;
+  maxChart: number;
+  padding: number;
+  maxPadding: number;
+}) {
+  const [tab, setTab] = useState('Charts');
+  return (
+    <Modal title="Customize layout" icon={<PanelsTopLeft size={18} />} onClose={close}>
+      <div className="layout-tabs" role="group" aria-label="Layout sections">
+        {['Charts', 'Queue', 'Activity', 'Footer', 'Window'].map((t) => (
+          <button key={t} aria-pressed={tab === t} onClick={() => setTab(t)}>
+            {t}
+          </button>
+        ))}
+      </div>
+      <div className="layout-options">
+        {tab === 'Window' && (
+          <>
+            <label className="layout-check">
+              <input
+                type="checkbox"
+                checked={layout.fullWidth}
+                onChange={(e) => change({ fullWidth: e.target.checked })}
+              />
+              Use full window width
+            </label>
+            <Slider
+              name="Side margins"
+              min={4}
+              max={maxPadding}
+              value={padding}
+              set={(padding) => change({ padding })}
+            />
+          </>
+        )}
+        {tab === 'Charts' && (
+          <>
+            <OrderList
+              order={layout.charts}
+              names={chartNames}
+              hidden={layout.hiddenCharts}
+              update={(charts) => change({ charts })}
+              hide={(hiddenCharts) => change({ hiddenCharts })}
+            />
+            <label className="layout-check"><input type="checkbox" checked={layout.graphsOpen} onChange={e=>change({graphsOpen:e.target.checked})}/>Show detailed graphs</label>
+            <Slider
+              name="Chart height"
+              value={chartHeight}
+              min={108}
+              max={maxChart}
+              set={(chartHeight) => change({ chartHeight })}
+            />
+          </>
+        )}
+        {tab === 'Queue' && (
+          <>
+            <OrderList
+              order={layout.columns}
+              names={columnNames}
+              hidden={layout.hiddenColumns}
+              update={(columns) => change({ columns })}
+              hide={(hiddenColumns) => change({ hiddenColumns })}
+              required="name"
+            />
+            <Slider
+              name="Row height"
+              value={layout.rowHeight}
+              min={34}
+              max={74}
+              set={(rowHeight) => change({ rowHeight })}
+            />
+            <Slider
+              name="List text size"
+              value={layout.listFont}
+              min={10}
+              max={17}
+              step={0.5}
+              set={(listFont) => change({ listFont })}
+            />
+            <label className="layout-check">
+              <input
+                type="checkbox"
+                checked={layout.thumbnails}
+                onChange={(e) => change({ thumbnails: e.target.checked })}
+              />
+              File previews
+            </label>
+            <label className="layout-check">
+              <input
+                type="checkbox"
+                checked={layout.stackMetrics}
+                onChange={(e) => change({ stackMetrics: e.target.checked })}
+              />
+              Stack metrics on small screens
+            </label>
+          </>
+        )}
+        {tab === 'Activity' && (
+          <>
+            <label className="layout-check">
+              <input
+                type="checkbox"
+                checked={layout.paneOpen}
+                onChange={(e) => change({ paneOpen: e.target.checked })}
+              />
+              Expand activity pane
+            </label>
+            <Slider
+              name="Pane height"
+              min={108}
+              max={maxPane}
+              value={paneHeight}
+              set={(paneHeight) => change({ paneHeight })}
+            />
+            <Slider
+              name="Transfer speed share"
+              min={18}
+              max={72}
+              value={layout.speedWidth}
+              unit="%"
+              set={(speedWidth) => change({ speedWidth })}
+            />
+          </>
+        )}
+        {tab === 'Footer' && (
+          <>
+            {(
+              [
+                ['showTor', 'Tor status'],
+                ['showFolder', 'Download folder'],
+                ['showDisk', 'Free disk space'],
+              ] as const
+            ).map(([key, name]) => (
+              <label key={key} className="layout-check">
+                <input
+                  type="checkbox"
+                  checked={layout[key]}
+                  onChange={(e) => change({ [key]: e.target.checked })}
+                />
+                {name}
+              </label>
+            ))}
+          </>
+        )}
+      </div>
+      <div className="layout-actions">
+        <button className="btn small" onClick={reset}>
+          <RotateCcw size={13} />
+          Restore defaults
+        </button>
+        <button className="btn primary" onClick={close}>
+          Done
+        </button>
+      </div>
+    </Modal>
+  );
+}

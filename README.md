@@ -7,17 +7,17 @@ A download manager for macOS, Windows, and Linux, available as a native desktop 
 - **Desktop app** — Native Tauri app with the full Kelex UI; the download engine runs inside it, no browser needed
 - **HTTP/HTTPS downloads** — Multi-threaded with resume support
 - **YouTube downloads** — Format selection, audio/video extraction
-- **Torrents & magnets** — Via aria2c backend
-- **Video conversion** — MP4, MP3, WebM, AVI, MKV, MOV, FLAC, WAV, AAC, OGG, M4A
+- **Torrents & magnets** — Open a local .torrent file, paste a .torrent URL or paste a magnet link. Kelex uses aria2c.
+- **Media Studio** — Convert video and audio, cut an audio clip, or crop and reposition a video for portrait, square and landscape exports.
 - **Live dashboard** — `kelex` opens a real-time dashboard (active downloads, bandwidth graph, torrent seeds/leechers)
 - **Styled CLI** — ASCII banner, gradient headers, boxed panels, progress bars, emojis
-- **Browser Extension** — 1-click downloads & right-click context menu integration for Chrome, Firefox, Edge, and Brave
+- **Browser Extension** — 1-click downloads & right-click context menu integration for Brave, Chrome, and Edge
 - **Browser cookies** — Use `--cookies-from-browser chrome|firefox|safari|edge|brave` for private/protected downloads
-- **Tor routing** — `--tor` per download, `KELEX_TOR_DEFAULT` global, and smart auto-retry through Tor on geo-block/anti-bot failures
+- **Tor routing** — `--tor` per download, `KELEX_TOR_DEFAULT` global, and optional Tor retry for explicit geographic restrictions
 - **RSS auto-downloader** — Feeds + regex rules auto-queue matching torrents (`kelex rss ...`)
 - **Per-site credentials** — Stored username/password auto-applied to yt-dlp downloads (`kelex creds ...`)
 - **Duplicate detection** — Same URL or magnet infohash is skipped unless `--force`
-- **Auto-retry + YouTube anti-bot fallback** — `KELEX_MAX_RETRIES`, android player client fallback
+- **Auto-retry + alternate YouTube client** — `KELEX_MAX_RETRIES`, android player client fallback
 - **Per-download logs** — `kelex logs <id>` shows backend output for a download
 - **One-click open** — Open downloaded files or their folders straight from the terminal
 - **Exact errors** — Full backend error messages, with `--debug` for stack traces
@@ -39,13 +39,27 @@ A download manager for macOS, Windows, and Linux, available as a native desktop 
 
 The desktop app lives in [`desktop/`](desktop/). It bundles the React UI from [`frontend/`](frontend/) and ships the backend as a standalone sidecar executable, so end users do not need Node.js installed. On launch it starts the engine on `http://127.0.0.1:3001` (or reuses one that is already running, e.g. from the CLI) and stops it when the app quits. The browser extension and the `kelex` CLI talk to the same engine while the app is open.
 
-Requirements to build: Node.js 20+, Rust (stable) and the [Tauri prerequisites](https://v2.tauri.app/start/prerequisites/) for your OS. `yt-dlp`, `aria2c` and `ffmpeg` must be installed on the machine that runs the app.
+Requirements to build: Node.js 20+, Rust (stable) and the [Tauri prerequisites](https://v2.tauri.app/start/prerequisites/) for your OS. `yt-dlp`, `aria2c` and FFmpeg (including `ffprobe`) must be installed on the machine that runs the app.
 
 ```bash
 cd desktop && npm install && cd ..
 npm run app:dev     # run the app in development (hot-reloading UI)
 npm run app:build   # build installers → desktop/src-tauri/target/release/bundle/
 ```
+
+Paste a video link in **New download** to see its title and source-reported qualities. Brave opens the same choice before adding a video. Click a transfer to open its live **Activity** pane, or right-click a row for transfer controls, quality selection and the activity log. **Settings → Bandwidth mode** defaults to **Maximize throughput**, with up to 16 HTTP range connections or eight media fragments in parallel on supported direct transfers. A configured speed limit still applies.
+
+Open **Media Studio** in the top bar to choose a local file or a finished download. **Convert** offers the output formats supported by your FFmpeg installation. **Audio cutter** lets you enter start and end times in seconds, audition the selection and save it as MP3 or another audio format. **Reframe** provides a frame scrubber, draggable crop preview, zoom and position controls. Exports appear in Downloads and save to the `converted` subfolder with a unique name. **Shorts & Reels** opens link inspection for YouTube Shorts and Instagram Reels.
+
+A running torrent shows connected seeders, estimated leechers, connections and transfer rates. The leecher estimate subtracts connected seeders from connections and can include web seeds. Right-click its row and choose **Torrent limits** for separate upload and download caps, or set defaults in **Settings**. New limits take effect on start or resume.
+
+Use **Customize layout** in the top bar to choose and order charts and queue columns, change row height and text size, toggle previews, pick footer indicators, and set the workspace width and side margins. On narrow screens you can stack the transfer metrics or scroll the columns horizontally. Drag the dividers between desktop charts, queue headings, or the speed graph and log. Drag below the charts or above the activity pane to adjust height. Focus a divider and use the arrow keys for precise changes. Double-click a divider to reset its group, or choose **Restore defaults** in the layout dialog to reset the workspace. Preferences are saved on this device.
+
+**Downloads** opens with a single line of network, transfer, weekly completion and storage readings. Choose **Graphs** to expand the resizable charts. The adjacent options button controls which readings and graphs appear. Kelex remembers the graph mode between launches. The title bar switches workspaces and searches transfers. Use the status tabs above the file list to filter the queue. On smaller screens, choose **History** beside **Overview** to see the daily chart. The bottom status bar shows engine connectivity, Tor proxy reachability, the download folder and free disk space. Use **New download** for one link or a batch. Choose **Video page or stream** to explicitly run the media extractor. The activity pane opens by default and follows the selected file. **Activity** shows the session’s engine log and recorded speed readings. **Details** shows the source, save location and file actions. Press Escape or click the down chevron to collapse the pane. Click its bottom strip or a filename to reopen it. Kelex remembers the pane preference between launches. **Settings** controls the bandwidth limit applied when a transfer starts or resumes.
+
+Use the **Queued** and **Paused** views to find waiting transfers. **Retry failed** retries the failures visible in the current view. Click **Select** beside **File name** to show the queue checkboxes. **Select all** applies to the current search and filters. Shift-click selects a range. Use **Pause**, **Resume**, **Retry**, **Copy links** or **Remove** on the selection. Removing entries keeps downloaded and partial files by default. The confirmation dialog can also delete completed files. Cmd/Ctrl+A selects the visible rows directly, **Done** or Escape exits selection, and Delete opens the removal dialog.
+
+During an upgrade, the desktop app can display a queue that is still running on the Kelex 2.0 engine. After transfers finish, close the earlier app or run `kelex server stop` for a CLI-managed engine. The open window reconnects and the bundled engine loads the saved queue. An engine launched by the desktop app shuts down when its parent process exits.
 
 Engine logs are written to `~/Library/Logs/com.kelex.downloadengine/engine.log` on macOS (the app log directory on other platforms).
 
@@ -211,13 +225,15 @@ Then you can use `kelex` from anywhere.
 -V, --version        Show version
 ```
 
+Kelex can refresh its managed copy of yt-dlp after a YouTube extractor failure. **Settings → Video extractor → Check for updates** checks the official release and verifies its checksum before installing it.
+
 ## Pause, resume, and crash recovery
 
 Kelex persists the full download queue to disk (`~/kelex-downloads/.kelex/state.json`). This means:
 
 - **Pause / resume** works even if the app is closed or crashes.
 - Downloads that were active when the backend stopped are restored as **paused** and can be resumed.
-- HTTP and torrent downloads resume from where they left off thanks to `aria2c` control files.
+- HTTP range support and aria2c control files allow partial downloads to resume. BitTorrent resumes available pieces. Magnet links need a peer with the metadata on first use, and payload transfers need a seed or peers with the remaining pieces. To open a local torrent, use **New download → Download type → Torrent file from device**.
 - YouTube downloads resume from the partial file when possible.
 
 ```bash
@@ -248,25 +264,16 @@ npm run cli -- server stop
 
 The backend API runs on `http://localhost:3001` by default.
 
-## Web Browser Extension (Chrome, Edge, Brave, Firefox)
+## Browser extension for Brave, Chrome and Edge
 
-Kelex includes a native **Manifest V3 Web Extension** located in the `extension/` directory.
+The popup has two top views. **This tab** sends the current video, detected streams or an attachment to Kelex. **Transfers** shows actual progress, errors and retry controls. Hover over a supported player for **Download with Kelex**. You can enable **Capture file links** in extension settings. Ordinary file links fall back to the browser if the desktop engine cannot accept them. Browser-generated blob downloads and form submissions use the browser. Session sharing is optional.
 
-### How to Install (Developer Mode)
+Open **Browser extension → Show extension folder** in Kelex, or use the repository’s [extension folder](extension/). In Brave, visit `brave://extensions`, enable **Developer mode**, click **Load unpacked** and select that folder. Chrome and Edge offer the same controls on their Extensions page. Reload the extension there after updating an unpacked copy.
 
-1. Open your browser extensions page:
-   - **Chrome / Brave / Edge**: `chrome://extensions/`
-   - **Firefox**: `about:debugging#/runtime/this-firefox`
-2. Enable **Developer mode** (toggle switch in the top right).
-3. Click **Load unpacked** (or "Load Temporary Add-on").
-4. Select the `extension/` directory in this repository.
-
-### Features
-- ⚡ **1-Click Download Current Tab**: Click the extension icon on any YouTube video, direct file, or web page to queue it instantly.
-- 🎬 **Media Sniffer**: Detects video/audio/stream (HLS/DASH) requests on the page, shows a per-tab badge count, and lists them in the popup with 1-click download buttons.
-- 🖱️ **Context Menu**: Right-click any link, video, audio, or image $\rightarrow$ **"⬇️ Download with Kelex"**.
-- 🔐 **Session Cookie Forwarding**: Automatically forwards current session cookies for private, paywalled, or age-restricted downloads.
-- 🟢 **Live Backend Status & Speed**: Shows real-time backend connection status, active count, and download speeds.
+- Right-click a link and choose **Download with Kelex**, send the current tab from the popup, or paste a URL.
+- Play a video to populate **Detected on this page**, then choose the download button beside a file or an HLS/DASH manifest. The desktop engine downloads and assembles supported streams.
+- Enable **Share site session** when a source needs your signed-in session. Kelex requests cookie permission at that point. It sends cookies applicable to the selected URL to the local engine and scopes the transfer jar to that host. Browser session cookies stay out of saved queue records. After restarting Kelex, resend the link if the source requires the session again.
+- The extension connects to the updated engine on loopback port 3001 or 3002. The browser and engine each need a working connection to the download source. Expiring media links may need to be captured again.
 
 ## API Endpoints
 
@@ -281,9 +288,11 @@ Kelex includes a native **Manifest V3 Web Extension** located in the `extension/
 | POST | `/api/v1/downloads/:id/cancel` | Cancel download |
 | POST | `/api/v1/downloads/:id/retry` | Retry failed download |
 | GET | `/api/v1/downloads/:id/logs` | Rolling per-download log buffer (last 200 lines) |
+| POST | `/api/v1/downloads/batch` | Apply pause, resume, retry or remove to selected IDs. Use `deleteFileIds` to explicitly delete completed files when removing them. |
 | POST | `/api/v1/downloads/clear` | Bulk-remove downloads by status `{ "status": "completed" }` |
 | DELETE | `/api/v1/downloads/:id` | Remove download |
 | POST | `/api/v1/torrents/add` | Add magnet/torrent |
+| POST | `/api/v1/torrents/import?filename=example.torrent` | Import a local torrent as an application/x-bittorrent body, up to 8 MiB |
 | GET | `/api/v1/youtube/info?url=` | YouTube video info |
 | GET | `/api/v1/youtube/search?q=` | YouTube search |
 | POST | `/api/v1/convert` | Convert video/audio |
@@ -331,7 +340,9 @@ Run any command with `--debug` to see:
 
 New download options (POST `/api/v1/downloads` body): `proxy` (SOCKS5/HTTP proxy per download, e.g. `socks5://127.0.0.1:9050`), `useTor` (route via Tor), `seedTime` (per-download seeding override), `force` (bypass duplicate detection).
 
-**Smart Tor retry:** when a download fails with a geo-block / anti-bot signal (403, 429, SSL, captcha, "not available in your country", etc.), Kelex probes the Tor SOCKS5 port once — if Tor is running, the download is retried through it automatically (YouTube downloads additionally switch to the android player client). If Tor isn't running, the normal retry path applies and nothing stalls. Check Tor availability at `GET /api/v1/system/tor/status`.
+**Connection recovery.** File downloads first use aria2 and can fall back to a single connection with curl. The fallback keeps its partial file separate from aria2’s segmented output. Kelex retries transient failures with increasing delays and tries IPv4 on direct video retries. A certificate validation failure stops the transfer. For explicit geographic restrictions, Kelex can retry through a reachable Tor proxy. Tor status is available at `GET /api/v1/system/tor/status`.
+
+**Transfer regression tests.** With aria2c, curl, yt-dlp, ffmpeg, ffprobe and OpenSSL installed, run `npm run build` and `node --test backend/test/*.test.mjs` from the repository root. The tests create temporary loopback sources, a local torrent seed and isolated download directories.
 
 ## License
 

@@ -1,0 +1,221 @@
+import { useEffect, useEffectEvent, useState } from 'react';
+import { initApi, request, wsUrl } from './api';
+
+export interface Job {
+  id: string;
+  filename: string;
+  url: string;
+  type: 'http' | 'youtube' | 'torrent' | 'magnet' | 'convert';
+  status: 'queued' | 'downloading' | 'paused' | 'completed' | 'error' | 'converting' | 'seeding';
+  progress: number;
+  size: number;
+  downloaded: number;
+  speed: number;
+  connections: number;
+  eta: string;
+  createdAt: string;
+  completedAt?: string;
+  thumbnailPath?: string;
+  category: string;
+  error?: string;
+  outputPath?: string;
+  retries?: number;
+  sourceFormat?: string;
+  quality?: string;
+  format?: string;
+  referer?: string;
+  userAgent?: string;
+  cookiesFromBrowser?: string;
+  useTor?: boolean;
+  proxy?: string;
+  seeds?: number;
+  peers?: number;
+  leechers?: number;
+  speedHistory?: number[];
+  torrentDownloadLimit?: number;
+  torrentUploadLimit?: number;
+  uploadSpeed?: number;
+  uploadHistory?: number[];
+  importedTorrent?: boolean;
+}
+
+export const labels = {
+  queued: 'Queued',
+  downloading: 'Downloading',
+  paused: 'Paused',
+  completed: 'Completed',
+  error: 'Failed',
+  converting: 'Converting',
+  seeding: 'Seeding',
+};
+export const isActive = (j: Job) => ['downloading', 'converting', 'seeding'].includes(j.status);
+export function size(bytes: number) {
+  if (!Number.isFinite(bytes) || bytes <= 0) return '0 B';
+  const units = ['B', 'KB', 'MB', 'GB', 'TB'];
+  const exp = Math.min(units.length - 1, Math.max(0, Math.floor(Math.log(bytes) / Math.log(1024))));
+  return Number((bytes / 1024 ** exp).toFixed(1)) + ' ' + units[exp];
+}
+export const speed = (rate: number) => size((rate || 0) * 1048576) + '/s';
+export function host(link: string) {
+  try {
+    const url = new URL(link);
+    return url.hostname.replace(/^www\./, '') || 'Magnet link';
+  } catch {
+    return 'Local file';
+  }
+}
+export function kind(job: Job) {
+  if (job.type === 'magnet' || job.type === 'torrent') return 'Torrents';
+  if (/\.(mp3|m4a|flac|wav|aac|ogg|opus|aiff|aif)$/i.test(job.filename) || job.category === 'Audio')
+    return 'Audio';
+  if (/\.(png|jpe?g|gif|webp|avif|bmp|tiff?)$/i.test(job.filename)) return 'Images';
+  if (job.type === 'youtube' || /\.(mp4|m4v|mkv|avi|mov|webm|flv|ts|mxf|wmv|mpeg|mpg)$/i.test(job.filename)) return 'Videos';
+  if (/\.(zip|rar|gz|tar|7z|dmg|iso)$/i.test(job.filename)) return 'Archives';
+  return job.category === 'Documents' ? 'Documents' : 'Files';
+}
+export function diagnosis(error = '') {
+  if (/timed?\s*out|timeout|curl:\s*\(28\)/i.test(error))
+    return 'Connection timed out. Check whether the source opens in your browser, then retry.';
+  if (/certificate|SSL|TLS/i.test(error))
+    return 'The secure connection failed. Check the site certificate and your system clock.';
+  if (/403|401|sign in|forbidden/i.test(error))
+    return 'The source denied access. For a signed-in download, send it from the browser extension with session sharing enabled.';
+  if (/404|410|not found/i.test(error))
+    return 'The source could not be found. Check that the download link is still valid.';
+  if (/ENOTFOUND|resolve host|name resolution/i.test(error))
+    return 'The hostname could not be resolved. Check the address and your network connection.';
+  return error || 'Open the transfer details to inspect the engine log.';
+}
+
+export interface SystemInfo {
+  disk: { total: number; free: number } | null;
+}
+export interface Config {
+  downloadDir: string;
+  limitBps?: number;
+  uploadLimit?: string;
+  highThroughput?: boolean;
+}
+
+export function useEngine(onAdded: (id:string)=>void) {
+  const added = useEffectEvent(onAdded);
+  const [canInspect,setCanInspect] = useState(false);
+  const [jobs, setJobs] = useState<Job[]>([]);
+  const [connection, setConnection] = useState('Connecting');
+  const [sys, setSys] = useState<SystemInfo | null>(null);
+  const [canImport, setCanImport] = useState(false);
+  const [legacyVersion, setLegacyVersion] = useState<string | null>(null);
+  const [tor, setTor] = useState<boolean | null>(null);
+  const [config, setConfig] = useState<Config | null>(null);
+  useEffect(() => {
+    let disposed = false;
+    let socket: WebSocket;
+    let reconnect: ReturnType<typeof setTimeout>;
+    let changes: Map<string, Job | null> | undefined;
+    let snapshot = 0;
+    const refresh = async () => {
+      const buffer = (changes = new Map<string, Job | null>());
+      const ticket = ++snapshot;
+      try {
+        const data = await request<{ downloads: Job[] }>('/downloads');
+        if (!disposed && ticket === snapshot) {
+          const merged = new Map(data.downloads.map((job) => [job.id, job]));
+          for (const [id, job] of buffer) {
+            if (job) merged.set(id, job);
+            else merged.delete(id);
+          }
+          setJobs([...merged.values()]);
+        }
+      } catch {
+        if (!disposed && socket?.readyState !== WebSocket.OPEN) setConnection('Offline');
+      } finally {
+        if (changes === buffer) changes = undefined;
+      }
+    };
+    const system = () => {
+      void request<{ version: string; sourceInspection?: boolean; torrentImport?: boolean }>('/health')
+        .then((health) => {
+          if (!disposed) {
+            setCanInspect(!!health.sourceInspection);
+            setLegacyVersion(health.sourceInspection ? null : health.version);
+            setCanImport(!!health.torrentImport);
+          }
+        })
+        .catch(() => {});
+      void request<SystemInfo>('/system/info')
+        .then((value) => {
+          if (!disposed) setSys(value);
+        })
+        .catch(() => {});
+      void request<Config>('/system/config')
+        .then((value) => {
+          if (!disposed) setConfig(value);
+        })
+        .catch(() => {});
+      void request<{ running: boolean }>('/system/tor/status')
+        .then((value) => {
+          if (!disposed) setTor(value.running);
+        })
+        .catch(() => { if (!disposed) setTor(null); });
+    };
+    async function rediscover() {
+      try {
+        await initApi();
+        if (!disposed) connect();
+      } catch {
+        if (!disposed) reconnect = setTimeout(rediscover, 2000);
+      }
+    }
+    function connect() {
+      socket = new WebSocket(wsUrl('/ws/progress'));
+      socket.onopen = () => {
+        if (!disposed) {
+          setConnection('Online');
+          void refresh();
+          system();
+        }
+      };
+      socket.onmessage = (event) => {
+        if (disposed) return;
+        let msg;
+        try {
+          msg = JSON.parse(event.data);
+        } catch {
+          return;
+        }
+        if (msg.type === 'download.removed') {
+          changes?.set(msg.data.id, null);
+          setJobs((list) => list.filter((j) => j.id !== msg.data.id));
+        } else if (msg.type === 'download.progress' && msg.data?.id) {
+          const updated = msg.data as Job;
+          if (msg.created) added(updated.id);
+          changes?.set(updated.id, updated);
+          setJobs((list) =>
+            list.some((j) => j.id === updated.id)
+              ? list.map((j) => (j.id === updated.id ? updated : j))
+              : [updated, ...list],
+          );
+        }
+      };
+      socket.onclose = () => {
+        if (disposed) return;
+        setConnection('Offline');
+        setTor(null);
+        setSys(null);
+        reconnect = setTimeout(rediscover, 2000);
+      };
+    }
+    connect();
+    void refresh();
+    const timer = setInterval(refresh, 5000);
+    const systemTimer = setInterval(system, 30000);
+    return () => {
+      disposed = true;
+      clearTimeout(reconnect);
+      clearInterval(timer);
+      clearInterval(systemTimer);
+      socket.close();
+    };
+  }, []);
+  return { jobs, connection, sys, tor, config, setConfig, legacyVersion, canImport, canInspect };
+}

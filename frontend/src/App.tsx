@@ -1,630 +1,1179 @@
-import React, { useState, useEffect, useRef, useCallback } from 'react';
 import {
+  Fragment,
+  type CSSProperties,
+  useCallback,
+  useEffect,
+  useEffectEvent,
+  useLayoutEffect,
+  useMemo,
+  useRef,
+  useState,
+} from 'react';
+import {
+  ArrowRight,
   ArrowDownToLine,
-  Link2,
+  Clapperboard,
+  ArrowUpDown,
+  ChevronDown,
+  Copy,
+  ChevronUp,
+  PanelBottom,
+  PanelsTopLeft,
+  FolderDown,
+  FolderOpen,
+  HardDrive,
+  MoreHorizontal,
   Pause,
   Play,
-  RotateCcw,
-  Trash2,
+  Plus,
+  Puzzle,
+  RotateCw,
   Search,
-  HardDrive,
-  Film,
-  Magnet,
-  FileDown,
-  RefreshCw,
-  AlertCircle,
-  CheckCircle2,
-  Activity,
-  Gauge,
-  Zap,
-  CheckCheck,
-  PauseCircle,
-  PlayCircle,
-  FolderDown,
+  Settings2,
   Shield,
+  SlidersHorizontal,
+  Trash2,
+  X,
 } from 'lucide-react';
+import { AddDownload, Integration, RemoveTransfers, Settings, TorrentLimits } from './Dialogs';
+import { TransferMenu, type MenuAction } from './TransferMenu';
+import { TransferPane } from './TransferPane';
+import ActivityCards from './Activity';
+import QueueTable from './QueueTable';
+import FilePreview from './FilePreview';
+import { diagnosis, host, isActive, kind, labels, size, speed, useEngine, type Job } from './downloads';
+import { isMacDesktop, isTauri, request, reveal } from './api';
+import { transferAction, useQueueSelection, type TransferAction } from './queueSelection';
+import { useWorkspaceLayout, useViewport, clamp, type Column } from './layout';
+import { LayoutDialog } from './LayoutDialog';
+import { MediaStudio } from './MediaStudio';
 import './App.css';
-import { apiUrl, wsUrl } from './api';
 
-interface Download {
-  id: string;
-  filename: string;
-  url: string;
-  type: 'http' | 'youtube' | 'torrent' | 'magnet' | 'convert';
-  status: 'queued' | 'downloading' | 'paused' | 'completed' | 'error' | 'converting' | 'seeding';
-  progress: number;
-  size: number;
-  downloaded: number;
-  speed: number;
-  connections: number;
-  eta: string;
-  createdAt: string;
-  category: string;
-  error?: string;
-  quality?: string;
-  format?: string;
-  seeds?: number;
-  leechers?: number;
-  proxy?: string;
-  useTor?: boolean;
-  speedHistory?: number[];
+const navigation = ['All transfers', 'Active', 'Queued', 'Paused', 'Completed', 'Failed'];
+const categories = ['Videos', 'Images', 'Audio', 'Documents', 'Archives', 'Torrents'];
+function matchesView(job: Job, view: string) {
+  if (view === 'All transfers') return true;
+  if (view === 'Active') return isActive(job);
+  if (view === 'Queued') return job.status === 'queued';
+  if (view === 'Paused') return job.status === 'paused';
+  if (view === 'Completed') return job.status === 'completed';
+  if (view === 'Failed') return job.status === 'error';
+  return false;
 }
-
-interface Stats {
-  active: number;
-  completed: number;
-  totalSpeed: number;
-}
-
-type Snack = { text: string; kind: 'success' | 'error' } | null;
-
-const CATEGORIES = ['all', 'videos', 'torrents', 'audio', 'documents'];
-
-const GRAPH_SAMPLES = 90;
-
-// Smooth area chart for the global bandwidth series
-function BandwidthGraph({ data }: { data: number[] }) {
-  const W = 600, H = 90, PAD = 4;
-  const max = Math.max(...data, 1);
-  const stepX = (W - PAD * 2) / Math.max(data.length - 1, 1);
-  const points = data.map((v, i) => [PAD + i * stepX, H - PAD - (v / max) * (H - PAD * 2)] as const);
-
-  const line = points.map((p, i) => `${i === 0 ? 'M' : 'L'} ${p[0].toFixed(1)} ${p[1].toFixed(1)}`).join(' ');
-  const area = `${line} L ${points[points.length - 1]?.[0] ?? PAD} ${H - PAD} L ${PAD} ${H - PAD} Z`;
-
-  return (
-    <svg className="bw-graph" viewBox={`0 0 ${W} ${H}`} preserveAspectRatio="none" aria-label="Bandwidth graph">
-      <defs>
-        <linearGradient id="bwFill" x1="0" y1="0" x2="0" y2="1">
-          <stop offset="0" stopColor="#7c9eff" stopOpacity=".35" />
-          <stop offset="1" stopColor="#7c9eff" stopOpacity="0" />
-        </linearGradient>
-        <linearGradient id="bwLine" x1="0" y1="0" x2="1" y2="0">
-          <stop offset="0" stopColor="#7c9eff" />
-          <stop offset="1" stopColor="#b388ff" />
-        </linearGradient>
-      </defs>
-      {[0.25, 0.5, 0.75].map(f => (
-        <line key={f} x1={PAD} x2={W - PAD} y1={H * f} y2={H * f} className="bw-gridline" />
-      ))}
-      {points.length > 1 && (
-        <>
-          <path d={area} fill="url(#bwFill)" />
-          <path d={line} fill="none" stroke="url(#bwLine)" strokeWidth="2" strokeLinejoin="round" strokeLinecap="round" />
-          <circle cx={points[points.length - 1][0]} cy={points[points.length - 1][1]} r="3.5" fill="#b388ff" className="bw-head" />
-        </>
-      )}
-      {points.length <= 1 && (
-        <text x={W / 2} y={H / 2 + 4} textAnchor="middle" className="bw-empty">Waiting for activity…</text>
-      )}
-    </svg>
-  );
-}
-
-// Tiny inline sparkline for a single download's speedHistory (MiB/s samples)
-function Sparkline({ data }: { data: number[] }) {
-  const W = 90, H = 22;
-  const max = Math.max(...data, 0.01);
-  const stepX = W / Math.max(data.length - 1, 1);
-  const points = data.map((v, i) => `${(i * stepX).toFixed(1)},${(H - 1 - (v / max) * (H - 3)).toFixed(1)}`);
-  return (
-    <svg className="sparkline" viewBox={`0 0 ${W} ${H}`} width={W} height={H} aria-hidden="true">
-      <polyline points={points.join(' ')} fill="none" strokeWidth="1.6" strokeLinejoin="round" strokeLinecap="round" />
-    </svg>
-  );
-}
-
-function typeIcon(type: Download['type']) {
-  switch (type) {
-    case 'youtube': return <Film size={22} />;
-    case 'torrent':
-    case 'magnet': return <Magnet size={22} />;
-    case 'convert': return <RefreshCw size={22} />;
-    default: return <FileDown size={22} />;
-  }
-}
+const mac = /Mac|iPhone|iPad/.test(navigator.platform);
 
 function App() {
-  const [downloads, setDownloads] = useState<Download[]>([]);
-  const [stats, setStats] = useState<Stats>({ active: 0, completed: 0, totalSpeed: 0 });
-  const [diskFree, setDiskFree] = useState<string>('-- GB');
-  const [wsOnline, setWsOnline] = useState<boolean>(false);
-
-  const [searchQuery, setSearchQuery] = useState('');
-  const [activeCategory, setActiveCategory] = useState<string>('all');
-  const [newUrl, setNewUrl] = useState('');
-  const [quality, setQuality] = useState('best');
-  const [format, setFormat] = useState('default');
-  const [speedLimit, setSpeedLimit] = useState('');
-  const [isSubmitting, setIsSubmitting] = useState(false);
-  const [snack, setSnack] = useState<Snack>(null);
-  const [torRunning, setTorRunning] = useState<boolean | null>(null);
-  const [torProxy, setTorProxy] = useState<string>('');
-  const [useTorForNew, setUseTorForNew] = useState(false);
-  const [speedSeries, setSpeedSeries] = useState<number[]>([]);
-  const snackTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
-  const statsRef = useRef(stats);
-  statsRef.current = stats;
-
-  // Sample total speed once a second for the bandwidth graph
+  const [workspace,setWorkspace]=useState<'Downloads'|'Media Studio'>('Downloads');
+  const studio=workspace==='Media Studio';
+  const [studioVisited,setStudioVisited]=useState(false);
+  const [studioSource,setStudioSource]=useState<Job>();
+  const [shortLink,setShortLink]=useState(false);
+  function openStudio(job?:Job) {
+    if(job)setStudioSource({...job});
+    setStudioVisited(true);
+    setWorkspace('Media Studio');
+  }
+  const [detail, setDetail] = useState('');
+  const { layout, change, reset } = useWorkspaceLayout();
+  const viewport = useViewport();
+  const narrow = viewport.width <= 640;
+  const compact = narrow && layout.stackMetrics;
+  const maxPadding = viewport.width < 900 ? Math.min(48, Math.floor(viewport.width * 0.07)) : 72;
+  const padding = Math.round(
+    Math.min(
+      layout.padding || (viewport.width <= 550 ? 8 : 16),
+      maxPadding,
+    ),
+  );
+  const visibleColumns = layout.columns.filter(
+    (k) => !layout.hiddenColumns.includes(k) && (!compact || k === 'name' || k === 'status'),
+  );
+  const maxPane = Math.max(108, Math.min(1200, Math.floor(viewport.height * 0.52)));
+  const paneHeight = Math.round(
+    clamp(
+      layout.paneHeight ||
+        clamp(
+          viewport.height * (viewport.width <= 550 ? 0.27 : 0.22),
+          146,
+          viewport.width <= 550 ? 205 : 188,
+        ),
+      108,
+      maxPane,
+    ),
+  );
+  const maxChart = Math.max(108, Math.min(240, Math.floor(viewport.height * 0.32)));
+  const chartHeight = Math.min(layout.chartHeight, maxChart);
+  const { paneOpen } = layout;
+  const dockButton = useRef<HTMLButtonElement>(null);
+  const [paneTab, setPaneTab] = useState<'Activity' | 'Details'>('Activity');
+  const [menu, setMenu] = useState<{ id: string; x: number; y: number } | null>(null);
+  const closeMenu = useCallback(() => setMenu(null), []);
+  const { jobs, sys, tor, config, setConfig, connection, legacyVersion, canImport, canInspect } =
+    useEngine((id) => setDetail((previous) => previous || id));
+  const [view, setView] = useState('All transfers');
+  const [query, setQuery] = useState('');
+  const [status, setStatus] = useState('any');
+  const [sort, setSort] = useState('newest');
+  const [filters, setFilters] = useState(false);
+  const [fileType, setFileType] = useState('all');
+  const [reviewSource, setReviewSource] = useState<Job | null>(null);
+  const [modal, setModal] = useState<'add' | 'settings' | 'extension' | 'layout' | null>(null);
+  const [limitJob,setLimitJob]=useState<Job|null>(null);
+  const [deletion, setDeletion] = useState<Job[] | null>(null);
+  const [busy, setBusy] = useState('');
+  const [snack, setSnack] = useState('');
+  const queueViewport = useRef<HTMLDivElement>(null);
+  useLayoutEffect(() => {
+    if (queueViewport.current) queueViewport.current.scrollTop = 0;
+  }, [view, status, fileType, query, sort]);
+  const search = useRef<HTMLInputElement>(null);
+  const selectButton = useRef<HTMLButtonElement>(null);
+  const timer = useRef<ReturnType<typeof setTimeout> | undefined>(undefined);
+  function showJob(id: string, tab: 'Activity' | 'Details' = 'Activity') {
+    setDetail(id);
+    setPaneTab(tab);
+    change({ paneOpen: true });
+  }
+  function showAdded(id: string) {
+    setWorkspace('Downloads');
+    if (!fullQueue) {
+      select('All transfers');
+      setFileType('all');
+    }
+    showJob(id);
+  }
+  function inspect(id: string, button: HTMLButtonElement, keyboard: boolean) {
+    showJob(id, paneTab);
+    requestAnimationFrame(() => {
+      button.scrollIntoView({ block: 'nearest' });
+      if (keyboard) document.getElementById('transfer-inspector')?.focus({ preventScroll: true });
+    });
+  }
+  function closePane() {
+    change({ paneOpen: false });
+    requestAnimationFrame(() => dockButton.current?.focus({ preventScroll: true }));
+  }
+  function notify(message: string) {
+    setSnack(message);
+    clearTimeout(timer.current);
+    timer.current = setTimeout(() => setSnack(''), 4500);
+  }
+  function select(target: string) {
+    selection.setSelecting(false);
+    setDetail('');
+    setView(target);
+    setStatus('any');
+    setQuery('');
+    setFilters(false);
+  }
   useEffect(() => {
-    const t = setInterval(() => {
-      setSpeedSeries(prev => {
-        const next = [...prev, statsRef.current.totalSpeed];
-        return next.length > GRAPH_SAMPLES ? next.slice(-GRAPH_SAMPLES) : next;
-      });
-    }, 1000);
-    return () => clearInterval(t);
-  }, []);
-
-  const showSnack = useCallback((text: string, kind: 'success' | 'error' = 'success') => {
-    setSnack({ text, kind });
-    if (snackTimer.current) clearTimeout(snackTimer.current);
-    snackTimer.current = setTimeout(() => setSnack(null), 3200);
-  }, []);
-
-  const fetchData = useCallback(async () => {
-    try {
-      const res = await fetch(apiUrl('/api/v1/downloads'));
-      const data = await res.json();
-      if (data.downloads) setDownloads(data.downloads);
-      if (data.stats) setStats(data.stats);
-
-      const sysRes = await fetch(apiUrl('/api/v1/system/info'));
-      const sys = await sysRes.json();
-      if (sys.disk) {
-        setDiskFree((sys.disk.free / (1024 * 1024 * 1024)).toFixed(1) + ' GB');
+    function shortcut(e: KeyboardEvent) {
+      if (document.querySelector('dialog[open]')) return;
+      if ((e.metaKey || e.ctrlKey) && e.key.toLowerCase() === 'k') {
+        e.preventDefault();
+        setWorkspace('Downloads');
+        requestAnimationFrame(()=>search.current?.focus());
       }
-    } catch (err) {
-      console.error('Failed to fetch initial state', err);
+      if ((e.metaKey || e.ctrlKey) && e.key.toLowerCase() === 'n') {
+        e.preventDefault();
+        setModal('add');
+      }
+      if (e.key === 'Escape') {
+        setFilters(false);
+      }
     }
-  }, []);
-
-  const fetchTorStatus = useCallback(async () => {
-    try {
-      const res = await fetch(apiUrl('/api/v1/system/tor/status'));
-      const data = await res.json();
-      setTorRunning(!!data.running);
-      setTorProxy(data.proxy || '');
-    } catch {
-      setTorRunning(null);
-    }
-  }, []);
-
-  useEffect(() => {
-    fetchData();
-    fetchTorStatus();
-    const torTimer = setInterval(fetchTorStatus, 30000);
-
-    const progressUrl = wsUrl('/ws/progress');
-    let ws: WebSocket;
-
-    const connectWS = () => {
-      ws = new WebSocket(progressUrl);
-
-      ws.onopen = () => setWsOnline(true);
-
-      ws.onmessage = (event) => {
-        try {
-          const message = JSON.parse(event.data);
-          if (message.type === 'progress') {
-            const updated = message.download;
-            setDownloads(prev => {
-              const index = prev.findIndex(d => d.id === updated.id);
-              if (index >= 0) {
-                const copy = [...prev];
-                copy[index] = updated;
-                return copy;
-              }
-              return [updated, ...prev];
-            });
-            if (message.stats) setStats(message.stats);
-          }
-        } catch (e) {
-          console.error(e);
-        }
-      };
-
-      ws.onclose = () => {
-        setWsOnline(false);
-        setTimeout(connectWS, 3000);
-      };
-    };
-
-    connectWS();
+    window.addEventListener('keydown', shortcut);
     return () => {
-      if (ws) ws.close();
-      clearInterval(torTimer);
+      window.removeEventListener('keydown', shortcut);
+      clearTimeout(timer.current);
     };
-  }, [fetchData, fetchTorStatus]);
-
-  const formatSize = (bytes: number) => {
-    if (!bytes || bytes === 0 || !isFinite(bytes)) return '0 B';
-    const k = 1024;
-    const sizes = ['B', 'KB', 'MB', 'GB', 'TB'];
-    const i = Math.min(sizes.length - 1, Math.floor(Math.log(bytes) / Math.log(k)));
-    return parseFloat((bytes / Math.pow(k, i)).toFixed(1)) + ' ' + sizes[i];
-  };
-
-  // Backend reports speed in MiB/s (aria2c/yt-dlp parsed values) — convert to bytes for display
-  const formatSpeed = (mibPerSec: number) => formatSize((mibPerSec || 0) * 1024 * 1024) + '/s';
-
-  const handleAddDownload = async (e: React.FormEvent) => {
-    e.preventDefault();
-    if (!newUrl.trim()) return;
-    setIsSubmitting(true);
+  }, []);
+  async function action(path: string, method = 'POST', message?: string) {
+    if (busy) return false;
+    setBusy(path);
     try {
-      const res = await fetch(apiUrl('/api/v1/downloads'), {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({
-          url: newUrl.trim(),
-          quality: quality !== 'best' ? quality : undefined,
-          format: format !== 'default' ? format : undefined,
-          useTor: useTorForNew || undefined,
-        }),
-      });
-      if (res.ok) {
-        setNewUrl('');
-        showSnack('Download added to queue');
-        fetchData();
-      } else {
-        showSnack('Failed to add download', 'error');
-      }
+      await request('/downloads/' + path, method);
+      if (message) notify(message);
+      return true;
     } catch (err) {
-      console.error(err);
-      showSnack('Failed to reach backend', 'error');
+      notify((err as Error).message);
+      return false;
     } finally {
-      setIsSubmitting(false);
+      setBusy('');
     }
+  }
+
+  const items = useMemo(
+    () =>
+      jobs
+        .filter(
+          (j) =>
+            matchesView(j, view) &&
+            (fileType === 'all' || kind(j) === fileType) &&
+            (status === 'any' || j.status === status) &&
+            (j.filename + ' ' + j.url).toLowerCase().includes(query.toLowerCase()),
+        )
+        .sort((a, b) =>
+          sort === 'name'
+            ? a.filename.localeCompare(b.filename)
+            : sort === 'size'
+              ? b.size - a.size
+              : sort === 'oldest'
+                ? a.createdAt.localeCompare(b.createdAt)
+                : b.createdAt.localeCompare(a.createdAt),
+        ),
+    [jobs, view, fileType, status, query, sort],
+  );
+  const detailJob = items.find((job) => job.id === detail) ?? items.find(isActive) ?? items[0];
+  const inspecting = paneOpen && !!detailJob;
+  const selection = useQueueSelection(items);
+  const { selected } = selection;
+  const removable = selected.filter((j) => j.status !== 'converting');
+  const actionLabels = {
+    pause: 'paused',
+    resume: 'resumed',
+    retry: 'queued for retry',
+    remove: 'removed',
   };
-
-  const handleAction = async (id: string, actionType: 'pause' | 'resume' | 'retry' | 'delete') => {
+  async function batch(verb: TransferAction | 'remove', targets: Job[], fileIds: string[] = []) {
+    if (busy || !targets.length) return;
+    setBusy('batch');
+    const updated: string[] = [];
+    const skipped: { id: string; reason: string }[] = [];
+    const files = new Set(fileIds);
     try {
-      let endpoint = `/api/v1/downloads/${id}/${actionType}`;
-      let method = 'POST';
-
-      if (actionType === 'delete') {
-        endpoint = `/api/v1/downloads/${id}`;
-        method = 'DELETE';
+      for (let i = 0; i < targets.length; i += 250) {
+        const ids = targets.slice(i, i + 250).map((j) => j.id);
+        const result = await request<{ updated: string[]; skipped: typeof skipped }>(
+          '/downloads/batch',
+          'POST',
+          {
+            action: verb,
+            ids,
+            deleteFileIds: ids.filter((id) => files.has(id)),
+          },
+        );
+        updated.push(...result.updated);
+        skipped.push(...result.skipped);
       }
-
-      const res = await fetch(apiUrl(endpoint), { method });
-      if (res.ok) {
-        if (actionType === 'delete') {
-          setDownloads(prev => prev.filter(d => d.id !== id));
-          showSnack('Download removed');
-        } else {
-          fetchData();
-        }
-      } else {
-        showSnack(`Failed to ${actionType}`, 'error');
-      }
+      let message = updated.length + ' ' + actionLabels[verb] + '.';
+      if (skipped.length) message += ' ' + skipped.length + ' skipped. ' + skipped[0].reason;
+      notify(message);
+      setDeletion(null);
     } catch (err) {
-      console.error(`Failed to execute ${actionType} action`, err);
-      showSnack(`Failed to ${actionType}`, 'error');
+      const reason = (err as Error).message;
+      const message =
+        (updated.length ? updated.length + ' ' + actionLabels[verb] + '. ' : '') +
+        (/route .*batch.*not found/i.test(reason)
+          ? 'Reopen Kelex with the updated engine to use bulk actions.'
+          : reason);
+      if (verb === 'remove') return message;
+      notify(message);
+    } finally {
+      selection.deselect(updated);
+      setBusy('');
     }
-  };
-
-  const handleSetSpeedLimit = async (e: React.FormEvent) => {
-    e.preventDefault();
+  }
+  const links = selected.map((j) => j.url).filter((url) => /^(https?:|magnet:)/i.test(url));
+  async function copyLinks(values = links) {
     try {
-      const res = await fetch(apiUrl('/api/v1/system/speed-limit'), {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ limit: speedLimit.trim() || 'off' }),
+      await navigator.clipboard.writeText(values.join('\n'));
+      notify(values.length === 1 ? 'Link copied.' : values.length + ' links copied.');
+    } catch {
+      notify('Clipboard access was denied. You can copy the source URL in Transfer details.');
+    }
+  }
+  async function copyText(value: string, success: string) {
+    try {
+      await navigator.clipboard.writeText(value);
+      notify(success);
+    } catch {
+      notify('Clipboard access was denied.');
+    }
+  }
+  const menuJob = jobs.find((j) => j.id === menu?.id);
+  const menuActions: MenuAction[] = [];
+  if (menuJob) {
+    const targets = selection.ids?.has(menuJob.id) && selected.length > 1 ? selected : [menuJob];
+    const single = targets.length === 1;
+    if (single) {
+      for (const tab of ['Activity', 'Details'] as const)
+        menuActions.push({
+          label: 'Show ' + tab.toLowerCase(),
+          run: () => {
+            showJob(menuJob.id, tab);
+          },
+        });
+      if (['http', 'youtube'].includes(menuJob.type))
+        menuActions.push({
+          label: menuJob.type === 'youtube' ? 'Choose quality…' : 'Review download…',
+          run: () => {
+            setReviewSource(menuJob);
+            setModal('add');
+          },
+        });
+      if (menuJob.status==='completed' && ['Audio','Videos'].includes(kind(menuJob)))
+        menuActions.push({label:'Open in Media Studio',run:()=>openStudio(menuJob)});
+      if (menuJob.type==='torrent' || menuJob.type==='magnet')
+        menuActions.push({label:'Torrent limits…',run:()=>setLimitJob(menuJob)});
+      if (menuJob.status === 'completed' && menuJob.type !== 'convert')
+        menuActions.push({
+          label: 'Download again',
+          run: () => {
+            showJob(menuJob.id);
+            void action(menuJob.id + '/retry');
+          },
+        });
+      if (menuJob.status === 'queued')
+        menuActions.push({
+          label: 'Download next',
+          run: () => void action(menuJob.id + '/prioritize', 'POST', 'Moved to the front of the queue.'),
+        });
+      if (isTauri && menuJob.status === 'completed')
+        menuActions.push({
+          label: 'Show in folder',
+          run: () => void reveal(menuJob.outputPath).catch((e) => notify(String(e))),
+        });
+    }
+    for (const verb of ['pause', 'resume', 'retry'] as const) {
+      const eligible = targets.filter((j) => transferAction(j) === verb);
+      if (eligible.length)
+        menuActions.push({
+          label: verb[0].toUpperCase() + verb.slice(1) + (single ? '' : ' (' + eligible.length + ')'),
+          run: () => {
+            if (single) {
+              showJob(menuJob.id);
+              void action(menuJob.id + '/' + verb);
+            } else void batch(verb, eligible);
+          },
+        });
+    }
+    menuActions.push({
+      divider: true,
+      label: single ? 'Copy source link' : 'Copy source links',
+      run: () => void copyLinks(targets.map((j) => j.url)),
+    });
+    if (single && menuJob.outputPath && menuJob.status === 'completed')
+      menuActions.push({
+        label: 'Copy file path',
+        run: () => void copyText(menuJob.outputPath!, 'File path copied.'),
       });
-      if (res.ok) {
-        showSnack(`Speed limit: ${speedLimit.trim() || 'off'}`);
-        setSpeedLimit('');
-      }
-    } catch (err) {
-      console.error(err);
-      showSnack('Failed to set speed limit', 'error');
+    if (single && menuJob.error)
+      menuActions.push({
+        label: 'Copy error',
+        run: () => void copyText(menuJob.error!, 'Error copied.'),
+      });
+    if (single)
+      menuActions.push({
+        label: 'Copy activity log',
+        run: async () => {
+          try {
+            const { logs } = await request<{ logs: string[] }>('/downloads/' + menuJob.id + '/logs');
+            if (logs.length) await copyText(logs.join('\n'), 'Activity log copied.');
+            else notify('No activity recorded in this session.');
+          } catch (err) {
+            notify((err as Error).message);
+          }
+        },
+      });
+    const removable = targets.filter((j) => j.status !== 'converting');
+    if (removable.length)
+      menuActions.push({
+        label: single ? 'Remove…' : 'Remove selected…',
+        danger: true,
+        divider: true,
+        run: () => setDeletion(removable),
+      });
+  }
+  const queueShortcut = useEffectEvent((event: KeyboardEvent) => {
+    if (studio || menu || busy || event.defaultPrevented || document.querySelector('dialog[open]')) return;
+    if (filters && event.key === 'Escape') return;
+    if (
+      inspecting &&
+      event.key === 'Escape' &&
+      ((event.target instanceof Element && event.target.closest('.transfer-pane')) ||
+        (!selection.selecting && event.target !== search.current))
+    ) {
+      closePane();
+      return;
     }
-  };
-
-  const handlePauseAll = async () => {
-    try {
-      await fetch(apiUrl('/api/v1/downloads/pause-all'), { method: 'POST' });
-      fetchData();
-    } catch (err) {
-      console.error(err);
+    if (
+      event.target instanceof Element &&
+      event.target.closest(
+        'input:not([type="checkbox"]), textarea, select, .transfer-pane, [contenteditable="true"]',
+      )
+    )
+      return;
+    if (
+      (event.ctrlKey || event.metaKey) &&
+      !event.altKey &&
+      event.key.toLowerCase() === 'a' &&
+      items.length
+    ) {
+      event.preventDefault();
+      selection.selectAll(true);
+    } else if (event.key === 'Escape' && selection.selecting) {
+      selection.setSelecting(false);
+      selectButton.current?.focus({ preventScroll: true });
+    } else if ((event.key === 'Delete' || event.key === 'Backspace') && removable.length) {
+      event.preventDefault();
+      setDeletion(removable);
     }
-  };
-
-  const handleResumeAll = async () => {
-    try {
-      await fetch(apiUrl('/api/v1/downloads/resume-all'), { method: 'POST' });
-      fetchData();
-    } catch (err) {
-      console.error(err);
-    }
-  };
-
-  const filteredDownloads = downloads.filter((d) => {
-    const matchesSearch =
-      (d.filename || '').toLowerCase().includes(searchQuery.toLowerCase()) ||
-      (d.url || '').toLowerCase().includes(searchQuery.toLowerCase());
-    if (activeCategory === 'all') return matchesSearch;
-    return matchesSearch && (d.category || '').toLowerCase() === activeCategory.toLowerCase();
   });
+  useEffect(() => {
+    const handle = (e: KeyboardEvent) => queueShortcut(e);
+    window.addEventListener('keydown', handle);
+    return () => window.removeEventListener('keydown', handle);
+  }, []);
+  const online = connection === 'Online';
+  const torLabel = !online || tor === null ? 'unknown' : tor ? 'reachable' : 'offline';
+  const torRequests = jobs.filter(
+    (job) =>
+      job.status === 'downloading' && job.useTor && (job.type === 'http' || job.type === 'youtube'),
+  ).length;
+  const disk = online ? sys?.disk : null;
+  const filtered = Boolean(query || status !== 'any' || fileType !== 'all');
+  const fullQueue = view === 'All transfers' && !filtered;
+  const visibleActions = (['pause', 'resume', 'retry'] as const).map((verb) => ({
+    verb,
+    targets: items.filter((j) => transferAction(j) === verb),
+  }));
 
   return (
-    <div className="app-shell">
-      {/* Top app bar */}
-      <header className="top-bar">
-        <div className="brand">
-          <div className="brand-icon">
-            <img src={`${import.meta.env.BASE_URL}favicon.svg`} alt="Kelex logo" width={40} height={40} />
+    <div
+      className={
+        'shell' + (studio ? ' studio-shell' : '') + (!studio && inspecting ? ' inspecting' : '')
+      }
+      style={
+        {
+          '--pane-height': paneHeight + 'px',
+          '--queue-row-height': layout.rowHeight + 'px',
+          '--list-font': layout.listFont + 'px',
+          '--page-padding': padding + 'px',
+          '--page-width': layout.fullWidth ? '100%' : '1450px',
+        } as CSSProperties
+      }
+    >
+      <header
+        className={'topbar' + (isMacDesktop ? ' native-mac' : '')}
+        data-tauri-drag-region={isMacDesktop || undefined}
+      >
+        <div className="topbar-inner" data-tauri-drag-region={isMacDesktop || undefined}>
+          <div className="app-identity" data-tauri-drag-region={isMacDesktop || undefined}>
+            <img src="/favicon.svg" alt="" draggable={false} />
+            <strong>Kelex</strong>
           </div>
-          <div>
-            Kelex
-            <small>Download Engine</small>
-          </div>
-        </div>
-        <div className="top-bar-spacer" />
-        <span
-          className={`conn-chip tor-chip ${torRunning ? 'on' : 'off'}`}
-          title={torProxy ? `Tor proxy: ${torProxy}` : 'Tor status unknown'}
-        >
-          <Shield size={13} />
-          Tor {torRunning === null ? '…' : torRunning ? 'ON' : 'OFF'}
-        </span>
-        <span className="disk-chip">
-          <HardDrive size={13} />
-          {diskFree} free
-        </span>
-        <span className={`conn-chip ${wsOnline ? '' : 'offline'}`}>
-          <span className="conn-dot" />
-          {wsOnline ? 'Live' : 'Offline'}
-        </span>
-      </header>
-
-      {/* Stats */}
-      <section className="stats-grid">
-        <div className="stat-card accent">
-          <div className="stat-label"><Activity size={13} /> Active</div>
-          <div className="stat-value" key={stats.active} style={{ animation: 'statPop .3s ease' }}>{stats.active}</div>
-        </div>
-        <div className="stat-card green">
-          <div className="stat-label"><CheckCheck size={13} /> Completed</div>
-          <div className="stat-value" key={stats.completed} style={{ animation: 'statPop .3s ease' }}>{stats.completed}</div>
-        </div>
-        <div className="stat-card teal">
-          <div className="stat-label"><Zap size={13} /> Speed</div>
-          <div className="stat-value" key={Math.round(stats.totalSpeed * 10)} style={{ animation: 'statPop .3s ease' }}>{formatSpeed(stats.totalSpeed)}</div>
-        </div>
-      </section>
-
-      {/* Bandwidth graph */}
-      <section className="card graph-card">
-        <div className="card-title">
-          <Activity size={17} />
-          Bandwidth
-          <span className="graph-peak mono">
-            {formatSpeed(stats.totalSpeed)} · peak {formatSpeed(Math.max(...speedSeries, 0))}
-          </span>
-        </div>
-        <BandwidthGraph data={speedSeries} />
-      </section>
-
-      {/* Add download */}
-      <section className="card">
-        <div className="card-title">
-          <Link2 size={17} />
-          New download
-        </div>
-        <form onSubmit={handleAddDownload}>
-          <div className="url-row">
-            <div className="field">
-              <span className="field-icon"><Link2 size={16} /></span>
-              <textarea
-                placeholder="Paste a URL — http, YouTube, or magnet…"
-                value={newUrl}
-                onChange={(e) => setNewUrl(e.target.value)}
-                onKeyDown={(e) => {
-                  if (e.key === 'Enter' && !e.shiftKey) {
-                    e.preventDefault();
-                    handleAddDownload(e);
-                  }
-                }}
-                disabled={isSubmitting}
-                autoComplete="off"
-                spellCheck={false}
-                rows={1}
-              />
-            </div>
-            <button type="submit" className="btn btn-filled" disabled={isSubmitting || !newUrl.trim()}>
-              {isSubmitting ? <span className="spinner" /> : <ArrowDownToLine size={16} strokeWidth={2.5} />}
-              {isSubmitting ? 'Adding…' : 'Download'}
+          <nav className="workspace-nav" aria-label="Workspaces">
+            <button
+              aria-current={!studio ? 'page' : undefined}
+              onClick={() => setWorkspace('Downloads')}
+            >
+              <ArrowDownToLine size={14} />
+              Downloads
             </button>
-          </div>
-
-          <div className="options-row">
-            <div className="select-group">
-              <label>Quality</label>
-              <select value={quality} onChange={(e) => setQuality(e.target.value)}>
-                <option value="best">Best</option>
-                <option value="1080p">1080p</option>
-                <option value="720p">720p</option>
-                <option value="480p">480p</option>
-                <option value="audio">Audio only</option>
-              </select>
-            </div>
-            <div className="select-group">
-              <label>Convert to</label>
-              <select value={format} onChange={(e) => setFormat(e.target.value)}>
-                <option value="default">No conversion</option>
-                <option value="mp4">MP4</option>
-                <option value="mkv">MKV</option>
-                <option value="webm">WebM</option>
-                <option value="mp3">MP3</option>
-              </select>
-            </div>
-            <div className="select-group">
-              <label><Gauge size={11} style={{ verticalAlign: '-1px' }} /> Speed limit</label>
-              <form onSubmit={handleSetSpeedLimit} style={{ display: 'flex', gap: '.5rem' }}>
+            <button aria-current={studio ? 'page' : undefined} onClick={() => openStudio()}>
+              <Clapperboard size={14} />
+              Media Studio
+            </button>
+          </nav>
+          <div className="window-tools">
+            <button className="window-add" aria-label="New download" title="New download" onClick={() => setModal('add')}>
+              <Plus size={15}/><span>New download</span>
+            </button>
+            {!studio && (
+              <div className={'search' + (query ? ' has-query' : '')}>
+                <Search size={15} />
                 <input
-                  type="text"
-                  className="limit-input"
-                  placeholder="e.g. 2M / off"
-                  value={speedLimit}
-                  onChange={(e) => setSpeedLimit(e.target.value)}
+                  ref={search}
+                  aria-label="Search transfers"
+                  placeholder="Search transfers"
+                  onKeyDown={(e) => {
+                    if (e.key === 'Escape') {
+                      e.stopPropagation();
+                      e.currentTarget.blur();
+                      const tab = document.querySelector<HTMLButtonElement>(
+                        '.nav-item[aria-current="page"]',
+                      );
+                      if (tab?.offsetWidth) tab.focus();
+                      else
+                        document.querySelector<HTMLSelectElement>('.queue-view-picker select')?.focus();
+                    }
+                  }}
+                  value={query}
+                  onChange={(e) => setQuery(e.target.value)}
                 />
-              </form>
-            </div>
-            <div className="select-group">
-              <label><Shield size={11} style={{ verticalAlign: '-1px' }} /> Privacy</label>
+                {query ? (
+                  <button
+                    aria-label="Clear search"
+                    onClick={() => {
+                      setQuery('');
+                      search.current?.focus();
+                    }}
+                  >
+                    <X size={13} />
+                  </button>
+                ) : (
+                  <kbd>{mac ? '⌘' : 'Ctrl'} K</kbd>
+                )}
+              </div>
+            )}
+            <div className="top-tools">
               <button
-                type="button"
-                className={`chip tor-toggle ${useTorForNew ? 'active' : ''}`}
-                onClick={() => setUseTorForNew(v => !v)}
-                title={torRunning === false ? 'Tor is not reachable — the download will fail unless Tor is started' : 'Route this download through Tor'}
+                aria-label="Customize layout"
+                title="Customize layout"
+                onClick={() => setModal('layout')}
               >
-                {useTorForNew ? '⧉ Via Tor' : 'Direct'}
+                <PanelsTopLeft size={15} />
+              </button>
+              <button
+                aria-label="Browser extension"
+                title="Browser extension"
+                onClick={() => setModal('extension')}
+              >
+                <Puzzle size={15} />
+              </button>
+              <button aria-label="Settings" title="Settings" onClick={() => setModal('settings')}>
+                <Settings2 size={15} />
               </button>
             </div>
           </div>
-        </form>
-      </section>
-
-      {/* Queue heading + bulk actions */}
-      <div className="section-head">
-        <h2>
-          Queue
-          <span>{filteredDownloads.length} item{filteredDownloads.length === 1 ? '' : 's'}</span>
-        </h2>
-        <div className="bulk-actions">
-          <button className="bulk-btn" onClick={handlePauseAll}>
-            <PauseCircle size={14} /> Pause all
-          </button>
-          <button className="bulk-btn" onClick={handleResumeAll}>
-            <PlayCircle size={14} /> Resume all
-          </button>
         </div>
-      </div>
-
-      {/* Filters */}
-      <div className="toolbar">
-        <div className="chips">
-          {CATEGORIES.map(cat => (
-            <button
-              key={cat}
-              className={`chip ${activeCategory === cat ? 'active' : ''}`}
-              onClick={() => setActiveCategory(cat)}
-            >
-              {cat.charAt(0).toUpperCase() + cat.slice(1)}
-            </button>
-          ))}
-        </div>
-        <div className="search-wrap">
-          <Search size={15} />
-          <input
-            type="text"
-            placeholder="Search downloads…"
-            value={searchQuery}
-            onChange={(e) => setSearchQuery(e.target.value)}
-          />
-        </div>
-      </div>
-
-      {/* Download list */}
-      <div className="queue">
-        {filteredDownloads.length === 0 ? (
-          <div className="empty-state">
-            <div className="empty-icon"><FolderDown size={34} /></div>
-            <p>
-              <strong>Nothing here yet</strong>
-              Paste a link above and Kelex will take it from there.
+      </header>
+      <main hidden={studio}>
+        <div className="content downloads-content">
+          <h1 className="sr">Downloads</h1>
+          {legacyVersion && online && (
+            <p className="engine-notice" role="status">
+              This queue is running on Kelex {legacyVersion}. When your transfers finish, close the older
+              app or stop its CLI engine. This window will connect to the updated engine automatically.
             </p>
-          </div>
-        ) : (
-          filteredDownloads.map((d, i) => (
-            <div key={d.id} className={`dl-card ${d.status}`} style={{ animationDelay: `${Math.min(i, 8) * 0.06}s` }}>
-              <div className="dl-top">
-                <div className={`type-badge ${d.type}`}>
-                  {typeIcon(d.type)}
-                </div>
-
-                <div className="dl-info">
-                  <div className="dl-name">{d.filename || d.url}</div>
-                  <div className="dl-url">{d.url}</div>
-                  <div className="dl-meta">
-                    <span>Size <b>{formatSize(d.size)}</b></span>
-                    <span>Speed <b>{formatSpeed(d.speed)}</b></span>
-                    <span>ETA <b>{d.eta || '--'}</b></span>
-                    {d.type === 'torrent' || d.type === 'magnet' ? (
-                      <>
-                        <span>Seeds <b>{d.seeds || 0}</b></span>
-                        <span>Peers <b>{d.leechers || 0}</b></span>
-                      </>
-                    ) : (
-                      <span>Conn <b>{d.connections || 0}</b></span>
-                    )}
-                    <span className={`status-chip ${d.status}`}>{d.status}</span>
-                    {(d.useTor || d.proxy) && (
-                      <span className="status-chip tor" title={d.proxy || 'Routed via Tor'}>
-                        <Shield size={10} /> {d.useTor ? 'Tor' : 'Proxy'}
-                      </span>
-                    )}
-                  </div>
-                </div>
-
-                <div className="dl-actions">
-                  {d.status === 'downloading' || d.status === 'queued' ? (
-                    <button className="btn-icon" title="Pause" onClick={() => handleAction(d.id, 'pause')}>
-                      <Pause size={17} />
+          )}
+          <div className="transfer-surface">
+            <ActivityCards
+                disk={disk ?? null}
+                jobs={jobs}
+                online={online}
+                filter={select}
+                layout={layout}
+                change={change}
+                height={chartHeight}
+                maxHeight={maxChart}
+              compact={viewport.width <= 640}
+            />
+            <section className="queue-panel" aria-label="Transfer queue">
+              <div className="queue-toolbar">
+                <nav className="transfer-nav" aria-label="Transfer views">
+                  {navigation.map((name) => (
+                    <button
+                      key={name}
+                      className="nav-item"
+                      aria-label={name}
+                      aria-current={view === name ? 'page' : undefined}
+                      onClick={() => select(name)}
+                    >
+                      {name === 'All transfers' ? 'All' : name}
+                      {view === name && <span className="view-total">{items.length}</span>}
                     </button>
-                  ) : (
-                    (d.status === 'paused' || d.status === 'error') && (
-                      <button className="btn-icon primary" title="Resume" onClick={() => handleAction(d.id, 'resume')}>
-                        <Play size={17} />
+                  ))}
+                  <label className="queue-view-picker">
+                    <select
+                      aria-label="Transfer view"
+                      value={view}
+                      onChange={(e) => select(e.target.value)}
+                    >
+                      {navigation.map((name) => (
+                        <option key={name}>{name}</option>
+                      ))}
+                    </select>
+                    <ChevronDown size={12} aria-hidden="true" />
+                  </label>
+                </nav>
+                {selection.selecting ? (
+                  <div className="selection-toolbar" role="group" aria-label="Selected transfer actions">
+                    <strong aria-live="polite">{selected.length} selected</strong>
+                    <div className="selection-actions">
+                      {(['pause', 'resume', 'retry'] as const).map((verb) => {
+                        const count = selected.filter((j) => transferAction(j) === verb).length;
+                        if (!count) return null;
+                        const Icon = verb === 'pause' ? Pause : verb === 'resume' ? Play : RotateCw;
+                        return (
+                          <button
+                            className="btn small"
+                            key={verb}
+                            disabled={!!busy}
+                            onClick={() =>
+                              batch(
+                                verb,
+                                selected.filter((j) => transferAction(j) === verb),
+                              )
+                            }
+                            aria-label={verb + ' selected transfers'}
+                            title={verb + ' ' + count + ' eligible transfers'}
+                          >
+                            <Icon size={13} />
+                            {verb === 'pause' ? 'Pause' : verb === 'resume' ? 'Resume' : 'Retry'}
+                          </button>
+                        );
+                      })}
+                      <button className="btn small" disabled={!links.length} onClick={() => copyLinks()}>
+                        <Copy size={13} />
+                        Copy links
                       </button>
-                    )
-                  )}
-                  <button className="btn-icon" title="Restart" onClick={() => handleAction(d.id, 'retry')}>
-                    <RotateCcw size={16} />
-                  </button>
-                  <button className="btn-icon danger" title="Remove" onClick={() => handleAction(d.id, 'delete')}>
-                    <Trash2 size={16} />
-                  </button>
-                </div>
-              </div>
-
-              <div className="progress-row">
-                <div className="progress-track">
-                  <div
-                    className={`progress-fill ${d.status === 'downloading' ? 'striped' : ''}`}
-                    style={{ width: `${Math.min(100, Math.max(0, d.progress || 0))}%` }}
-                  />
-                </div>
-                {d.status === 'downloading' && d.speedHistory && d.speedHistory.length > 1 && (
-                  <Sparkline data={d.speedHistory} />
+                      <button
+                        className="btn small danger-text"
+                        aria-label="Remove selected transfers"
+                        disabled={!!busy || !removable.length}
+                        onClick={() => setDeletion(removable)}
+                      >
+                        <Trash2 size={13} />
+                        Remove
+                      </button>
+                    </div>
+                  </div>
+                ) : (
+                  <div className="queue-tools">
+                    <label className="type-picker">
+                      <span className="sr">File type</span>
+                      <select value={fileType} onChange={(e) => setFileType(e.target.value)}>
+                        <option value="all">All file types</option>
+                        {categories.map((name) => (
+                          <option key={name} value={name}>
+                            {name}
+                          </option>
+                        ))}
+                        <option value="Files">Other files</option>
+                      </select>
+                      <ChevronDown size={13} aria-hidden="true" />
+                    </label>
+                    <div className="bulk">
+                      {visibleActions.map(({ verb, targets }) => {
+                        if (!targets.length && !(fullQueue && verb !== 'retry')) return null;
+                        const Icon = verb === 'pause' ? Pause : verb === 'resume' ? Play : RotateCw;
+                        const label =
+                          verb === 'retry'
+                            ? 'Retry failed'
+                            : (verb === 'pause' ? 'Pause' : 'Resume') +
+                              (fullQueue ? ' all' : ' visible');
+                        return (
+                          <button
+                            className="btn small"
+                            key={verb}
+                            disabled={!!busy || !targets.length}
+                            aria-label={label}
+                            title={label + ' (' + targets.length + ')'}
+                            onClick={() => {
+                              if (fullQueue && verb !== 'retry')
+                                void action(
+                                  verb + '-all',
+                                  'POST',
+                                  verb === 'pause' ? 'Queue paused.' : 'Paused downloads resumed.',
+                                );
+                              else void batch(verb, targets);
+                            }}
+                          >
+                            <Icon size={13} />
+                            <span>{label}</span>
+                          </button>
+                        );
+                      })}
+                      <button
+                        className={
+                          'btn square ' +
+                          (filters || status !== 'any' || sort !== 'newest' ? 'engaged' : '')
+                        }
+                        title="Filter and sort"
+                        aria-label="Filter and sort"
+                        aria-expanded={filters}
+                        onClick={() => setFilters(!filters)}
+                      >
+                        <SlidersHorizontal size={16} />
+                      </button>
+                    </div>
+                  </div>
                 )}
-                <span className="progress-pct">{(d.progress || 0).toFixed(1)}%</span>
               </div>
-
-              {d.status === 'error' && d.error && (
-                <div className="error-banner">
-                  <AlertCircle size={15} />
-                  <span>{d.error}</span>
+              {filters && (
+                <div className="filters">
+                  <label>
+                    <SlidersHorizontal size={14} />
+                    Status
+                    <select value={status} onChange={(e) => setStatus(e.target.value)}>
+                      <option value="any">All statuses</option>
+                      {Object.entries(labels).map(([v, s]) => (
+                        <option value={v} key={v}>
+                          {s}
+                        </option>
+                      ))}
+                    </select>
+                  </label>
+                  <label>
+                    <ArrowUpDown size={14} />
+                    Sort
+                    <select value={sort} onChange={(e) => setSort(e.target.value)}>
+                      <option value="newest">Newest first</option>
+                      <option value="oldest">Oldest first</option>
+                      <option value="name">File name</option>
+                      <option value="size">Largest first</option>
+                    </select>
+                  </label>
                 </div>
               )}
-            </div>
-          ))
+              <QueueTable
+                scrollRef={queueViewport}
+                layout={layout}
+                change={change}
+                visible={visibleColumns}
+                narrow={narrow}
+                compact={compact}
+                fileHeading={
+                  <>
+                    {selection.selecting ? (
+                      <label>
+                        <input
+                          type="checkbox"
+                          aria-label="Select all visible transfers"
+                          disabled={!!busy}
+                          checked={selection.all}
+                          ref={(el) => {
+                            if (el) el.indeterminate = selected.length > 0 && !selection.all;
+                          }}
+                          onChange={(e) => selection.selectAll(e.currentTarget.checked)}
+                        />
+                        Select all
+                      </label>
+                    ) : (
+                      <span>File name</span>
+                    )}
+                    {items.length > 0 && (
+                      <button
+                        ref={selectButton}
+                        className="selection-toggle"
+                        title={selection.selecting ? 'Finish selection (Esc)' : 'Select transfers'}
+                        disabled={!!busy}
+                        onClick={() => selection.setSelecting(!selection.selecting)}
+                      >
+                        {selection.selecting ? 'Done' : 'Select'}
+                      </button>
+                    )}
+                  </>
+                }
+              >
+                {items.map((job) => {
+                  const pct = Math.min(100, Math.max(0, job.progress || 0));
+                  const verb = transferAction(job);
+                  const Control = verb === 'pause' ? Pause : verb === 'retry' ? RotateCw : Play;
+                  const cells: Record<Column, React.ReactNode> = {
+                    name: (
+                      <div className="selectable-file">
+                        {selection.selecting && (
+                          <label className="row-check">
+                            <input
+                              type="checkbox"
+                              aria-label={'Select ' + job.filename}
+                              disabled={!!busy}
+                              checked={selection.ids?.has(job.id)}
+                              onChange={(e) =>
+                                selection.toggle(
+                                  job.id,
+                                  e.currentTarget.checked,
+                                  (e.nativeEvent as MouseEvent).shiftKey,
+                                )
+                              }
+                            />
+                          </label>
+                        )}
+                        <button
+                          className="file-cell"
+                          aria-controls={inspecting ? 'transfer-inspector' : undefined}
+                          aria-expanded={inspecting && detailJob.id === job.id}
+                          onClick={(e) => inspect(job.id, e.currentTarget, e.detail === 0)}
+                        >
+                          {layout.thumbnails && <FilePreview job={job} />}
+                          <span className="file-info">
+                            <strong title={job.filename}>{job.filename}</strong>
+                            <small title={job.error ? diagnosis(job.error) : undefined}>
+                              {job.status === 'error' && job.error
+                                ? diagnosis(job.error).split('. ')[0].slice(0, 75) + ' · '
+                                : ''}
+                              {(job.type === 'torrent' || job.type === 'magnet') && isActive(job)
+                                ? (job.seeds ?? '—') +
+                                  ' seeds · ' +
+                                  (job.leechers ?? '—') +
+                                  ' est. leechers · ' +
+                                  (job.peers ?? '—') +
+                                  ' connections'
+                                : job.type === 'convert'
+                                  ? 'Media Studio'
+                                  : host(job.url)}
+                            </small>
+                            <span className="row-compact-stats">
+                              {[
+                                !layout.hiddenColumns.includes('received') &&
+                                  size(job.downloaded) +
+                                    (job.size > 0 && job.status !== 'completed'
+                                      ? ' / ' + size(job.size)
+                                      : ''),
+                                !layout.hiddenColumns.includes('progress') && Math.round(pct) + '%',
+                                !layout.hiddenColumns.includes('speed') &&
+                                  job.status === 'downloading' &&
+                                  '↓ ' + speed(job.speed),
+                                !layout.hiddenColumns.includes('speed') &&
+                                  isActive(job) &&
+                                  job.uploadSpeed !== undefined &&
+                                  '↑ ' + speed(job.uploadSpeed),
+                              ]
+                                .filter(Boolean)
+                                .join(' · ')}
+                            </span>
+                          </span>
+                        </button>
+                      </div>
+                    ),
+                    status: (
+                      <span
+                        className={'status ' + job.status}
+                        title={job.error ? diagnosis(job.error) : job.eta}
+                      >
+                        <i />
+                        {job.status === 'queued' && job.eta === 'Retrying'
+                          ? 'Retrying'
+                          : labels[job.status]}
+                      </span>
+                    ),
+                    received: (
+                      <span
+                        className="file-size"
+                        title={
+                          (job.type === 'convert' ? 'Encoded ' : 'Downloaded ') +
+                          size(job.downloaded) +
+                          (job.size ? ' of ' + size(job.size) : '')
+                        }
+                      >
+                        {size(job.downloaded)}
+                        {job.size > 0 && job.status !== 'completed' && (
+                          <small>of {size(job.size)}</small>
+                        )}
+                      </span>
+                    ),
+                    progress: (
+                      <div className={'progress ' + job.status}>
+                        <span>{Math.round(pct)}%</span>
+                        <div>
+                          <i style={{ width: pct + '%' }} />
+                        </div>
+                      </div>
+                    ),
+                    speed: (
+                      <span className="queue-speed" aria-label="Download speed">
+                        {(job.type === 'torrent' || job.type === 'magnet') && isActive(job) ? (
+                          <span title="Download and upload rates">
+                            ↓ {speed(job.speed)}
+                            <br />↑ {job.uploadSpeed === undefined ? '—' : speed(job.uploadSpeed)}
+                          </span>
+                        ) : job.status === 'downloading' ? (
+                          speed(job.speed)
+                        ) : (
+                          '—'
+                        )}
+                      </span>
+                    ),
+                  };
+                  return (
+                    <div
+                      className={
+                        'row job-row' +
+                        (selection.ids?.has(job.id) ? ' selected' : '') +
+                        (inspecting && detailJob.id === job.id ? ' inspected' : '')
+                      }
+                      key={job.id}
+                      onClick={(e) => {
+                        if (
+                          !(e.target as Element).closest('button,input,label') &&
+                          !selection.selecting
+                        ) {
+                          showJob(job.id, paneTab);
+                        }
+                      }}
+                      onContextMenu={(e) => {
+                        e.preventDefault();
+                        const box = e.currentTarget.getBoundingClientRect();
+                        setMenu({
+                          id: job.id,
+                          x: e.clientX || box.left + 32,
+                          y: e.clientY || box.top + 18,
+                        });
+                      }}
+                      onKeyDown={(e) => {
+                        if (e.key === 'ContextMenu' || (e.shiftKey && e.key === 'F10')) {
+                          e.preventDefault();
+                          const box = e.currentTarget.getBoundingClientRect();
+                          setMenu({ id: job.id, x: box.left + 32, y: box.top + 18 });
+                        }
+                      }}
+                    >
+                      {visibleColumns.map((k) => (
+                        <Fragment key={k}>{cells[k]}</Fragment>
+                      ))}
+                      <div className="row-actions">
+                        {verb && (
+                          <button
+                            className="icon-btn"
+                            title={verb}
+                            aria-label={verb + ' ' + job.filename}
+                            disabled={!!busy}
+                            onClick={() => action(job.id + '/' + verb)}
+                          >
+                            <Control size={15} />
+                          </button>
+                        )}
+                        {job.status === 'completed' && isTauri && (
+                          <button
+                            className="icon-btn"
+                            title="Show in folder"
+                            onClick={() => reveal(job.outputPath).catch((err) => notify(String(err)))}
+                          >
+                            <FolderOpen size={15} />
+                          </button>
+                        )}
+                        <button
+                          className="icon-btn"
+                          title="Transfer actions"
+                          aria-label={'Actions for ' + job.filename}
+                          aria-haspopup="menu"
+                          aria-expanded={menu?.id === job.id}
+                          onClick={(e) => {
+                            const box = e.currentTarget.getBoundingClientRect();
+                            setMenu({ id: job.id, x: box.right, y: box.bottom });
+                          }}
+                        >
+                          <MoreHorizontal size={18} />
+                        </button>
+                      </div>
+                    </div>
+                  );
+                })}
+                {!items.length && (
+                  <div className="empty">
+                    <div className="empty-art">
+                      <span className="empty-sheet" />
+                      <span className="empty-sheet" />
+                      <div>
+                        <FolderDown size={30} strokeWidth={1.6} />
+                      </div>
+                    </div>
+                    <h3>
+                      {filtered
+                        ? 'No matching transfers'
+                        : view === 'All transfers'
+                          ? 'Your queue is ready'
+                          : 'No ' + view.toLowerCase() + ' transfers'}
+                    </h3>
+                    <p>
+                      {filtered
+                        ? 'Try another search or change your filters.'
+                        : view === 'All transfers'
+                          ? 'Add a file, video or magnet link to start downloading.'
+                          : 'Transfers in this view will appear here.'}
+                    </p>
+                    {filtered ? (
+                      <button
+                        className="text-btn"
+                        onClick={() => {
+                          setQuery('');
+                          setStatus('any');
+                          setFileType('all');
+                        }}
+                      >
+                        Clear filters
+                        <ArrowRight size={14} />
+                      </button>
+                    ) : (
+                      view === 'All transfers' && (
+                        <button className="text-btn" onClick={() => setModal('add')}>
+                          Add a download
+                          <ArrowRight size={14} />
+                        </button>
+                      )
+                    )}
+                  </div>
+                )}
+              </QueueTable>
+            </section>
+          </div>
+        </div>
+      </main>
+      {studioVisited && (
+        <MediaStudio
+          share={layout.studioShare}
+          resize={(studioShare) => change({ studioShare })}
+          active={studio}
+          seed={studioSource}
+          jobs={jobs}
+          folder={config?.downloadDir}
+          shortLink={() => {
+            setShortLink(true);
+            setModal('add');
+          }}
+          showJob={showAdded}
+        />
+      )}
+      {menu && menuJob && <TransferMenu x={menu.x} y={menu.y} close={closeMenu} actions={menuActions} />}
+      {modal === 'add' && (
+        <AddDownload
+          shortLink={shortLink}
+          source={reviewSource}
+          canInspect={canInspect}
+          added={showAdded}
+          close={() => {
+            setModal(null);
+            setShortLink(false);
+            setReviewSource(null);
+          }}
+          notify={notify}
+          tor={tor}
+          canImport={canImport}
+        />
+      )}
+      {modal === 'layout' && (
+        <LayoutDialog
+          padding={padding}
+          maxPadding={maxPadding}
+          layout={layout}
+          change={change}
+          reset={reset}
+          close={() => setModal(null)}
+          paneHeight={paneHeight}
+          maxPane={maxPane}
+          chartHeight={chartHeight}
+          maxChart={maxChart}
+        />
+      )}
+      {limitJob && <TorrentLimits job={limitJob} close={() => setLimitJob(null)} notify={notify} />}
+      {modal === 'settings' && (
+        <Settings
+          close={() => setModal(null)}
+          notify={notify}
+          config={config}
+          tor={tor}
+          saved={(v, highThroughput, uploadLimit) =>
+            config && setConfig({ ...config, limitBps: v, highThroughput, uploadLimit })
+          }
+        />
+      )}
+      {modal === 'extension' && <Integration close={() => setModal(null)} />}
+      {!studio &&
+        (inspecting ? (
+          <TransferPane
+            key={detailJob.id}
+            online={online}
+            layout={layout}
+            change={change}
+            paneHeight={paneHeight}
+            maxPane={maxPane}
+            compact={viewport.width <= 550}
+            tab={paneTab}
+            setTab={setPaneTab}
+            added={showAdded}
+            job={detailJob}
+            close={closePane}
+            remove={() => setDeletion([detailJob])}
+          />
+        ) : (
+          <section className="activity-dock" aria-label="Download activity">
+            <button
+              ref={dockButton}
+              disabled={!detailJob}
+              aria-expanded={false}
+              aria-label="Expand activity pane"
+              onClick={() => {
+                if (detailJob) showJob(detailJob.id, paneTab);
+                requestAnimationFrame(() =>
+                  document.getElementById('transfer-inspector')?.focus({ preventScroll: true }),
+                );
+              }}
+            >
+              <PanelBottom size={14} />
+              <strong>Activity</strong>
+              <span className="dock-name">
+                {detailJob?.filename ||
+                  (filtered || view !== 'All transfers' ? 'No matching downloads' : 'No downloads yet')}
+              </span>
+              {detailJob && (
+                <>
+                  <span className={'status ' + detailJob.status}>
+                    <i />
+                    {labels[detailJob.status]}
+                  </span>
+                  <ChevronUp size={15} />
+                </>
+              )}
+            </button>
+          </section>
+        ))}
+      <footer className="queue-foot" aria-label="Engine status bar">
+        <span className="engine-state">
+          <i className={'engine-dot' + (online ? ' on' : '')} />
+          Engine {connection.toLowerCase()}
+        </span>
+        {layout.showTor && (
+          <button
+            className="tor-state"
+            onClick={() => setModal('settings')}
+            title={
+              'Configured Tor proxy port: ' +
+              torLabel +
+              (online ? '. Active file or video transfers requesting Tor: ' + torRequests : '')
+            }
+          >
+            <Shield size={12} aria-hidden="true" />
+            Tor {torLabel}
+            {online && torRequests > 0 && ' · ' + torRequests + ' requested'}
+          </button>
         )}
-      </div>
-
-      {/* Snackbar */}
+        {layout.showFolder && (
+          <span className="save-location" title={config?.downloadDir}>
+            <FolderOpen size={13} aria-hidden="true" />
+            <span>{config?.downloadDir || 'Local download engine'}</span>
+          </span>
+        )}
+        {layout.showDisk && (
+          <span
+            className="disk"
+            title={disk ? size(disk.free) + ' free of ' + size(disk.total) : undefined}
+          >
+            <HardDrive size={13} aria-hidden="true" />
+            {disk ? size(disk.free) + ' free' : 'Storage unavailable'}
+            {disk && disk.total > 0 && (
+              <span className="disk-track" aria-hidden="true">
+                <i
+                  style={{
+                    width: Math.min(100, Math.max(0, 100 - (disk.free / disk.total) * 100)) + '%',
+                  }}
+                />
+              </span>
+            )}
+          </span>
+        )}
+      </footer>
+      {deletion && (
+        <RemoveTransfers
+          jobs={deletion}
+          busy={!!busy}
+          close={() => {
+            if (!busy) setDeletion(null);
+          }}
+          confirm={(fileIds) => batch('remove', deletion, fileIds)}
+        />
+      )}
       {snack && (
-        <div className={`snackbar ${snack.kind}`}>
-          {snack.kind === 'success' ? <CheckCircle2 size={17} /> : <AlertCircle size={17} />}
-          {snack.text}
+        <div className="toast" role="status">
+          {snack}
+          <button aria-label="Dismiss message" onClick={() => setSnack('')}>
+            <X size={15} />
+          </button>
         </div>
       )}
     </div>
   );
 }
-
 export default App;

@@ -1,204 +1,149 @@
-const KELEX_API = 'http://127.0.0.1:3001';
+importScripts('engine.js', 'links.js');
 
-// ── Video site patterns (same list as backend for consistency) ──
-const VIDEO_SITE_PATTERNS = [
-  /youtube\.com\/watch/i,
-  /youtu\.be\//i,
-  /vimeo\.com/i,
-  /dailymotion\.com/i,
-  /pornhub\.com/i,
-  /xvideos\.com/i,
-  /xhamster\.com/i,
-  /eporner\.com/i,
-  /redtube\.com/i,
-  /spankbang\.com/i,
-  /xnxx\.com/i,
-  /tiktok\.com/i,
-  /twitter\.com\/.*\/status/i,
-  /x\.com\/.*\/status/i,
-  /instagram\.com\/(p|reel)\//i,
-  /reddit\.com\/.*\/comments/i,
-  /twitch\.tv/i,
-];
-
-const DIRECT_FILE_EXT = /\.(mp4|mkv|avi|mov|mp3|flac|wav|zip|rar|tar|gz|pdf|exe|dmg|iso|7z|apk|deb)(\?|$)/i;
-
-function isVideoSiteUrl(url) {
-  return VIDEO_SITE_PATTERNS.some(p => p.test(url)) && !DIRECT_FILE_EXT.test(url);
-}
-
-function isMagnetOrTorrent(url) {
-  return /^magnet:/i.test(url) || /\.torrent(\?|$)/i.test(url);
-}
-
-// ── Setup Context Menus on Install ──
 chrome.runtime.onInstalled.addListener(() => {
   chrome.contextMenus.create({
-    id: 'kelex-download-link',
-    title: '⬇️ Download with Kelex',
+    id: 'kelex-link',
+    title: 'Download with Kelex',
     contexts: ['link', 'image', 'video', 'audio', 'selection'],
   });
-
-  chrome.contextMenus.create({
-    id: 'kelex-download-page',
-    title: '⚡ Download Current Page / Video with Kelex',
-    contexts: ['page'],
-  });
-
-  checkBackendStatus();
+  chrome.contextMenus.create({ id: 'kelex-page', title: 'Send page to Kelex', contexts: ['page'] });
 });
 
-// Tracks backend reachability so per-tab sniffer badges can fall back to ON/OFF
-let backendReachable = false;
-
-// Periodically check if Kelex backend is running
-setInterval(checkBackendStatus, 10000);
-checkBackendStatus();
-
-async function checkBackendStatus() {
-  try {
-    const res = await fetch(`${KELEX_API}/health`, { signal: AbortSignal.timeout(1500) });
-    if (res.ok) {
-      backendReachable = true;
-      chrome.action.setBadgeText({ text: 'ON' });
-      chrome.action.setBadgeBackgroundColor({ color: '#0A84FF' });
-    } else {
-      backendReachable = false;
-      chrome.action.setBadgeText({ text: 'OFF' });
-      chrome.action.setBadgeBackgroundColor({ color: '#666666' });
+async function downloadBody(url, tab, media) {
+  if (typeof url !== 'string') throw new Error('Choose a file or video link.');
+  const target = new URL(youtubeWatchUrl(url) || url.trim());
+  if (!['https:', 'http:', 'magnet:'].includes(target.protocol))
+    throw new Error('Choose a web link, media stream or magnet.');
+  const body = { url: target.href };
+  if (media && !youtubeWatchUrl(target.href)) {
+    if (media.kind === 'PAGE') body.expectMedia = true;
+    else if (media.kind === 'STREAM') body.type = 'youtube';
+    else if (/\.torrent$/i.test(target.pathname)) body.type = 'torrent';
+    else {
+      body.type = 'http';
+      body.filename = media.filename;
+      body.expectMedia = media.kind === 'VIDEO' || media.kind === 'AUDIO';
     }
-  } catch {
-    backendReachable = false;
-    chrome.action.setBadgeText({ text: 'OFF' });
-    chrome.action.setBadgeBackgroundColor({ color: '#FF3B30' });
   }
+  if (target.protocol !== 'magnet:') {
+    if (!youtubeWatchUrl(target.href)) body.userAgent = navigator.userAgent;
+    if (tab?.url && /^https?:\/\//i.test(tab.url)) {
+      const source = new URL(tab.url);
+      source.hash = '';
+      if (source.href === target.href || youtubeWatchUrl(target.href)) {
+        /* Let the page extractor set its own referrer. */
+      } else if (source.origin === target.origin) body.referer = source.href;
+      else if (!(source.protocol === 'https:' && target.protocol === 'http:'))
+        body.referer = source.origin + '/';
+    }
+    const { forwardCookies } = await chrome.storage.local.get('forwardCookies');
+    if (forwardCookies && (await chrome.permissions.contains({ permissions: ['cookies'] }))) {
+      const stores = await chrome.cookies.getAllCookieStores();
+      const storeId = stores.find((s) => s.tabIds.includes(tab?.id))?.id;
+      const cookies = await chrome.cookies.getAll({ url: target.href, ...(storeId ? { storeId } : {}) });
+      body.browserCookies = cookies.map(({ name, value, path, secure }) => ({
+        name,
+        value,
+        path,
+        secure,
+      }));
+    }
+  }
+  return body;
 }
 
-// ── Handle Context Menu Clicks ──
-chrome.contextMenus.onClicked.addListener(async (info, tab) => {
-  let targetUrl = info.linkUrl || info.srcUrl || info.selectionText || info.pageUrl || tab?.url;
-  if (!targetUrl) return;
-
-  targetUrl = targetUrl.trim();
-  if (targetUrl.startsWith('javascript:')) return;
-
-  await sendDownloadToKelex(targetUrl, tab);
-});
-
-// ── Extract cookies from the browser for the target domain ──
-async function extractCookiesForUrl(url) {
-  try {
-    const hostname = new URL(url).hostname;
-    // Get cookies for the exact domain and parent domain
-    const parts = hostname.split('.');
-    const domains = [hostname];
-    if (parts.length > 2) {
-      domains.push(parts.slice(-2).join('.')); // e.g. "eporner.com" from "www.eporner.com"
-    }
-
-    let allCookies = [];
-    for (const domain of domains) {
-      const cookies = await chrome.cookies.getAll({ domain });
-      if (cookies && cookies.length > 0) {
-        allCookies.push(...cookies);
-      }
-    }
-
-    // De-duplicate by name
-    const seen = new Set();
-    const unique = [];
-    for (const c of allCookies) {
-      if (!seen.has(c.name)) {
-        seen.add(c.name);
-        unique.push(c);
-      }
-    }
-
-    if (unique.length === 0) return null;
-
-    // Return as "name=value; name2=value2" string for Cookie header
-    return unique.map(c => `${c.name}=${c.value}`).join('; ');
-  } catch (err) {
-    console.warn('Failed to extract cookies:', err);
-    return null;
-  }
-}
-
-// ── Send download to Kelex backend ──
-async function sendDownloadToKelex(url, tab) {
-  try {
-    // Always extract cookies for video sites (they almost always need auth cookies)
-    let cookiesStr = null;
-    const isVideo = isVideoSiteUrl(url);
-    const isMagnet = isMagnetOrTorrent(url);
-
-    // For video sites, always forward cookies (most need them for age-gated or premium content)
-    if (isVideo || (tab && tab.url)) {
-      cookiesStr = await extractCookiesForUrl(url);
-    }
-
-    // Determine the right endpoint and payload
-    if (isMagnet) {
-      // Magnet link or .torrent URL
-      const res = await fetch(`${KELEX_API}/api/v1/torrents/add`, {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ magnet: url }),
+async function sendDownload(url, tab, media) {
+  const target = new URL(youtubeWatchUrl(url) || url);
+  const video =
+    ['PAGE', 'VIDEO', 'AUDIO', 'STREAM'].includes(media?.kind) ||
+    !!youtubeWatchUrl(url) ||
+    /\.(m3u8|mpd)$/i.test(target.pathname) ||
+    (!fileLink(url) &&
+      /(^|\.)(vimeo\.com|twitch\.tv|dailymotion\.com|bilibili\.com|tiktok\.com|instagram\.com|pornhub\.com|xvideos\.com)$/i.test(
+        target.hostname,
+      ));
+  if (video && target.protocol !== 'magnet:') {
+    const key = 'review-' + crypto.randomUUID();
+    // Store only the source and its tab. Resolve session cookies at the time of each request.
+    await chrome.storage.session.set({
+      [key]: {
+        url: target.href,
+        tab: tab ? { id: tab.id, url: tab.url } : null,
+        media: media ? { kind: media.kind, filename: media.filename } : undefined,
+      },
+    });
+    try {
+      const window = await chrome.windows.create({
+        url: chrome.runtime.getURL('review.html#' + key),
+        type: 'popup',
+        width: 400,
+        height: 405,
+        focused: true,
       });
-
-      if (res.ok) {
-        const data = await res.json();
-        showNotification('✓ Torrent Added to Kelex', `ID: ${data.id || 'Queued'}\n${data.filename || url}`);
-      } else {
-        const text = await res.text();
-        showNotification('✕ Kelex Error', `Failed: ${text.slice(0, 60)}`);
-      }
-      return;
+      await chrome.storage.session.set({ ['review-window-' + window.id]: key });
+      return { review: true };
+    } catch (err) {
+      await chrome.storage.session.remove(key);
+      throw err;
     }
+  }
+  return engineRequest('downloads', await downloadBody(url, tab, media));
+}
 
-    // For video sites OR YouTube — route to /api/v1/downloads with type: 'youtube'
-    // The backend's smart URL detection will handle it via yt-dlp
-    const body = {
-      url,
-      type: isVideo ? 'youtube' : undefined,
-      cookiesFromBrowser: cookiesStr || undefined,
-    };
+async function sendPlayerSource(url, frameUrl, tab, frameId) {
+  const watch = youtubeWatchUrl(frameUrl) || youtubeWatchUrl(tab.url);
+  if (watch) return sendDownload(watch, tab);
+  await sniffReady;
+  const entries = sniffedMedia.get(tab.id) || [];
+  const context = { ...tab, url: frameUrl };
+  if (/^https?:\/\//i.test(url || '')) {
+    return sendDownload(url, context, entries.find((entry) => entry.url === url) || { kind: 'VIDEO' });
+  }
+  const streams = entries.filter((entry) => entry.kind === 'STREAM' && entry.frameId === frameId);
+  if (streams.length === 1) return sendDownload(streams[0].url, context, streams[0]);
+  if (streams.length > 1) throw new Error('Choose a detected stream in the Kelex popup.');
+  return sendDownload(frameUrl, context, { kind: 'PAGE' });
+}
 
-    const res = await fetch(`${KELEX_API}/api/v1/downloads`, {
-      method: 'POST',
-      headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify(body),
-    });
+chrome.windows.onRemoved.addListener(async id=>{
+  const windowKey = 'review-window-'+id;
+  const key = (await chrome.storage.session.get(windowKey))[windowKey];
+  if (key) await chrome.storage.session.remove([windowKey,key]);
+});
 
-    if (res.ok) {
-      const data = await res.json();
-      const typeLabel = isVideo ? '🎬 Video' : '📥 File';
-      showNotification(`✓ ${typeLabel} Added to Kelex`, `ID: ${data.id || 'Queued'}\n${data.filename || url}`);
-    } else {
-      const text = await res.text();
-      showNotification('✕ Kelex Error', `Failed: ${text.slice(0, 60)}`);
-    }
+chrome.contextMenus.onClicked.addListener(async (info, tab) => {
+  try {
+    const frameUrl = info.frameUrl || info.pageUrl || tab.url;
+    const result =
+      !info.linkUrl && ['video', 'audio'].includes(info.mediaType)
+        ? await sendPlayerSource(info.srcUrl, frameUrl, tab, info.frameId ?? 0)
+        : await sendDownload(
+            info.linkUrl || info.srcUrl || info.selectionText || frameUrl,
+            { ...tab, url: frameUrl },
+            info.menuItemId === 'kelex-page' ? { kind: 'PAGE' } : undefined,
+          );
+    if (result.review) return;
+    notify(
+      result.duplicate ? 'Already in your queue' : 'Download queued',
+      result.download?.filename || result.filename,
+    );
   } catch (err) {
-    showNotification('✕ Cannot Reach Kelex', 'Make sure Kelex backend is running on http://127.0.0.1:3001');
+    notify('Unable to add download', err.message);
   }
+});
+function notify(title, message) {
+  chrome.notifications.create({
+    type: 'basic',
+    iconUrl: 'icons/icon128.png',
+    title,
+    message: message || 'Kelex',
+  });
 }
-
-function showNotification(title, message) {
-  if (chrome.notifications) {
-    chrome.notifications.create({
-      type: 'basic',
-      iconUrl: 'icons/icon128.png',
-      title,
-      message,
-    });
-  }
-}
-
 // ── Media Sniffer ──
 const MEDIA_EXT_RE = /\.(mp4|webm|mkv|mov|m4v|mp3|m4a|ogg|opus|flac|wav|m3u8|mpd|ts)(\?|#|$)/i;
 const AUDIO_EXT_RE = /\.(mp3|m4a|ogg|opus|flac|wav)(\?|#|$)/i;
 const STREAM_EXT_RE = /\.(m3u8|mpd)(\?|#|$)/i;
-const MIN_MEDIA_SIZE = 100 * 1024; // skip tiny range requests under ~100KB
+
 const MAX_ENTRIES_PER_TAB = 50;
 const SNIFF_STORAGE_KEY = 'sniffedMedia';
 
@@ -209,7 +154,10 @@ const sniffedMedia = new Map();
 // Restore from session storage so a service-worker restart keeps entries
 const sniffReady = new Promise((resolve) => {
   try {
-    if (!chrome.storage?.session) { resolve(); return; }
+    if (!chrome.storage?.session) {
+      resolve();
+      return;
+    }
     chrome.storage.session.get(SNIFF_STORAGE_KEY, (res) => {
       if (!chrome.runtime.lastError && res && res[SNIFF_STORAGE_KEY]) {
         const data = res[SNIFF_STORAGE_KEY];
@@ -242,7 +190,7 @@ function persistSniffedMedia() {
 function getHeader(headers, name) {
   if (!headers) return null;
   const lower = name.toLowerCase();
-  const h = headers.find(x => x.name.toLowerCase() === lower);
+  const h = headers.find((x) => x.name.toLowerCase() === lower);
   return h && h.value ? h.value : null;
 }
 
@@ -261,7 +209,11 @@ function filenameFromDisposition(disposition) {
   const star = /filename\*\s*=\s*(?:UTF-8''|utf-8'')?([^;]+)/i.exec(disposition);
   if (star) {
     const raw = star[1].trim().replace(/^"|"$/g, '');
-    try { return decodeURIComponent(raw); } catch { return raw; }
+    try {
+      return decodeURIComponent(raw);
+    } catch {
+      return raw;
+    }
   }
   const plain = /filename\s*=\s*"?([^";]+)"?/i.exec(disposition);
   return plain ? plain[1].trim() : null;
@@ -271,7 +223,11 @@ function filenameFromUrl(url) {
   try {
     const base = new URL(url).pathname.split('/').filter(Boolean).pop();
     if (!base) return 'media';
-    try { return decodeURIComponent(base); } catch { return base; }
+    try {
+      return decodeURIComponent(base);
+    } catch {
+      return base;
+    }
   } catch {
     return 'media';
   }
@@ -282,10 +238,9 @@ function updateTabBadge(tabId) {
   if (count > 0) {
     // Media count overrides the global ON badge for this tab
     chrome.action.setBadgeText({ tabId, text: String(count) });
-    chrome.action.setBadgeBackgroundColor({ tabId, color: '#AF52DE' });
+    chrome.action.setBadgeBackgroundColor({ tabId, color: '#4856d9' });
   } else {
-    chrome.action.setBadgeText({ tabId, text: backendReachable ? 'ON' : 'OFF' });
-    chrome.action.setBadgeBackgroundColor({ tabId, color: backendReachable ? '#0A84FF' : '#FF3B30' });
+    chrome.action.setBadgeText({ tabId, text: '' });
   }
 }
 
@@ -293,19 +248,25 @@ function handleSniffedResponse(details) {
   const { tabId, url, responseHeaders } = details;
 
   // Skip extension-internal requests and the Kelex backend itself
-  if (tabId < 0) return;
+  if (tabId < 0 || details.statusCode < 200 || details.statusCode >= 300) return;
   if (url.startsWith('chrome-extension://')) return;
   if ((details.initiator || '').startsWith('chrome-extension://')) return;
   try {
     const u = new URL(url);
-    if ((u.hostname === '127.0.0.1' || u.hostname === 'localhost') && u.port === '3001') return;
+    if (['127.0.0.1', 'localhost'].includes(u.hostname) && ['3001', '3002'].includes(u.port)) return;
   } catch {
     return;
   }
 
   const contentType = (getHeader(responseHeaders, 'content-type') || '').split(';')[0].trim();
-  const kind = classifyMedia(url, contentType);
-  if (!kind) return;
+  const disposition = getHeader(responseHeaders, 'content-disposition') || '';
+  const kind =
+    classifyMedia(url, contentType) || (/^attachment(?:;|$)/i.test(disposition) ? 'FILE' : null);
+  // YouTube playback requests can be just one audio track or one signed byte range.
+  // The watch URL provides the complete video and lets the extractor select and merge both tracks.
+  if (/(^|\.)googlevideo\.com$/i.test(new URL(url).hostname)) return;
+  if (!kind || /(?:video\/mp2t|iso\.segment)/i.test(contentType) || /\.(ts|m4s)(?:[?#]|$)/i.test(url))
+    return;
 
   // Skip tiny range requests when the size is known
   const lenHeader = getHeader(responseHeaders, 'content-length');
@@ -313,8 +274,7 @@ function handleSniffedResponse(details) {
   if (lenHeader) {
     const parsed = parseInt(lenHeader, 10);
     if (!Number.isNaN(parsed)) {
-      if (parsed < MIN_MEDIA_SIZE) return;
-      size = parsed;
+      size = Number(getHeader(responseHeaders, 'content-range')?.split('/')[1]) || parsed;
     }
   }
 
@@ -323,14 +283,15 @@ function handleSniffedResponse(details) {
     entries = [];
     sniffedMedia.set(tabId, entries);
   }
-  if (entries.some(e => e.url === url)) return; // duplicate for this tab
+  if (entries.some((e) => e.url === url && e.frameId === details.frameId)) return;
 
   const entry = {
     url,
+    frameId: details.frameId,
     type: contentType || '',
     kind,
     size,
-    filename: filenameFromDisposition(getHeader(responseHeaders, 'content-disposition')) || filenameFromUrl(url),
+    filename: filenameFromDisposition(disposition) || filenameFromUrl(url),
     tabTitle: '',
     timestamp: Date.now(),
   };
@@ -353,23 +314,31 @@ function handleSniffedResponse(details) {
 
 chrome.webRequest.onHeadersReceived.addListener(
   (details) => {
-    try {
-      handleSniffedResponse(details);
-    } catch (err) {
-      console.warn('Media sniffer error:', err);
-    }
+    sniffReady.then(() => handleSniffedResponse(details)).catch(console.warn);
   },
-  { urls: ['<all_urls>'], types: ['main_frame', 'sub_frame', 'xmlhttprequest', 'media', 'other'] }
+  {
+    urls: ['http://*/*', 'https://*/*'],
+    types: ['main_frame', 'sub_frame', 'xmlhttprequest', 'media', 'other'],
+  },
+  ['responseHeaders'],
 );
 
 // Clear a tab's sniffed entries on main-frame navigation
-chrome.webNavigation.onCommitted.addListener((details) => {
+function clearPage(details) {
   if (details.frameId !== 0) return;
-  if (sniffedMedia.delete(details.tabId)) {
+  sniffReady.then(() => {
+    const entries = sniffedMedia.get(details.tabId);
+    if (!entries) return;
+    // A top-level media response arrives before its navigation commits.
+    const keep = entries.filter((entry) => entry.url === details.url);
+    if (keep.length) sniffedMedia.set(details.tabId, keep);
+    else sniffedMedia.delete(details.tabId);
     persistSniffedMedia();
     updateTabBadge(details.tabId);
-  }
-});
+  });
+}
+chrome.webNavigation.onCommitted.addListener(clearPage);
+chrome.webNavigation.onHistoryStateUpdated.addListener(clearPage);
 
 // Clear entries when a tab is closed
 chrome.tabs.onRemoved.addListener((tabId) => {
@@ -378,20 +347,82 @@ chrome.tabs.onRemoved.addListener((tabId) => {
 
 // ── Listen for messages from popup.js ──
 chrome.runtime.onMessage.addListener((request, sender, sendResponse) => {
-  if (request.action === 'sendDownload') {
-    sendDownloadToKelex(request.url, request.tab).then(() => {
-      sendResponse({ success: true });
-    }).catch(err => {
-      sendResponse({ success: false, error: err.message });
-    });
-    return true; // Keep channel open for async response
+  if (sender.id !== chrome.runtime.id) return;
+  if (request.action === 'playerDownload' || request.action === 'fileClick') {
+    if (!sender.tab || !/^https?:\/\//i.test(sender.url || '')) return;
+    sniffReady
+      .then(async () => {
+        const settings = await chrome.storage.local.get(['captureFileLinks', 'showPlayerButton']);
+        if (request.action === 'fileClick') {
+          if (!settings.captureFileLinks) throw new Error('Browser link capture is off.');
+          return sendDownload(
+            request.url,
+            { ...sender.tab, url: sender.url },
+            {
+              kind: 'FILE',
+              filename: request.filename,
+            },
+          );
+        }
+        if (settings.showPlayerButton === false) throw new Error('Player downloads are off.');
+        return sendPlayerSource(request.url, sender.url, sender.tab, sender.frameId);
+      })
+      .then((data) =>
+        sendResponse({ success: true, review: !!data.review, duplicate: !!data.duplicate, id: data.download?.id || data.id }),
+      )
+      .catch((err) => sendResponse({ success: false, error: err.message }));
+    return true;
   }
-
+  if (!sender.url?.startsWith(chrome.runtime.getURL(''))) return;
+  if (['inspectReview', 'queueReview'].includes(request.action)) {
+    if (!sender.url.startsWith(chrome.runtime.getURL('review.html#review-'))) return;
+    const key = new URL(sender.url).hash.slice(1);
+    (async () => {
+      const draft = (await chrome.storage.session.get(key))[key];
+      if (!draft) throw new Error('This preview expired. Send the link again.');
+      const body = await downloadBody(draft.url, draft.tab, draft.media);
+      if (request.action === 'inspectReview') return engineRequest('downloads/inspect', body);
+      if (request.name) body.filename = request.name;
+      if (request.video) body.type = 'youtube';
+      if (request.quality === 'audio') {
+        body.quality = 'audio';
+        body.format = 'mp3';
+      } else if (request.quality && request.quality !== 'best') body.sourceFormat = request.quality;
+      return engineRequest('downloads', body);
+    })()
+      .then((data) => sendResponse({ data }))
+      .catch((err) => sendResponse({ error: err.message }));
+    return true;
+  }
+  if (request.action === 'sendDownload') {
+    sniffReady
+      .then(() => {
+        const entry = request.media
+          ? sniffedMedia.get(request.tab?.id)?.find((e) => e.url === request.url)
+          : undefined;
+        if (request.media && !entry) throw new Error('This media entry expired. Play the video again.');
+        const pageSource =
+          request.page &&
+          !fileLink(request.url) &&
+          !youtubeWatchUrl(request.url) &&
+          !request.url.startsWith('magnet:');
+        const source =
+          entry ||
+          (request.page && sniffedMedia.get(request.tab?.id)?.find((e) => e.url === request.url));
+        return sendDownload(
+          request.url,
+          request.tab,
+          source || (pageSource ? { kind: 'PAGE' } : undefined),
+        );
+      })
+      .then((data) =>
+        sendResponse({ success: true, review: !!data.review, duplicate: !!data.duplicate, id: data.download?.id || data.id }),
+      )
+      .catch((err) => sendResponse({ success: false, error: err.message }));
+    return true;
+  }
   if (request.action === 'getSniffedMedia') {
-    sniffReady.then(() => {
-      const entries = sniffedMedia.get(request.tabId) || [];
-      sendResponse({ success: true, entries });
-    });
-    return true; // Keep channel open for async response
+    sniffReady.then(() => sendResponse({ entries: sniffedMedia.get(request.tabId) || [] }));
+    return true;
   }
 });

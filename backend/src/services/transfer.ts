@@ -1,0 +1,422 @@
+import { spawn } from 'node:child_process';
+import { createInterface } from 'node:readline';
+import { basename, dirname, extname, join } from 'node:path';
+import { createWriteStream } from 'node:fs';
+import { open, readdir, rename, stat, unlink } from 'node:fs/promises';
+import { Readable, Transform } from 'node:stream';
+import { pipeline } from 'node:stream/promises';
+import { findSystemBinary, resolveBinary, updateExtractor } from '../utils/dependencies.js';
+import { extractorContext, responseFilename, safeName } from './source-info.js';
+import type { Download } from '../models/download.js';
+
+export function inferType(url: URL): Download['type'] {
+  if (url.protocol === 'magnet:') return 'magnet';
+  if (/\.torrent$/i.test(url.pathname)) return 'torrent';
+  if (/\.(m3u8|mpd)$/i.test(url.pathname)) return 'youtube';
+  if (
+    /\.(mp4|webm|mov|mkv|avi|mp3|aac|m4a|wav|ogg|flac|zip|pdf|bin|dmg|iso|7z|exe|gz|jpg|png)$/i.test(
+      url.pathname,
+    )
+  )
+    return 'http';
+  const videoHost =
+    /(^|\.)(youtube\.com|youtu\.be|vimeo\.com|pornhub\.com|eporner\.com|spankbang\.com|xvideos\.com|xhamster\.com|redtube\.com|xnxx\.com|dailymotion\.com|bilibili\.com|twitch\.tv|tiktok\.com|instagram\.com)$/i;
+  if (
+    videoHost.test(url.hostname) ||
+    (/^(www\.)?(reddit|x|twitter)\.com$/i.test(url.hostname) &&
+      /\/(comments|status)\//.test(url.pathname))
+  )
+    return 'youtube';
+  return 'http';
+}
+
+interface Transfer {
+  job: Download;
+  path: string;
+  torrentPath?: string;
+  signal: AbortSignal;
+  limit: number;
+  uploadLimit?: string;
+  highThroughput: boolean;
+  cookieFile?: string;
+  ipv4: boolean;
+  log: (line: string) => void;
+  update: () => void;
+}
+
+class ToolError extends Error {
+  constructor(
+    message: string,
+    readonly code: number | null,
+  ) {
+    super(message);
+  }
+}
+
+async function run(t: Transfer, bin: string, args: string[], onLine?: (line: string) => void) {
+  t.signal.throwIfAborted();
+  await new Promise<void>((resolve, reject) => {
+    const child = spawn(bin, args, { stdio: ['ignore', 'pipe', 'pipe'] });
+    const stop = () => {
+      child.kill('SIGTERM');
+    };
+    t.signal.addEventListener('abort', stop, { once: true });
+    let lastError = '';
+    let diagnostic = '';
+    let spawnError: Error | undefined;
+    for (const stream of [child.stdout, child.stderr]) {
+      const lines = createInterface({ input: stream, crlfDelay: Infinity });
+      lines.on('line', (line) => {
+        if (!line || t.signal.aborted) return;
+        if (!line.startsWith('KELEX')) t.log(line);
+        if (/^(?:ERROR:|curl: \(\d+\))|errorCode=/.test(line)) diagnostic = line;
+        if (/error|exception|failed|timed? ?out|certificate|curl:|status=\d{3}/i.test(line))
+          lastError = line;
+        onLine?.(line);
+      });
+    }
+    child.on('error', (err) => {
+      spawnError = err;
+    });
+    child.on('close', (code) => {
+      t.signal.removeEventListener('abort', stop);
+      if (t.signal.aborted) reject(t.signal.reason);
+      else if (spawnError) reject(spawnError);
+      else if (code !== 0)
+        reject(
+          new ToolError(diagnostic || lastError || basename(bin) + ' exited with code ' + code, code),
+        );
+      else resolve();
+    });
+  });
+}
+
+function videoOptions(quality = 'best', format?: string, sourceFormat?: string) {
+  const height = /^(\d{2,4})p?$/.exec(quality)?.[1];
+  const audio =
+    quality === 'audio' ||
+    (format && ['mp3', 'm4a', 'flac', 'wav', 'opus', 'aac', 'ogg'].includes(format));
+  if (audio)
+    return [
+      '-f',
+      'ba/b',
+      '-x',
+      '--audio-format',
+      format === 'ogg' ? 'vorbis' : format && !['mp4', 'mkv', 'webm'].includes(format) ? format : 'mp3',
+    ];
+  const selector = height
+    ? 'bv*[height<=' + height + ']+ba/b[height<=' + height + ']/b[height<=?' + height + ']'
+    : 'bv*+ba/b';
+  const args = ['-f', sourceFormat || selector];
+  if (format) args.push('--recode-video', format);
+  return args;
+}
+
+async function video(t: Transfer) {
+  const { job } = t;
+  const args = [
+    ...extractorContext(job, t.cookieFile),
+    '--no-simulate',
+    '--newline',
+    '--progress',
+    '--progress-delta',
+    '0.4',
+    '--progress-template',
+    'download:KELEX %(info.format_id)s %(progress.downloaded_bytes)s %(progress.total_bytes)s %(progress.total_bytes_estimate)s %(progress.speed)s %(progress.eta)s',
+    '--print',
+    'before_dl:KELEX_TITLE %(title)j',
+    '--print',
+    'before_dl:KELEX_FORMAT %(format_id)s',
+    '--print',
+    'post_process:KELEX_PROCESS',
+    '--print',
+    'after_move:KELEX_FILE %(filepath)j',
+    '--continue',
+    '--no-overwrites',
+    '--socket-timeout',
+    '15',
+    '--retries',
+    '2',
+    '--fragment-retries',
+    '3',
+    '--abort-on-unavailable-fragments',
+    '--concurrent-fragments',
+    t.highThroughput && !t.limit && !job.proxy && !job.retries ? '8' : '1',
+    '-o',
+    join(
+      dirname(t.path),
+      job.mediaTemplate === 3 ? '.kelex-' + job.id + '.%(ext)s' : job.mediaTemplate ? '%(title).140B [' + job.id.slice(0, 8) + '].%(ext)s' : '%(title)s.%(ext)s',
+    ),
+    ...videoOptions(job.quality, job.format, job.sourceFormat),
+  ];
+  if (t.ipv4) args.push('--force-ipv4');
+  if (t.limit) args.push('--limit-rate', String(t.limit));
+  const ffmpeg = findSystemBinary('ffmpeg');
+  if (ffmpeg) args.push('--ffmpeg-location', ffmpeg);
+  const youtube = /(^|\.)(youtube\.com|youtu\.be|youtube-nocookie\.com)$/i.test(new URL(job.url).hostname);
+  let finalPath: string | undefined;
+  const tracks = new Map<string, {received:number; total:number}>();
+  const consume = (line: string) => {
+    if (line.startsWith('KELEX_TITLE ')) {
+      try {
+        job.mediaTitle = safeName(JSON.parse(line.slice(12)));
+        job.filename = job.mediaTitle;
+        t.log('Downloading ' + job.mediaTitle);
+        t.update();
+      } catch { /* No title supplied */ }
+    }
+    if (line.startsWith('KELEX_FORMAT ')) t.log('Selected stream: ' + line.slice(13));
+    if (line === 'KELEX_PROCESS') t.log('Finishing the media file.');
+    if (line.startsWith('KELEX_FILE ')) {
+      try {
+        finalPath = JSON.parse(line.slice(11));
+      } catch {
+        /* Incomplete tool output */
+      }
+    }
+    if (!line.startsWith('KELEX ')) return;
+    const [id,...fields] = line.slice(6).split(/\s+/);
+    const [received, total, estimate, speed, eta] = fields.map(Number);
+    tracks.set(id,{received:received || 0,total:total || estimate || 0});
+    job.size = 0;
+    job.downloaded = 0;
+    for (const track of tracks.values()) {
+      job.size += track.total;
+      job.downloaded += track.received;
+    }
+    job.progress = job.size ? Math.min(99.9, (job.downloaded / job.size) * 100) : 0;
+    job.speed = (speed || 0) / 1048576;
+    job.eta = Number.isFinite(eta) ? Math.ceil(eta) + 's' : '—';
+    t.update();
+  };
+  const binary = await resolveBinary('yt-dlp');
+  const command = [...args, '--', job.url];
+  try {
+    await run(t, binary, command, consume);
+  } catch (err) {
+    t.signal.throwIfAborted();
+    if (!youtube || !(err instanceof Error) ||
+        !/page needs to be reloaded|signature|challenge|unable to extract|requested format|no video formats|no such option/i.test(err.message))
+      throw err;
+    t.log('Checking for a YouTube extractor update.');
+    const next = await updateExtractor(binary).catch((updateError: Error) => {
+      t.log('Extractor update unavailable: ' + updateError.message);
+      return undefined;
+    });
+    t.signal.throwIfAborted();
+    if (!next || (!next.installed && next.path === binary)) throw err;
+    t.log('Retrying with the updated extractor.');
+    await run(t, next.path, command, consume);
+  }
+  if (!finalPath || dirname(finalPath) !== dirname(t.path))
+    throw new Error('The video extractor did not report a saved file.');
+  return finalPath;
+}
+
+function readAriaProgress(t: Transfer, line: string) {
+  const m = line.match(/\[#\w+\s+(?:(\d+)B?\/(\d+)B?(?:\((\d+)%\))?|(SEED)\b)/);
+  if (!m) return;
+  const job = t.job;
+  if (m[4]) {
+    job.status = 'seeding';
+    job.progress = 100;
+  } else {
+    job.downloaded = Number(m[1]);
+    job.size = Number(m[2]);
+    job.progress = Number(m[3]) || 0;
+  }
+  job.connections = Number(line.match(/CN:(\d+)/)?.[1]) || 0;
+  job.speed = (Number(line.match(/DL:(\d+)/)?.[1]) || 0) / 1048576;
+  job.eta = line.match(/ETA:([^\s\]]+)/)?.[1] || '—';
+  if (job.type === 'torrent' || job.type === 'magnet') {
+    const seeds = line.match(/SD:(\d+)/);
+    const connections = line.match(/CN:(\d+)/);
+    job.peers = connections ? Number(connections[1]) : undefined;
+    job.seeds = seeds ? Number(seeds[1]) : undefined;
+    job.leechers = job.peers !== undefined && job.seeds !== undefined && job.peers >= job.seeds
+      ? job.peers - job.seeds : undefined;
+    const upload = line.match(/UL:(\d+)/);
+    job.uploadSpeed = upload ? Number(upload[1]) / 1048576 : undefined;
+  }
+  t.update();
+}
+
+async function aria(t: Transfer, torrent: boolean) {
+  const { job } = t;
+  const args = [
+    '--continue=true',
+    '--auto-file-renaming=false',
+    '--file-allocation=none',
+    '--show-console-readout=true',
+    '--human-readable=false',
+    '--summary-interval=1',
+    '--connect-timeout=12',
+    '--timeout=25',
+    '--max-tries=2',
+    '--retry-wait=2',
+    '-d',
+    dirname(t.path),
+  ];
+  if (torrent) {
+    args.push(
+      '--seed-time=' + (job.seedTime ?? (Number(process.env.KELEX_SEED_TIME) || 0)),
+      '--max-upload-limit=' + (t.uploadLimit ?? process.env.KELEX_MAX_UPLOAD ?? '1K'),
+      '--follow-torrent=mem',
+      '--check-integrity=true',
+    );
+    if (job.type === 'magnet') args.push('--bt-save-metadata=true', '--bt-load-saved-metadata=true');
+  } else {
+    const fast = t.highThroughput && !job.proxy && !job.retries;
+    const connections = fast ? '16' : '4';
+    args.push('-x', connections, '-s', connections, '--min-split-size=' + (fast ? '1M' : '20M'), '-o', basename(t.path));
+    t.log('Requesting up to ' + connections + ' file connections.');
+  }
+  if (t.ipv4 && !torrent) args.push('--disable-ipv6=true');
+  if (t.limit) args.push('--max-download-limit=' + t.limit);
+  if (job.proxy) args.push('--all-proxy=' + job.proxy);
+  if (t.cookieFile) args.push('--load-cookies=' + t.cookieFile);
+  if (job.referer) args.push('--referer=' + job.referer);
+  if (job.userAgent) args.push('--user-agent=' + job.userAgent);
+  let result = t.path;
+  const source = t.torrentPath ? ['--torrent-file=' + t.torrentPath] : ['--', job.url];
+  await run(t, await resolveBinary('aria2c'), [...args, ...source], (line) => {
+    readAriaProgress(t, line);
+    const saved = line.match(/Download complete:\s*(.+)$/);
+    if (torrent && saved) result = saved[1].trim();
+  });
+  return result;
+}
+
+async function nativeFile(t: Transfer, partial: string) {
+  if (t.job.proxy || t.cookieFile || t.limit)
+    throw new Error(
+      'Install curl or aria2 to use a proxy, browser session or speed limit for file downloads.',
+    );
+  const res = await fetch(t.job.url, {
+    signal: t.signal,
+    headers: { ...(t.job.referer ? { Referer: t.job.referer } : {}), ...(t.job.userAgent ? { 'User-Agent': t.job.userAgent } : {}) },
+  });
+  if (!res.ok || !res.body) throw new Error('HTTP ' + res.status + ' ' + res.statusText);
+  if (t.job.discoverFilename) t.job.filename = responseFilename(res.url, res.headers.get('content-disposition') || '');
+  t.job.size = Number(res.headers.get('content-length')) || 0;
+  t.job.downloaded = 0;
+  await pipeline(
+    Readable.fromWeb(res.body as any),
+    new Transform({
+      transform(chunk, _, cb) {
+        t.job.downloaded += chunk.length;
+        cb(null, chunk);
+      },
+    }),
+    createWriteStream(partial),
+    { signal: t.signal },
+  );
+}
+
+async function singleConnection(t: Transfer) {
+  const partial = t.path + '.part';
+  // aria2 may write segments out of order. Only resume curl's own contiguous partial.
+  const args = [
+    '--location',
+    '--fail',
+    '--silent',
+    '--show-error',
+    '--proto',
+    '=http,https',
+    '--proto-redir',
+    '=http,https',
+    '--connect-timeout',
+    '12',
+    '--speed-time',
+    '30',
+    '--speed-limit',
+    '1',
+    '--output',
+    partial,
+  ];
+  if (t.ipv4) args.push('--ipv4');
+  if (t.job.proxy) args.push('--noproxy', '', '--proxy', t.job.proxy);
+  if (t.limit) args.push('--limit-rate', String(t.limit));
+  if (t.cookieFile) args.push('--cookie', t.cookieFile);
+  if (t.job.referer) args.push('--referer', t.job.referer);
+  if (t.job.userAgent) args.push('--user-agent', t.job.userAgent);
+  let finalUrl = t.job.url;
+  let disposition = '';
+  if (t.job.discoverFilename) args.push('--write-out', 'KELEX_URL %{url_effective}\nKELEX_NAME %header{content-disposition}\n');
+  const readName = (line: string) => {
+    if (line.startsWith('KELEX_URL ')) finalUrl = line.slice(10);
+    if (line.startsWith('KELEX_NAME ')) {
+      disposition = line.slice(11);
+      t.job.filename = responseFilename(finalUrl, disposition);
+    }
+  };
+  t.job.connections = 1;
+  let previous = (await stat(partial).catch(() => null))?.size || 0;
+  let sampleTime = Date.now();
+  const timer = setInterval(async () => {
+    const size = (await stat(partial).catch(() => null))?.size;
+    if (size === undefined || t.signal.aborted) return;
+    const now = Date.now();
+    t.job.speed = (Math.max(0, size - previous) * 1000) / Math.max(1, now - sampleTime) / 1048576;
+    previous = size;
+    sampleTime = now;
+    t.job.downloaded = size;
+    t.job.progress = t.job.size ? Math.min(99.9, (size / t.job.size) * 100) : 0;
+    t.update();
+  }, 1000);
+  try {
+    await run(t, 'curl', [...args, '--continue-at', '-', '--', t.job.url], readName);
+  } catch (err: any) {
+    t.signal.throwIfAborted();
+    if (err instanceof ToolError && (err.code === 33 || (err.code === 22 && /\b416\b/.test(err.message)))) await run(t, 'curl', [...args, '--', t.job.url], readName);
+    else if (err.code === 'ENOENT') await nativeFile(t, partial);
+    else throw err;
+  } finally {
+    clearInterval(timer);
+  }
+  t.signal.throwIfAborted();
+  await rename(partial, t.path);
+  await unlink(t.path + '.aria2').catch(() => {});
+  return t.path;
+}
+
+export async function transfer(t: Transfer) {
+  if (t.job.type === 'youtube') return video(t);
+  if (t.job.type === 'magnet' || t.job.type === 'torrent') return aria(t, true);
+  if (!t.job.discoverFilename && !t.job.proxy?.startsWith('socks') && !(await stat(t.path + '.part').catch(() => null))) {
+    try {
+      return await aria(t, false);
+    } catch (err: any) {
+      t.signal.throwIfAborted();
+      t.log('Segmented transfer failed. Trying a single connection. ' + err.message);
+    }
+  }
+  return singleConnection(t);
+}
+
+// Some download endpoints have no extension. Inspect the first block of the
+// response we already received so signed links do not need a second probe.
+export async function isMediaPage(path: string) {
+  const file = await open(path, 'r');
+  try {
+    const { buffer, bytesRead } = await file.read(Buffer.alloc(2048), 0, 2048, 0);
+    return /^(?:<!doctype html|<html\b|#EXTM3U|(?:<\?xml[^>]*>\s*)?<MPD\b)/i.test(
+      buffer.toString('utf8', 0, bytesRead).trimStart(),
+    );
+  } finally {
+    await file.close();
+  }
+}
+
+export function availableName(filename: string, existing: Set<string>) {
+  const ext = extname(filename);
+  let result = filename;
+  for (let i = 2; existing.has(result.toLowerCase()); i++) {
+    result = basename(filename, ext) + ' (' + i + ')' + ext;
+  }
+  return result;
+}
+
+export async function directoryNames(dir: string) {
+  return new Set((await readdir(dir)).map((name) => name.toLowerCase()));
+}

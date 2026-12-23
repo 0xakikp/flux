@@ -13,6 +13,8 @@ import { systemRoutes } from './routes/system.js';
 import { fileRoutes } from './routes/files.js';
 import { rssRoutes } from './routes/rss.js';
 import { settingsRoutes } from './routes/settings.js';
+import { downloadManager } from './services/download-manager.js';
+import { stopExports } from './services/media-studio.js';
 import { wsHandler } from './websocket/progress.js';
 
 const PORT = Number(process.env.PORT) || 3001;
@@ -24,8 +26,22 @@ const app = Fastify({
   trustProxy: true,
 });
 
+function localClient(origin: string) {
+  try {
+    const url = new URL(origin);
+    return ['chrome-extension:', 'moz-extension:'].includes(url.protocol) || origin === 'tauri://localhost' ||
+      (['http:', 'https:'].includes(url.protocol) && ['localhost', '127.0.0.1', '[::1]', 'tauri.localhost'].includes(url.hostname));
+  } catch { return false; }
+}
+
+app.addHook('onRequest', async (request, reply) => {
+  if (request.headers.origin && !localClient(request.headers.origin)) {
+    return reply.code(403).send({ error: 'Open Kelex or use the browser extension.' });
+  }
+});
 await app.register(cors, {
-  origin: true,
+  origin: (origin, cb) => cb(null, !origin || localClient(origin)),
+  methods: ['GET', 'HEAD', 'POST', 'PATCH', 'DELETE', 'OPTIONS'],
   credentials: true,
 });
 
@@ -55,14 +71,15 @@ await app.register(rssRoutes, { prefix: '/api/v1/rss' });
 await app.register(settingsRoutes, { prefix: '/api/v1/settings' });
 
 // Health check
-app.get('/health', async () => ({ status: 'ok', version: '2.0.0' }));
-app.get('/api/v1/health', async () => ({ status: 'ok', version: '2.0.0' }));
+const health = { status: 'ok', service: 'kelex', version: '2.3.0', queueBatch: true, torrentImport: true, browserHandoff: true, sourceInspection: true };
+app.get('/health', async () => health);
+app.get('/api/v1/health', async () => health);
 
 try {
   await app.listen({ port: PORT, host: HOST });
   console.log(`🚀 Kelex Backend running on http://${HOST}:${PORT}`);
 } catch (err: any) {
-  if (err.code === 'EPERM' || err.code === 'EADDRINUSE') {
+  if (process.env.KELEX_DESKTOP_PIPE !== '1' && (err.code === 'EPERM' || err.code === 'EADDRINUSE')) {
     try {
       await app.listen({ port: PORT, host: '127.0.0.1' });
       console.log(`🚀 Kelex Backend running on http://127.0.0.1:${PORT}`);
@@ -77,17 +94,27 @@ try {
   }
 }
 
-['SIGINT', 'SIGTERM'].forEach((signal) => {
-  process.on(signal, async () => {
-    app.log.info(`${signal} received, shutting down gracefully...`);
-    try {
-      await app.close();
-    } catch (err) {
-      app.log.error(err);
-    }
-    process.exit(0);
-  });
-});
+let stopping = false;
+async function shutdown(reason: string) {
+  if (stopping) return;
+  stopping = true;
+  app.log.info({ reason }, 'Shutting down Kelex');
+  try {
+    await stopExports();
+    await downloadManager.shutdown();
+    await app.close();
+  } catch (err) {
+    app.log.error(err);
+  }
+  process.exit(0);
+}
+for (const signal of ['SIGINT', 'SIGTERM']) {
+  process.on(signal, () => void shutdown(signal));
+}
+if (process.env.KELEX_DESKTOP_PIPE === '1') {
+  process.stdin.once('end', () => void shutdown('desktop closed'));
+  process.stdin.resume();
+}
 }
 
 main().catch((err) => {

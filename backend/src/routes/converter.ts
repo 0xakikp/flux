@@ -1,108 +1,141 @@
 import type { FastifyInstance } from 'fastify';
-import { z } from 'zod';
-import { spawn } from 'child_process';
-import { mkdir, access } from 'fs/promises';
-import { join, basename, extname } from 'path';
-import { v4 as uuidv4 } from 'uuid';
+import { randomUUID } from 'node:crypto';
+import { createWriteStream } from 'node:fs';
+import { mkdtemp, rm } from 'node:fs/promises';
+import { basename, join, resolve } from 'node:path';
+import { tmpdir } from 'node:os';
+import { pipeline } from 'node:stream/promises';
+import type { Readable } from 'node:stream';
 import { downloadManager } from '../services/download-manager.js';
-import { broadcastProgress } from '../websocket/progress.js';
-import type { Download } from '../models/download.js';
+import {
+  exportSchema,
+  availableFormats,
+  frame,
+  probe,
+  startExport,
+  stopExports,
+  type MediaInfo,
+} from '../services/media-studio.js';
 
-const convertSchema = z.object({
-  inputPath: z.string(),
-  outputFormat: z.string(),
-  quality: z.string().optional(),
-  videoCodec: z.string().optional(),
-  audioCodec: z.string().optional(),
-  resolution: z.string().optional(),
-});
-
-const DOWNLOAD_DIR = process.env.DOWNLOAD_DIR || '/opt/kelex-downloads';
-
-async function fileExists(path: string): Promise<boolean> {
-  try {
-    await access(path);
-    return true;
-  } catch {
-    return false;
-  }
+interface Source {
+  id: string;
+  path: string;
+  info: MediaInfo;
+  work?: string;
+  uses: number;
+  released: boolean;
+  touched: number;
 }
-
-export async function convertRoutes(fastify: FastifyInstance) {
-  fastify.post('/', async (request, reply) => {
-    const body = convertSchema.parse(request.body);
-    const id = uuidv4();
-    const outName = basename(body.inputPath, extname(body.inputPath)) + '.' + body.outputFormat;
-    const outputPath = join(DOWNLOAD_DIR, 'converted', outName);
-    await mkdir(join(DOWNLOAD_DIR, 'converted'), { recursive: true });
-
-    // Create the download directly in the manager so it's tracked properly
-    const download: Download = {
-      id,
-      filename: outName,
-      url: body.inputPath,
-      type: 'convert',
-      status: 'converting',
-      progress: 0,
-      size: 0,
-      downloaded: 0,
-      speed: 0,
-      speedHistory: Array(60).fill(0),
-      connections: 1,
-      eta: 'Converting...',
-      createdAt: new Date().toISOString(),
-      priority: 'normal',
-      category: 'Conversion',
-      format: body.outputFormat,
-      outputPath,
-    };
-
-    // Inject directly into downloadManager's map so it's queryable by ID
-    (downloadManager as any).injectDownload?.(download) ?? (downloadManager as any).downloads?.set(id, download);
-    broadcastProgress(download);
-
-    const args = ['-i', body.inputPath];
-    if (body.resolution) args.push('-vf', `scale=${body.resolution}`);
-    if (body.videoCodec) args.push('-c:v', body.videoCodec);
-    if (body.audioCodec) args.push('-c:a', body.audioCodec);
-    if (body.quality) {
-      const crf = body.quality === 'high' ? '18' : body.quality === 'medium' ? '23' : '28';
-      args.push('-crf', crf);
+export async function convertRoutes(app: FastifyInstance) {
+  const sources = new Map<string, Source>();
+  async function clean(source: Source) {
+    if (source.uses || !source.released) return;
+    sources.delete(source.id);
+    if (source.work) await rm(source.work, { recursive: true, force: true });
+  }
+  function get(id: string) {
+    const s = sources.get(id);
+    if (!s || s.released) throw app.httpErrors.notFound('Reopen the source file in Media Studio.');
+    s.touched = Date.now();
+    return s;
+  }
+  async function register(path: string, name: string, work?: string) {
+    const info = await probe(path, name);
+    const s = { id: randomUUID(), path, info, work, uses: 0, released: false, touched: Date.now() };
+    sources.set(s.id, s);
+    return { id: s.id, ...info };
+  }
+  const sweep = setInterval(() => {
+    for (const s of sources.values())
+      if (Date.now() - s.touched > 24 * 3600_000 && !s.uses) {
+        s.released = true;
+        void clean(s).catch((err) => app.log.warn(err));
+      }
+  }, 3600_000).unref();
+  app.addHook('onClose', async () => {
+    clearInterval(sweep);
+    await stopExports();
+    await Promise.all(
+      [...sources.values()].map((s) => {
+        s.released = true;
+        return clean(s);
+      }),
+    );
+  });
+  app.addContentTypeParser('application/octet-stream', (_request, payload, done) => done(null, payload));
+  app.get('/formats', async () => ({ formats: await availableFormats() }));
+  app.post('/source', async (req, reply) => {
+    if (req.headers['content-type']?.split(';')[0] !== 'application/octet-stream')
+      throw app.httpErrors.unsupportedMediaType();
+    const name = (req.query as { name?: string }).name;
+    if (typeof name !== 'string' || !name.trim() || name.length > 512)
+      throw app.httpErrors.badRequest('A filename is required.');
+    const work = await mkdtemp(join(tmpdir(), 'kelex-media-'));
+    const path = join(work, 'input');
+    try {
+      await pipeline(req.body as Readable, createWriteStream(path, { flags: 'wx', mode: 0o600 }));
+      return reply.code(201).send(await register(path, name, work));
+    } catch (err) {
+      await rm(work, { recursive: true, force: true });
+      throw app.httpErrors.badRequest((err as Error).message);
     }
-    args.push('-progress', 'pipe:1', '-y', outputPath);
-
-    const proc = spawn('ffmpeg', args, { stdio: ['ignore', 'pipe', 'pipe'] });
-
-    proc.stdout?.on('data', (data) => {
-      const line = data.toString();
-      const timeMatch = line.match(/out_time_us=(\d+)/);
-      const progressMatch = line.match(/progress=(\w+)/);
-      if (timeMatch) {
-        const timeUs = parseInt(timeMatch[1], 10);
-        download.progress = Math.min(99, (timeUs / 1_000_000 / 60) * 100);
-        broadcastProgress(download);
+  });
+  app.post('/source/download', async (req, reply) => {
+    const id = (req.body as { id?: string } | null)?.id;
+    const job = id && downloadManager.get(id);
+    if (!job || job.status !== 'completed' || !job.outputPath)
+      throw app.httpErrors.notFound('Choose a completed download.');
+    try {
+      return reply.code(201).send(await register(job.outputPath, job.filename));
+    } catch (err) {
+      throw app.httpErrors.badRequest((err as Error).message);
+    }
+  });
+  app.get<{ Params: { id: string }; Querystring: { at?: string } }>(
+    '/source/:id/frame',
+    async (req, reply) => {
+      const s = get(req.params.id);
+      const at = Number(req.query.at || 0);
+      if (!Number.isFinite(at) || at < 0 || at >= s.info.duration)
+        throw app.httpErrors.badRequest('Invalid frame position.');
+      s.uses++;
+      try {
+        return reply.type('image/jpeg').send(await frame(s.path, s.info, at));
+      } catch (err) {
+        throw app.httpErrors.badRequest((err as Error).message);
+      } finally {
+        s.uses--;
+        await clean(s);
       }
-      if (progressMatch && progressMatch[1] === 'end') {
-        download.status = 'completed';
-        download.progress = 100;
-        download.completedAt = new Date().toISOString();
-        broadcastProgress(download);
+    },
+  );
+  app.delete<{ Params: { id: string } }>('/source/:id', async (req) => {
+    const s = get(req.params.id);
+    s.released = true;
+    await clean(s);
+    return { released: true };
+  });
+  app.post('/', async (req, reply) => {
+    const parsed = exportSchema.safeParse(req.body);
+    if (!parsed.success)
+      throw app.httpErrors.badRequest(parsed.error.issues.map((i) => i.message).join('. '));
+    const options = parsed.data;
+    const s = options.sourceId ? get(options.sourceId) : undefined;
+    if (!s && !options.inputPath) throw app.httpErrors.badRequest('Choose a source file.');
+    if (s) s.uses++;
+    const release = () => {
+      if (s) {
+        s.uses--;
+        void clean(s).catch((err) => app.log.warn(err));
       }
-    });
-
-    proc.on('close', async (code) => {
-      const exists = await fileExists(outputPath);
-      if (code === 0 && exists) {
-        download.status = 'completed';
-        download.progress = 100;
-        download.completedAt = new Date().toISOString();
-      } else {
-        download.status = 'error';
-        download.error = exists ? `ffmpeg exited with code ${code}` : 'ffmpeg finished but output file is missing';
-      }
-      broadcastProgress(download);
-    });
-
-    return reply.status(201).send(download);
+    };
+    try {
+      const path = s?.path || resolve(options.inputPath!);
+      const info = s?.info || (await probe(path, basename(path)));
+      return reply.code(201).send(await startExport(path, info, options, release));
+    } catch (err) {
+      release();
+      throw app.httpErrors.badRequest((err as Error).message);
+    }
   });
 }

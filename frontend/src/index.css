@@ -1,151 +1,117 @@
-@import url('https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700;800&family=JetBrains+Mono:wght@400;600&display=swap');
-
 :root {
-  /* Material You-inspired pitch-black (AMOLED) palette */
-  --bg: #000000;
-  --bg-elevated: #000000;
-  --surface: #000000;
-  --surface-2: #101010;
-  --surface-3: #1a1a1a;
-
-  --primary: #7c9eff;
-  --primary-container: #2e3f6e;
-  --on-primary: #0b1023;
-  --on-primary-container: #c9d6ff;
-
-  --secondary: #4fd8c4;
-  --secondary-container: #1e3f3a;
-
-  --danger: #ff6b6b;
-  --danger-container: #4a2028;
-  --warning: #ffc069;
-  --success: #52d273;
-
-  --text: #e8eaf2;
-  --text-muted: #9aa3b8;
-  --text-faint: #6b7387;
-
-  --outline: #2e2e2e;
-  --outline-soft: #222222;
-
-  /* Elevation shadows */
-  --shadow-1: 0 1px 2px rgba(0,0,0,.4), 0 1px 3px rgba(0,0,0,.3);
-  --shadow-2: 0 2px 6px rgba(0,0,0,.45), 0 4px 12px rgba(0,0,0,.3);
-  --shadow-3: 0 8px 24px rgba(0,0,0,.5);
-
-  --radius-sm: 8px;
-  --radius-md: 14px;
-  --radius-lg: 20px;
-  --radius-full: 999px;
+  font-family:
+    Inter,
+    -apple-system,
+    BlinkMacSystemFont,
+    'Segoe UI',
+    sans-serif;
+  color-scheme: dark;
+  color: #f4f3f5;
+  --text: #f4f3f5;
+  --surface: #000;
+  --control: #101011;
+  --hover: #18181b;
+  --accent: #abc3f5;
+  --green: #8bbba7;
+  --coral: #f69887;
+  background: var(--surface);
+  font-synthesis: none;
+  -webkit-font-smoothing: antialiased;
+  --muted: #a3a1aa;
+  --line: #28282a;
+  --selected: #1a1a1c;
+  --mono: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
 }
-
 * {
   box-sizing: border-box;
-  margin: 0;
-  padding: 0;
 }
-
-html, body {
-  height: 100%;
-}
-
 body {
-  font-family: 'Inter', system-ui, -apple-system, sans-serif;
-  background: var(--bg);
-  color: var(--text);
-  min-height: 100vh;
-  -webkit-font-smoothing: antialiased;
+  margin: 0;
+  min-width: 310px;
 }
-
-code, .mono {
-  font-family: 'JetBrains Mono', monospace;
+button,
+input,
+select,
+textarea {
+  font: inherit;
+  color: inherit;
 }
-
+button {
+  cursor: pointer;
+}
+button:disabled {
+  cursor: default;
+  opacity: 0.47;
+}
+button {
+  border: 0;
+  background: none;
+}
+button,
+input,
+select,
+textarea {
+  outline-offset: 3px;
+}
+:focus-visible {
+  outline: 2px solid var(--accent);
+}
+button,
+input,
+select,
+textarea {
+  -webkit-tap-highlight-color: transparent;
+}
+button {
+  touch-action: manipulation;
+}
+h1,
+h2,
+h3,
+p {
+  margin: 0;
+}
+button svg,
+span svg {
+  flex-shrink: 0;
+}
+button {
+  transition:
+    background 0.14s,
+    color 0.14s,
+    box-shadow 0.14s;
+}
 ::selection {
-  background: var(--primary-container);
-  color: var(--on-primary-container);
+  background: #33425c;
+  color: white;
 }
-
-/* Scrollbar */
-::-webkit-scrollbar { width: 10px; height: 10px; }
-::-webkit-scrollbar-track { background: transparent; }
-::-webkit-scrollbar-thumb {
-  background: var(--surface-3);
-  border-radius: var(--radius-full);
-  border: 2px solid var(--bg);
+.sr {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  overflow: hidden;
+  clip-path: inset(50%);
 }
-::-webkit-scrollbar-thumb:hover { background: var(--outline); }
-
-/* Shared material interactions */
-@keyframes fadeUp {
-  from { opacity: 0; transform: translateY(12px); }
-  to   { opacity: 1; transform: translateY(0); }
-}
-
-@keyframes snackIn {
-  from { opacity: 0; transform: translate(-50%, 16px); }
-  to   { opacity: 1; transform: translate(-50%, 0); }
-}
-
-@keyframes pulseDot {
-  0%, 100% { box-shadow: 0 0 0 0 rgba(82, 210, 115, .5); }
-  50%      { box-shadow: 0 0 0 6px rgba(82, 210, 115, 0); }
-}
-
-@keyframes pulseDotOff {
-  0%, 100% { box-shadow: 0 0 0 0 rgba(255, 107, 107, .5); }
-  50%      { box-shadow: 0 0 0 6px rgba(255, 107, 107, 0); }
-}
-
-/* Moving barber-pole stripes on active progress bars */
-@keyframes barberpole {
-  from { background-position: 0 0, 0 0; }
-  to   { background-position: 0 0, 32px 0; }
-}
-
-/* Glow pulse on the progress fill of an active download */
-@keyframes progressGlow {
-  0%, 100% { box-shadow: 0 0 4px rgba(124, 158, 255, .4); }
-  50%      { box-shadow: 0 0 14px rgba(124, 158, 255, .8); }
-}
-
-/* Slow gradient drift on the brand icon */
-@keyframes gradientDrift {
-  0%, 100% { background-position: 0% 50%; }
-  50%      { background-position: 100% 50%; }
-}
-
-/* Gentle float for the empty-state icon */
-@keyframes floatY {
-  0%, 100% { transform: translateY(0); }
-  50%      { transform: translateY(-6px); }
-}
-
-/* Number tick on stat cards when values change */
-@keyframes statPop {
-  0%   { transform: scale(1); }
-  40%  { transform: scale(1.12); }
-  100% { transform: scale(1); }
-}
-
-@keyframes spin {
-  to { transform: rotate(360deg); }
-}
-
-@media (prefers-reduced-motion: reduce) {
-  *, *::before, *::after {
-    animation-duration: .01ms !important;
-    animation-iteration-count: 1 !important;
-    transition-duration: .01ms !important;
-  }
-}
-
 .boot-error {
-  padding: 48px;
-  color: #f4f4f5;
-  font-family: Inter, system-ui, sans-serif;
+  max-width: 700px;
+  margin: 12vh auto;
+  padding: 28px;
+  background: var(--surface);
+  border: 1px solid var(--line);
+  border-radius: 16px;
 }
 .boot-error pre {
+  color: var(--muted);
+  line-height: 1.6;
   white-space: pre-wrap;
-  color: #f87171;
+  overflow-wrap: anywhere;
+}
+
+.queue-scroll, .pane-activity, .pane-readings, .pane-details, .engine-output .log {
+  scrollbar-width:thin;
+  scrollbar-color:#3a3a3d transparent;
+}
+@supports not (scrollbar-width:thin) {
+  :is(.queue-scroll,.pane-activity,.pane-readings,.pane-details,.engine-output .log)::-webkit-scrollbar { width:6px; height:6px; }
+  :is(.queue-scroll,.pane-activity,.pane-readings,.pane-details,.engine-output .log)::-webkit-scrollbar-thumb { background:#3a3a3d; border-radius:4px; }
 }

@@ -12,7 +12,7 @@ use std::io::{BufRead, BufReader, Read, Write};
 use std::net::{SocketAddr, TcpStream};
 use std::path::{Path, PathBuf};
 use std::process::{Child, Command, Stdio};
-use std::sync::{Arc, Condvar, Mutex};
+use std::sync::{Arc, Mutex};
 use std::thread;
 use std::time::{Duration, Instant};
 
@@ -21,78 +21,100 @@ use tauri::{Manager, RunEvent};
 const DEFAULT_PORT: u16 = 3001;
 const STARTUP_TIMEOUT: Duration = Duration::from_secs(30);
 
+#[derive(Default)]
 struct Backend {
-    url: Mutex<Option<Result<String, String>>>,
-    ready: Condvar,
     child: Mutex<Option<Child>>,
 }
 
 impl Backend {
-    fn new() -> Self {
-        Self { url: Mutex::new(None), ready: Condvar::new(), child: Mutex::new(None) }
-    }
-
-    fn resolve(&self, result: Result<String, String>) {
-        let mut url = self.url.lock().unwrap();
-        if url.is_none() {
-            *url = Some(result);
-            self.ready.notify_all();
-        }
-    }
-
-    fn wait(&self) -> Result<String, String> {
-        let guard = self.url.lock().unwrap();
-        let (guard, _) = self
-            .ready
-            .wait_timeout_while(guard, STARTUP_TIMEOUT + Duration::from_secs(5), |u| u.is_none())
-            .unwrap();
-        guard.clone().unwrap_or_else(|| Err("Timed out waiting for the Kelex engine".into()))
-    }
-
     fn stop(&self) {
-        let Some(mut child) = self.child.lock().unwrap().take() else { return };
-        #[cfg(unix)]
-        {
-            // SIGTERM first so the backend can shut down gracefully.
-            let _ = Command::new("kill").args(["-TERM", &child.id().to_string()]).status();
-            let deadline = Instant::now() + Duration::from_secs(3);
-            while Instant::now() < deadline {
-                if let Ok(Some(_)) = child.try_wait() {
-                    return;
-                }
-                thread::sleep(Duration::from_millis(100));
+        let Some(mut child) = self.child.lock().unwrap().take() else {
+            return;
+        };
+        // The engine watches this pipe. The OS also closes it if the desktop
+        // process is terminated before RunEvent::Exit can run.
+        drop(child.stdin.take());
+        let deadline = Instant::now() + Duration::from_secs(3);
+        while Instant::now() < deadline {
+            if let Ok(Some(_)) = child.try_wait() {
+                return;
             }
+            thread::sleep(Duration::from_millis(100));
         }
         let _ = child.kill();
         let _ = child.wait();
     }
 }
 
-/// Called by the UI on startup; resolves once the engine is reachable.
 #[tauri::command]
-async fn backend_url(backend: tauri::State<'_, Arc<Backend>>) -> Result<String, String> {
-    let backend = backend.inner().clone();
-    tauri::async_runtime::spawn_blocking(move || backend.wait())
-        .await
-        .map_err(|e| e.to_string())?
+async fn backend_url(app: tauri::AppHandle) -> Result<String, String> {
+    tauri::async_runtime::spawn_blocking(move || {
+        let log_dir = app.path().app_log_dir().map_err(|e| e.to_string())?;
+        connect_backend(&app.state::<Backend>(), &log_dir)
+    })
+    .await
+    .map_err(|e| e.to_string())?
 }
 
-/// True if a Kelex backend answers on this port.
-fn healthy(port: u16) -> bool {
-    let addr = SocketAddr::from(([127, 0, 0, 1], port));
-    let Ok(mut stream) = TcpStream::connect_timeout(&addr, Duration::from_millis(300)) else {
-        return false;
-    };
-    let _ = stream.set_read_timeout(Some(Duration::from_secs(1)));
-    if stream
-        .write_all(b"GET /api/v1/health HTTP/1.0\r\nHost: 127.0.0.1\r\n\r\n")
-        .is_err()
-    {
-        return false;
+#[derive(Clone, Copy, PartialEq)]
+enum EngineStatus {
+    Ready,
+    Legacy,
+    Occupied,
+    Free,
+}
+
+fn get_json(mut stream: TcpStream, path: &str) -> Option<serde_json::Value> {
+    stream
+        .set_read_timeout(Some(Duration::from_millis(800)))
+        .ok()?;
+    stream
+        .set_write_timeout(Some(Duration::from_millis(800)))
+        .ok()?;
+    write!(
+        stream,
+        "GET {path} HTTP/1.0\r\nHost: 127.0.0.1\r\nConnection: close\r\n\r\n"
+    )
+    .ok()?;
+    let mut response = String::new();
+    stream.take(16 * 1024).read_to_string(&mut response).ok()?;
+    let (headers, body) = response.split_once("\r\n\r\n")?;
+    if headers.split_ascii_whitespace().nth(1)? != "200" {
+        return None;
     }
-    let mut body = String::new();
-    let _ = stream.read_to_string(&mut body);
-    body.contains("\"status\":\"ok\"")
+    serde_json::from_str(body).ok()
+}
+
+fn engine_status(port: u16) -> EngineStatus {
+    let addr = SocketAddr::from(([127, 0, 0, 1], port));
+    let connect = || TcpStream::connect_timeout(&addr, Duration::from_millis(300));
+    let stream = match connect() {
+        Ok(stream) => stream,
+        Err(e) if e.kind() == std::io::ErrorKind::ConnectionRefused => return EngineStatus::Free,
+        Err(_) => return EngineStatus::Occupied,
+    };
+    let Some(health) = get_json(stream, "/api/v1/health") else {
+        return EngineStatus::Occupied;
+    };
+    if health["status"] != "ok" {
+        return EngineStatus::Occupied;
+    }
+    if health["service"] == "kelex" {
+        return EngineStatus::Ready;
+    }
+    // 2.0 didn't identify itself in /health. Confirm its Kelex config API
+    // before connecting the UI to a service with this generic version string.
+    if health.get("service").is_none() && health["version"] == "2.0.0" {
+        if let Some(config) = connect()
+            .ok()
+            .and_then(|s| get_json(s, "/api/v1/system/config"))
+        {
+            if config["downloadDir"].is_string() && config.get("defaultBrowser").is_some() {
+                return EngineStatus::Legacy;
+            }
+        }
+    }
+    EngineStatus::Occupied
 }
 
 fn sidecar_path() -> Result<PathBuf, String> {
@@ -116,7 +138,12 @@ fn engine_path() -> String {
         format!("{home}/.kelex/bin"),
     ];
     let mut parts: Vec<String> = extra.into_iter().collect();
-    parts.extend(current.split(':').filter(|p| !p.is_empty()).map(String::from));
+    parts.extend(
+        current
+            .split(':')
+            .filter(|p| !p.is_empty())
+            .map(String::from),
+    );
     parts.dedup();
     parts.join(":")
 }
@@ -129,17 +156,45 @@ fn pipe_to_log<R: Read + Send + 'static>(reader: R, log: Arc<Mutex<File>>) {
     });
 }
 
-fn start_backend(backend: Arc<Backend>, log_dir: &Path) {
-    // Reuse an engine that is already running (CLI, `npm start`, or a previous instance).
-    if healthy(DEFAULT_PORT) {
-        backend.resolve(Ok(format!("http://127.0.0.1:{DEFAULT_PORT}")));
-        return;
+fn connect_backend(backend: &Backend, log_dir: &Path) -> Result<String, String> {
+    // Serialize boot and reconnect attempts from this window.
+    let mut owned = backend.child.lock().unwrap();
+    let port = std::env::var("PORT")
+        .ok()
+        .and_then(|p| p.parse::<u16>().ok())
+        .filter(|p| *p > 0 && *p < u16::MAX)
+        .unwrap_or(DEFAULT_PORT);
+    let ports = [port, port + 1];
+    let statuses = ports.map(engine_status);
+    for wanted in [EngineStatus::Ready, EngineStatus::Legacy] {
+        if let Some(index) = statuses.iter().position(|s| *s == wanted) {
+            return Ok(format!("http://127.0.0.1:{}", ports[index]));
+        }
     }
 
-    let _ = fs::create_dir_all(log_dir);
+    if let Some(child) = owned.as_mut() {
+        if child.try_wait().map_err(|e| e.to_string())?.is_none() {
+            return Err(
+                "The Kelex engine is running but has not answered yet. Try again in a moment."
+                    .into(),
+            );
+        }
+        *owned = None;
+    }
+    let port = statuses
+        .iter()
+        .position(|s| *s == EngineStatus::Free)
+        .map(|i| ports[i])
+        .ok_or_else(|| {
+            format!(
+                "Ports {} and {} are in use. Kelex could not find an available port.",
+                ports[0], ports[1]
+            )
+        })?;
+    fs::create_dir_all(log_dir).map_err(|e| e.to_string())?;
     let log_file = log_dir.join("engine.log");
 
-    let spawn = || -> Result<Child, String> {
+    let mut child = {
         let path = sidecar_path()?;
         let log = OpenOptions::new()
             .create(true)
@@ -149,10 +204,12 @@ fn start_backend(backend: Arc<Backend>, log_dir: &Path) {
         let log = Arc::new(Mutex::new(log));
 
         let mut cmd = Command::new(&path);
-        cmd.env("PORT", DEFAULT_PORT.to_string())
+        cmd.env("PORT", port.to_string())
             .env("NODE_ENV", "production")
             .env("PATH", engine_path())
-            .stdin(Stdio::null())
+            .env("HOST", "127.0.0.1")
+            .env("KELEX_DESKTOP_PIPE", "1")
+            .stdin(Stdio::piped())
             .stdout(Stdio::piped())
             .stderr(Stdio::piped());
         #[cfg(windows)]
@@ -169,69 +226,123 @@ fn start_backend(backend: Arc<Backend>, log_dir: &Path) {
         if let Some(err) = child.stderr.take() {
             pipe_to_log(err, log);
         }
-        Ok(child)
+        child
     };
+    let deadline = Instant::now() + STARTUP_TIMEOUT;
+    while Instant::now() < deadline {
+        if engine_status(port) == EngineStatus::Ready {
+            *owned = Some(child);
+            return Ok(format!("http://127.0.0.1:{port}"));
+        }
+        if let Some(status) = child.try_wait().map_err(|e| e.to_string())? {
+            return Err(format!(
+                "The engine exited ({status}). See {}",
+                log_file.display()
+            ));
+        }
+        thread::sleep(Duration::from_millis(200));
+    }
+    *owned = Some(child);
+    Err(format!(
+        "The engine did not answer within {}s. See {}",
+        STARTUP_TIMEOUT.as_secs(),
+        log_file.display()
+    ))
+}
 
-    match spawn() {
-        Ok(child) => *backend.child.lock().unwrap() = Some(child),
-        Err(e) => {
-            backend.resolve(Err(e));
-            return;
+fn show_in_folder(path: &Path) -> Result<(), String> {
+    #[cfg(target_os = "macos")]
+    let result = Command::new("open").arg("-R").arg(path).spawn();
+    #[cfg(target_os = "windows")]
+    let result = Command::new("explorer.exe")
+        .arg(format!("/select,{}", path.display()))
+        .spawn();
+    #[cfg(all(unix, not(target_os = "macos")))]
+    let result = Command::new("xdg-open")
+        .arg(if path.is_dir() {
+            path
+        } else {
+            path.parent().unwrap_or(path)
+        })
+        .spawn();
+    result.map(|_| ()).map_err(|err| err.to_string())
+}
+
+#[tauri::command]
+fn reveal_download(app: tauri::AppHandle, path: Option<PathBuf>) -> Result<(), String> {
+    let root = match std::env::var_os("DOWNLOAD_DIR") {
+        Some(dir) => PathBuf::from(dir),
+        None => app
+            .path()
+            .home_dir()
+            .map_err(|e| e.to_string())?
+            .join("kelex-downloads"),
+    }
+    .canonicalize()
+    .map_err(|e| e.to_string())?;
+    let target = path
+        .unwrap_or_else(|| root.clone())
+        .canonicalize()
+        .map_err(|_| "The saved file is no longer in the download folder.")?;
+    if !target.starts_with(root) {
+        return Err("File is outside the download folder.".into());
+    }
+    show_in_folder(&target)
+}
+
+#[tauri::command]
+fn show_extension(app: tauri::AppHandle) -> Result<(), String> {
+    let dir = app
+        .path()
+        .resource_dir()
+        .map_err(|e| e.to_string())?
+        .join("extension");
+    if dir.join("manifest.json").is_file() {
+        return show_in_folder(&dir);
+    }
+    #[cfg(debug_assertions)]
+    {
+        let checkout = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../extension");
+        if checkout.join("manifest.json").is_file() {
+            return show_in_folder(&checkout);
         }
     }
+    Err("The browser extension folder is missing from this installation.".into())
+}
 
-    // Wait for the engine to come up. It falls back to PORT+1 if PORT is taken.
-    thread::spawn(move || {
-        let deadline = Instant::now() + STARTUP_TIMEOUT;
-        while Instant::now() < deadline {
-            for port in [DEFAULT_PORT, DEFAULT_PORT + 1] {
-                if healthy(port) {
-                    backend.resolve(Ok(format!("http://127.0.0.1:{port}")));
-                    return;
-                }
-            }
-            if let Some(child) = backend.child.lock().unwrap().as_mut() {
-                if let Ok(Some(status)) = child.try_wait() {
-                    backend.resolve(Err(format!(
-                        "The engine exited ({status}). See {}",
-                        log_file.display()
-                    )));
-                    return;
-                }
-            }
-            thread::sleep(Duration::from_millis(250));
+#[cfg(target_os = "macos")]
+fn set_dock_icon() {
+    use objc2::{AllocAnyThread, MainThreadMarker};
+    use objc2_app_kit::{NSApplication, NSImage};
+    use objc2_foundation::NSData;
+
+    if let Some(main_thread) = MainThreadMarker::new() {
+        let data = NSData::with_bytes(include_bytes!("../icons/icon.icns"));
+        if let Some(icon) = NSImage::initWithData(NSImage::alloc(), &data) {
+            // Supplying the image directly preserves its padding in the running Dock tile.
+            unsafe { NSApplication::sharedApplication(main_thread).setApplicationIconImage(Some(&icon)) };
         }
-        backend.resolve(Err(format!(
-            "The engine did not start within {}s. See {}",
-            STARTUP_TIMEOUT.as_secs(),
-            log_file.display()
-        )));
-    });
+    }
 }
 
 fn main() {
-    let backend = Arc::new(Backend::new());
-
     let app = tauri::Builder::default()
-        .manage(backend.clone())
-        .invoke_handler(tauri::generate_handler![backend_url])
-        .setup({
-            let backend = backend.clone();
-            move |app| {
-                let log_dir = app
-                    .path()
-                    .app_log_dir()
-                    .unwrap_or_else(|_| std::env::temp_dir().join("kelex"));
-                start_backend(backend, &log_dir);
-                Ok(())
-            }
-        })
+        .manage(Backend::default())
+        .invoke_handler(tauri::generate_handler![
+            backend_url,
+            reveal_download,
+            show_extension
+        ])
         .build(tauri::generate_context!())
         .expect("error while building Kelex");
 
-    app.run(move |_, event| {
+    app.run(|app, event| {
+        #[cfg(target_os = "macos")]
+        if let RunEvent::Ready = event {
+            set_dock_icon();
+        }
         if let RunEvent::Exit = event {
-            backend.stop();
+            app.state::<Backend>().stop();
         }
     });
 }

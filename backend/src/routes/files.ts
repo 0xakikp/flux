@@ -1,11 +1,11 @@
 import type { FastifyInstance } from 'fastify';
-import { readdir, stat, unlink, access } from 'fs/promises';
+import { downloadManager } from '../services/download-manager.js';
+import { readdir, lstat, stat, unlink, access } from 'fs/promises';
 import { createReadStream } from 'fs';
 import os from 'os';
 import { join, extname, resolve, sep } from 'path';
 
 const DOWNLOAD_DIR = process.env.DOWNLOAD_DIR || join(os.homedir(), 'kelex-downloads');
-const THUMB_DIR = join(DOWNLOAD_DIR, '.kelex', 'thumbnails');
 
 const mimeByExt: Record<string, string> = {
   '.mp4': 'video/mp4', '.mkv': 'video/x-matroska', '.webm': 'video/webm', '.avi': 'video/x-msvideo', '.mov': 'video/quicktime', '.m4v': 'video/mp4',
@@ -18,7 +18,7 @@ const mimeByExt: Record<string, string> = {
 function safePath(name: string): string | null {
   const root = resolve(DOWNLOAD_DIR);
   const target = resolve(root, name);
-  return target === root || target.startsWith(root + sep) ? target : null;
+  return target.startsWith(root + sep) && !target.slice(root.length + 1).split(sep).some(part => part.startsWith('.')) ? target : null;
 }
 
 const fileTypeMap: Record<string, string> = {
@@ -35,7 +35,9 @@ export async function fileRoutes(fastify: FastifyInstance) {
   fastify.get('/', async () => {
     const files: any[] = [];
 
-    // Walk one level deep so category folders (Videos/, Audio/, converted/, ...) are included
+    const torrentCategories = new Set(['Torrents', ...downloadManager.getAll()
+      .filter(job => job.type === 'torrent' || job.type === 'magnet').map(job => job.category)]);
+    // Torrents can contain a tree of files below their category.
     async function collect(dir: string, prefix: string) {
       let entries: string[];
       try {
@@ -47,9 +49,10 @@ export async function fileRoutes(fastify: FastifyInstance) {
         if (!prefix && entry === '.kelex') continue; // internal state dir
         const path = join(dir, entry);
         try {
-          const s = await stat(path);
+          const s = await lstat(path);
           if (s.isDirectory()) {
-            if (!prefix) await collect(path, entry); // descend one level
+            if (!prefix || torrentCategories.has(prefix.split('/')[0]))
+              await collect(path, prefix ? prefix + '/' + entry : entry);
           } else if (s.isFile()) {
             const ext = extname(entry).toLowerCase();
             files.push({
@@ -73,7 +76,7 @@ export async function fileRoutes(fastify: FastifyInstance) {
   // nested paths like "Videos/movie.mp4" since downloads land in category folders.
   fastify.get('/stream/*', async (request, reply) => {
     const name = (request.params as { '*': string })['*'];
-    const path = safePath(decodeURIComponent(name));
+    const path = safePath(name);
     if (!path) return reply.status(403).send({ error: 'Invalid path' });
 
     const s = await stat(path).catch(() => null);
@@ -108,22 +111,17 @@ export async function fileRoutes(fastify: FastifyInstance) {
     return reply.send(createReadStream(path));
   });
 
-  // Auto-extracted video thumbnails (written by the download manager on completion)
   fastify.get('/thumbnail/:id', async (request, reply) => {
     const { id } = request.params as { id: string };
     if (!/^[a-zA-Z0-9-]+$/.test(id)) return reply.status(400).send({ error: 'Invalid id' });
-    const path = join(THUMB_DIR, `${id}.jpg`);
-    try {
-      await access(path);
-      return reply.type('image/jpeg').send(createReadStream(path));
-    } catch {
-      return reply.status(404).send({ error: 'Thumbnail not found' });
-    }
+    const path = await downloadManager.getThumbnail(id);
+    if (!path) return reply.header('Cache-Control', 'no-store').status(404).send({ error: 'Thumbnail unavailable' });
+    return reply.type('image/jpeg').send(createReadStream(path));
   });
 
   fastify.get('/download/*', async (request, reply) => {
     const name = (request.params as { '*': string })['*'];
-    const decoded = decodeURIComponent(name);
+    const decoded = name;
     const path = safePath(decoded);
     if (!path) return reply.status(403).send({ error: 'Invalid path' });
     try {
@@ -136,7 +134,7 @@ export async function fileRoutes(fastify: FastifyInstance) {
 
   fastify.delete('/*', async (request, reply) => {
     const name = (request.params as { '*': string })['*'];
-    const decoded = decodeURIComponent(name);
+    const decoded = name;
     const path = safePath(decoded);
     if (!path) return reply.status(403).send({ error: 'Invalid path' });
     try {
