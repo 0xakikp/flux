@@ -1,0 +1,13 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 64 64">
+  <!-- Aperture: in physics, flux is what passes through a surface. A band passes through a ring:
+       over it on the way in, under it on the way out. -->
+  <defs>
+    <mask id="ring-cut"><rect width="64" height="64" fill="#fff"/><rect x="4" y="22" width="20" height="20" fill="#000"/></mask>
+    <mask id="band-cut"><rect width="64" height="64" fill="#fff"/><rect x="44" y="20" width="12" height="24" fill="#000"/></mask>
+  </defs>
+  <g transform="rotate(-30 32 32)">
+    <circle cx="32" cy="32" r="17" fill="none" stroke="currentColor" stroke-width="8" mask="url(#ring-cut)"/>
+    <rect x="2" y="28" width="60" height="8" fill="currentColor" mask="url(#band-cut)"/>
+    <rect x="10" y="28" width="12" height="8" fill="currentColor"/>
+  </g>
+</svg>
