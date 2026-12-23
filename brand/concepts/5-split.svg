@@ -1,0 +1,5 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 64 64" fill="currentColor">
+  <!-- Shift: a square cut on the diagonal with one half carried forward: a transfer in progress. -->
+  <path d="M10 14H40L10 44Z"/>
+  <path d="M54 20V50H24Z"/>
+</svg>

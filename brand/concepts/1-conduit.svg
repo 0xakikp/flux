@@ -1,0 +1,5 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 64 64" fill="currentColor">
+  <!-- Conduit: an F drawn as one bent channel, with the middle arm as a detached packet in transit. -->
+  <path d="M11 56V30A22 22 0 0 1 33 8H53V20H33A10 10 0 0 0 23 30V56Z"/>
+  <rect x="29" y="30" width="12" height="12"/>
+</svg>
