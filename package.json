@@ -1,6 +1,6 @@
 {
   "name": "flux-app",
-  "version": "2.3.0",
+  "version": "3.0.0",
   "description": "FLUX — Control the flow. Downloads, torrents, media processing and local automation.",
   "type": "module",
   "author": {

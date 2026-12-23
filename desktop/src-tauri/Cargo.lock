@@ -781,7 +781,7 @@ dependencies = [
 
 [[package]]
 name = "flux-desktop"
-version = "2.3.5"
+version = "3.0.0"
 dependencies = [
  "objc2",
  "objc2-app-kit",

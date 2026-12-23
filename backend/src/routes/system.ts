@@ -5,7 +5,8 @@ import os from 'os';
 import { join, extname } from 'path';
 import { downloadManager } from '../services/download-manager.js';
 
-import { checkExtractorUpdate } from '../utils/dependencies.js';
+import { checkExtractorUpdate, toolVersions } from '../utils/dependencies.js';
+import { engineVersion } from '../version.js';
 import { downloadRoot, env, stateDirNames } from '../utils/brand.js';
 
 const DOWNLOAD_DIR = downloadRoot();
@@ -42,6 +43,14 @@ async function walkSizes(dir: string, acc: Record<string, { bytes: number; count
 
 export async function systemRoutes(fastify: FastifyInstance) {
   fastify.post('/system/extractor/update', async () => checkExtractorUpdate());
+
+  fastify.get('/system/about', async () => ({
+    product: 'FLUX',
+    engine: engineVersion,
+    node: process.version.replace(/^v/, ''),
+    platform: process.platform + ' ' + process.arch,
+    tools: await toolVersions(),
+  }));
 
   fastify.get('/system/info', async () => {
     const totalMem = os.totalmem() / (1024 * 1024);

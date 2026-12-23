@@ -143,6 +143,39 @@ export async function resolveBinary(name: 'yt-dlp' | 'aria2c' | 'ffmpeg' | 'ffpr
   return (await fileExists(local)) ? local : name;
 }
 
+let tools: Promise<Record<'aria2c' | 'ytDlp' | 'ffmpeg', string | null>> | undefined;
+let toolsAt = 0;
+/** Versions of the helper tools that are already installed. Reads only; never downloads or updates. */
+export function toolVersions() {
+  if (tools && Date.now() - toolsAt < 10 * 60_000) return tools;
+  toolsAt = Date.now();
+  const read = async (path: string | null, args: string[], pattern: RegExp) => {
+    if (!path) return null;
+    try {
+      const { stdout } = await exec(path, args, { timeout: 8000, windowsHide: true });
+      return pattern.exec(stdout)?.[1] ?? (stdout.split('\n')[0].trim() || null);
+    } catch {
+      return null;
+    }
+  };
+  const installed = async (name: string) => {
+    const system = findSystemBinary(name);
+    if (system) return system;
+    const local = join(BIN_DIR, process.platform === 'win32' ? name + '.exe' : name);
+    return (await fileExists(local)) ? local : null;
+  };
+  tools = (async () => {
+    const extractor = (await fileExists(managedExtractor)) ? managedExtractor : findSystemBinary('yt-dlp');
+    const [aria2c, ytDlp, ffmpeg] = await Promise.all([
+      read(await installed('aria2c'), ['--version'], /aria2 version (\S+)/),
+      read(extractor, ['--version'], /^(\S+)/),
+      read(await installed('ffmpeg'), ['-version'], /ffmpeg version (\S+)/),
+    ]);
+    return { aria2c, ytDlp, ffmpeg };
+  })();
+  return tools;
+}
+
 export async function checkExtractorUpdate() {
   const current = await preferredExtractor();
   const result = await updateExtractor(current || undefined, true);

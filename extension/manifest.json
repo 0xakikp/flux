@@ -1,7 +1,7 @@
 {
   "manifest_version": 3,
   "name": "FLUX Capture",
-  "version": "2.3.0",
+  "version": "3.0.0",
   "description": "Send files, videos and detected streams from Brave, Chrome or Edge to FLUX.",
   "icons": {
     "16": "icons/icon16.png",

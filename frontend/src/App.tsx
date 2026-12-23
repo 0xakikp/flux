@@ -67,6 +67,8 @@ import { transferAction, useQueueSelection, type TransferAction } from './queueS
 import { useWorkspaceLayout, useViewport, clamp, type Column } from './layout';
 import { LayoutDialog } from './LayoutDialog';
 import { useTheme } from './theme';
+import { AboutDialog } from './About';
+import { FluxMark, FluxWordmark } from './brand';
 import { MediaStudio } from './MediaStudio';
 import './App.css';
 
@@ -145,7 +147,7 @@ function App() {
   const [filters, setFilters] = useState(false);
   const [fileType, setFileType] = useState('all');
   const [reviewSource, setReviewSource] = useState<Job | null>(null);
-  const [modal, setModal] = useState<'add' | 'settings' | 'extension' | 'layout' | null>(null);
+  const [modal, setModal] = useState<'add' | 'settings' | 'extension' | 'layout' | 'about' | null>(null);
   const [limitJob,setLimitJob]=useState<Job|null>(null);
   const [deletion, setDeletion] = useState<Job[] | null>(null);
   const [busy, setBusy] = useState('');
@@ -537,8 +539,8 @@ function App() {
       >
         <div className="topbar-inner" data-tauri-drag-region={isMacDesktop || undefined}>
           <div className="app-identity" data-tauri-drag-region={isMacDesktop || undefined}>
-            <img src="/favicon.svg" alt="" draggable={false} />
-            <strong>FLUX</strong>
+            <FluxMark size={18} />
+            <FluxWordmark height={10} />
           </div>
           <nav className="workspace-switch" aria-label="Workspaces">
             <button
@@ -1189,6 +1191,7 @@ function App() {
       {modal === 'settings' && (
         <Settings
           close={() => setModal(null)}
+          about={() => setModal('about')}
           notify={notify}
           config={config}
           tor={tor}
@@ -1198,6 +1201,7 @@ function App() {
         />
       )}
       {modal === 'extension' && <Integration close={() => setModal(null)} />}
+      {modal === 'about' && <AboutDialog close={() => setModal(null)} />}
       <footer className="statusbar" aria-label="Status bar">
         <span className="engine-state">
           <i className={'engine-dot' + (online ? ' on' : '')} />
