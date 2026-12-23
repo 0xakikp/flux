@@ -250,7 +250,7 @@ export async function showStatusLive(): Promise<void> {
     const url = await startInput('Enter magnet link or .torrent URL:');
     if (!url) return;
     try {
-      await apiPost('/api/v1/torrents/add', { url });
+      await apiPost('/api/v1/torrents/add', { magnet: url });
     } catch {
       // swallow
     }

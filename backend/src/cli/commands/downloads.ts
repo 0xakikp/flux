@@ -135,16 +135,16 @@ export async function addDownload(
 
 const CLEARABLE_STATUSES = ['queued', 'downloading', 'paused', 'completed', 'error', 'converting', 'seeding'] as const;
 
-export async function clearDownloads(status: string): Promise<void> {
+export async function clearDownloads(status: string, deleteFiles = false): Promise<void> {
   if (!CLEARABLE_STATUSES.includes(status as (typeof CLEARABLE_STATUSES)[number])) {
     console.log(chalk.red(`✕ Invalid status: ${status}`));
     console.log(chalk.gray(`  Allowed: ${CLEARABLE_STATUSES.join(', ')}`));
     return;
   }
 
-  const data = await apiPost('/api/v1/downloads/clear', { status });
+  const data = await apiPost('/api/v1/downloads/clear', { status, files: deleteFiles ? 'all' : 'keep' });
   console.log();
-  console.log(chalk.cyan(`🗑 Cleared ${data.cleared ?? 0} ${status} download${data.cleared === 1 ? '' : 's'}.`));
+  console.log(chalk.cyan(`🗑 Cleared ${data.cleared ?? 0} ${status} download${data.cleared === 1 ? '' : 's'}${deleteFiles ? ' and their files' : ' (files kept)'}.`));
   console.log();
 }
 
@@ -188,9 +188,9 @@ export async function retryDownload(id: string): Promise<void> {
   console.log(chalk.cyan(`↻ Retrying ${match?.filename || targetId}`));
 }
 
-export async function removeDownload(id: string): Promise<void> {
-  await apiDelete(`/api/v1/downloads/${id}`);
-  console.log(chalk.gray(`🗑 Removed ${id}`));
+export async function removeDownload(id: string, deleteFiles = false): Promise<void> {
+  await apiDelete(`/api/v1/downloads/${encodeURIComponent(id)}?files=${deleteFiles ? 'all' : 'keep'}`);
+  console.log(chalk.gray(`🗑 Removed ${id}${deleteFiles ? ' and its files' : ' (files kept)'}`));
 }
 
 export function inferType(url: string): string {

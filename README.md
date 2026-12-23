@@ -73,7 +73,7 @@ flx server stop                       # also: server start
 flx --help                            # every command and option
 ```
 
-> **Note:** `flx remove`, `flx rm` and `flx clear <status>` currently delete the downloaded files as well as the queue entries. The desktop app keeps files unless you ask it not to. Aligning the CLI with the app is tracked in [docs/KNOWN_ISSUES.md](docs/KNOWN_ISSUES.md).
+`flx remove <id>` and `flx clear <status>` remove queue entries and keep the downloaded files, like the desktop app. Add `--delete-files` to delete the files too. (Before 3.0 the CLI deleted files by default.)
 
 ## Pause, resume and recovery
 
@@ -94,11 +94,21 @@ The queue is saved under the download folder (`<downloads>/.flux/state.json`, or
 | `FLUX_MAX_RETRIES` | `3` | Automatic retries per failed transfer |
 | `FLUX_SEED_TIME` | `0` | Torrent seeding time in minutes |
 | `FLUX_MAX_UPLOAD` | `1K` | Torrent upload limit (aria2 format, e.g. `500K`) |
-| `FLUX_TOR_PROXY` | `socks5://127.0.0.1:9050` | Tor SOCKS address for Tor-routed transfers |
-| `FLUX_TOR_DEFAULT` | off | `true` routes every transfer through Tor |
+| `FLUX_TOR_PROXY` | `socks5h://127.0.0.1:9050` | Tor SOCKS address. `socks5h` resolves names through Tor, so lookups do not leak |
+| `FLUX_TOR_DEFAULT` | off | `true` routes every file and video transfer through Tor. Torrents are refused while it is on, because aria2 cannot send peer traffic through Tor |
+| `FLUX_AUTO_EXTRACT` | off | `true` unpacks downloaded archives next to them. Archives that contain links are left packed |
+| `FLUX_ALLOWED_ORIGINS` | none | Extra web origins allowed to call the engine, comma-separated (for example a dev server) |
 | `FLUX_DEFAULT_BROWSER` | none | Default browser for `--cookies-from-browser` |
 
 Every `FLUX_*` variable also accepts its earlier `KELEX_*` name.
+
+## Local safety
+
+- The engine binds to `127.0.0.1` and refuses to start on another address unless `FLUX_ALLOW_REMOTE=1` is set. It answers only requests addressed to this machine, and browser requests only from the desktop app, the extension and `FLUX_ALLOWED_ORIGINS`.
+- File routes stay inside the download folder, including through symbolic links.
+- On macOS, downloaded files get the quarantine attribute browsers set, so Gatekeeper checks a downloaded app before its first launch.
+- Engine state (`.flux/`) is private to your user account, written atomically, and backed up. An unreadable state file is kept aside, and the last good copy is loaded instead.
+- aria2 and curl ignore personal `~/.aria2/aria2.conf` and `~/.curlrc` files, and aria2 stops if the engine exits.
 
 ## Development
 

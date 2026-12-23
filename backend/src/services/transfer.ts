@@ -55,6 +55,8 @@ interface Transfer {
   ipv4: boolean;
   log: (line: string) => void;
   update: () => void;
+  /** A torrent finished and began seeding: its files are complete on disk. */
+  onSeeding?: () => void;
 }
 
 class ToolError extends Error {
@@ -231,6 +233,7 @@ function readAriaProgress(t: Transfer, line: string) {
   if (!m) return;
   const job = t.job;
   if (m[4]) {
+    if (job.status !== 'seeding') t.onSeeding?.();
     job.status = 'seeding';
     job.progress = 100;
   } else {
@@ -257,6 +260,9 @@ function readAriaProgress(t: Transfer, line: string) {
 async function aria(t: Transfer, torrent: boolean) {
   const { job } = t;
   const args = [
+    // Ignore a personal ~/.aria2/aria2.conf, and exit if the engine dies so no orphan keeps transferring.
+    '--no-conf=true',
+    '--stop-with-process=' + process.pid,
     '--continue=true',
     '--auto-file-renaming=false',
     '--file-allocation=none',
@@ -330,6 +336,7 @@ async function singleConnection(t: Transfer) {
   const partial = t.path + '.part';
   // aria2 may write segments out of order. Only resume curl's own contiguous partial.
   const args = [
+    '-q', // must come first: ignore a personal ~/.curlrc
     '--location',
     '--fail',
     '--silent',

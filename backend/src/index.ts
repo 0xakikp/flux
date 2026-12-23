@@ -3,7 +3,6 @@ import { engineVersion } from './version.js';
 import cors from '@fastify/cors';
 import websocket from '@fastify/websocket';
 import sensible from '@fastify/sensible';
-import staticPlugin from '@fastify/static';
 import { downloadRoutes } from './routes/downloads.js';
 import { youtubeRoutes } from './routes/youtube.js';
 import { torrentRoutes } from './routes/torrents.js';
@@ -15,45 +14,42 @@ import { settingsRoutes } from './routes/settings.js';
 import { downloadManager } from './services/download-manager.js';
 import { stopExports } from './services/media-studio.js';
 import { wsHandler } from './websocket/progress.js';
-import { downloadRoot, env } from './utils/brand.js';
+import { env } from './utils/brand.js';
+import { extraOrigins, isLoopbackAddress, loopbackHost, trustedOrigin } from './utils/access.js';
 
-const PORT = Number(process.env.PORT) || 3001;
+const PORT = Number(process.env.FLUX_PORT || process.env.PORT) || 3001;
 const HOST = process.env.HOST || '127.0.0.1';
+// The API has no authentication yet, so listening beyond loopback needs an explicit opt-in.
+const REMOTE = !isLoopbackAddress(HOST);
+if (REMOTE && env('ALLOW_REMOTE') !== '1') {
+  console.error(`Refusing to listen on ${HOST}: the FLUX Engine API is meant for this machine only. Set FLUX_ALLOW_REMOTE=1 to override.`);
+  process.exit(1);
+}
 
 async function main() {
 const app = Fastify({
   logger: true,
-  trustProxy: true,
+  // No proxy sits in front of the engine; never trust X-Forwarded-* headers.
+  trustProxy: false,
 });
 
-function localClient(origin: string) {
-  try {
-    const url = new URL(origin);
-    return ['chrome-extension:', 'moz-extension:'].includes(url.protocol) || origin === 'tauri://localhost' ||
-      (['http:', 'https:'].includes(url.protocol) && ['localhost', '127.0.0.1', '[::1]', 'tauri.localhost'].includes(url.hostname));
-  } catch { return false; }
-}
-
+const origins = extraOrigins();
 app.addHook('onRequest', async (request, reply) => {
-  if (request.headers.origin && !localClient(request.headers.origin)) {
+  if (!REMOTE && !loopbackHost(request.headers.host)) {
+    return reply.code(403).send({ error: 'The FLUX Engine only answers requests addressed to this machine.' });
+  }
+  if (request.headers.origin && !trustedOrigin(request.headers.origin, origins)) {
     return reply.code(403).send({ error: 'Open FLUX or use the browser extension.' });
   }
+  if (request.url.startsWith('/api/')) await downloadManager.ready;
 });
 await app.register(cors, {
-  origin: (origin, cb) => cb(null, !origin || localClient(origin)),
+  origin: (origin, cb) => cb(null, !origin || trustedOrigin(origin, origins)),
   methods: ['GET', 'HEAD', 'POST', 'PATCH', 'DELETE', 'OPTIONS'],
-  credentials: true,
 });
 
 await app.register(sensible);
 await app.register(websocket);
-
-// No UI is served here (the UI lives in the Tauri desktop app); this only enables
-// reply.sendFile() for the files API.
-await app.register(staticPlugin, {
-  root: downloadRoot(),
-  serve: false,
-});
 
 // WebSocket for real-time progress
 await app.register(async function (fastify) {

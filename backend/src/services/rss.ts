@@ -1,9 +1,9 @@
-import { mkdir, readFile, writeFile, rename } from 'fs/promises';
 import { join } from 'path';
-import { v4 as uuidv4 } from 'uuid';
+import { randomUUID } from 'node:crypto';
 import { logger } from '../utils/logger.js';
 import { downloadManager } from './download-manager.js';
 import { stateDir } from '../utils/brand.js';
+import { readJsonState, writeJsonDurably } from '../utils/durable.js';
 
 const STATE_DIR = stateDir();
 const RSS_FILE = join(STATE_DIR, 'rss.json');
@@ -108,8 +108,7 @@ class RssManager {
 
   private async loadState() {
     try {
-      const raw = await readFile(RSS_FILE, 'utf8');
-      const parsed = JSON.parse(raw) as Partial<RssState>;
+      const parsed = (await readJsonState<Partial<RssState>>(RSS_FILE, (d, m) => logger.error(d, m))) ?? {};
       if (Array.isArray(parsed.feeds)) {
         for (const f of parsed.feeds) this.feeds.set(f.id, f);
       }
@@ -133,7 +132,6 @@ class RssManager {
     if (!this.dirty) return;
     this.dirty = false;
     try {
-      await mkdir(STATE_DIR, { recursive: true });
       const seen: Record<string, string[]> = {};
       for (const [feedId, links] of this.seen.entries()) {
         seen[feedId] = [...links].slice(-MAX_SEEN_PER_FEED);
@@ -143,9 +141,7 @@ class RssManager {
         rules: [...this.rules.values()],
         seen,
       };
-      const tmp = `${RSS_FILE}.tmp`;
-      await writeFile(tmp, JSON.stringify(data, null, 2));
-      await rename(tmp, RSS_FILE);
+      await writeJsonDurably(RSS_FILE, data);
     } catch (err) {
       logger.error({ err }, 'Failed to save RSS state');
     }
@@ -168,7 +164,7 @@ class RssManager {
 
   addFeed(input: { name: string; url: string; checkIntervalMins?: number; enabled?: boolean }): RssFeed {
     const feed: RssFeed = {
-      id: uuidv4(),
+      id: randomUUID(),
       name: input.name,
       url: input.url,
       checkIntervalMins: input.checkIntervalMins ?? 60,
@@ -212,7 +208,7 @@ class RssManager {
 
   addRule(input: { pattern: string; feedId?: string; enabled?: boolean }): RssRule {
     const rule: RssRule = {
-      id: uuidv4(),
+      id: randomUUID(),
       pattern: input.pattern,
       feedId: input.feedId,
       enabled: input.enabled ?? true,

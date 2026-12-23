@@ -2,7 +2,7 @@ import type { FastifyInstance } from 'fastify';
 import { randomUUID } from 'node:crypto';
 import { createWriteStream } from 'node:fs';
 import { mkdtemp, rm } from 'node:fs/promises';
-import { basename, join, resolve } from 'node:path';
+import { basename, join } from 'node:path';
 import { tmpdir } from 'node:os';
 import { pipeline } from 'node:stream/promises';
 import type { Readable } from 'node:stream';
@@ -121,7 +121,7 @@ export async function convertRoutes(app: FastifyInstance) {
       throw app.httpErrors.badRequest(parsed.error.issues.map((i) => i.message).join('. '));
     const options = parsed.data;
     const s = options.sourceId ? get(options.sourceId) : undefined;
-    if (!s && !options.inputPath) throw app.httpErrors.badRequest('Choose a source file.');
+    if (!s) throw app.httpErrors.badRequest('Choose a source file.');
     if (s) s.uses++;
     const release = () => {
       if (s) {
@@ -130,8 +130,8 @@ export async function convertRoutes(app: FastifyInstance) {
       }
     };
     try {
-      const path = s?.path || resolve(options.inputPath!);
-      const info = s?.info || (await probe(path, basename(path)));
+      const path = s.path;
+      const info = s.info || (await probe(path, basename(path)));
       return reply.code(201).send(await startExport(path, info, options, release));
     } catch (err) {
       release();
