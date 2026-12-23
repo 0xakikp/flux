@@ -9,28 +9,43 @@ export function transferAction(job: Job): TransferAction | undefined {
   if (job.status === 'error') return 'retry';
 }
 
-export function useQueueSelection(items: Job[]) {
+/**
+ * Selection for the queue. Ids stay selected while a search or filter hides them,
+ * so clearing the search brings them back; only transfers that no longer exist are
+ * dropped. `selected` is the visible part, and every bulk action works on that alone.
+ */
+export function useQueueSelection(items: Job[], jobs: Job[]) {
   const [ids, setIds] = useState<Set<string> | null>(null);
   const anchor = useRef('');
   const selected = items.filter((job) => ids?.has(job.id));
   const all = items.length > 0 && selected.length === items.length;
+  const hidden = ids ? ids.size - selected.length : 0;
   useEffect(() => {
-    const visible = new Set(items.map((job) => job.id));
-    if (!visible.has(anchor.current)) anchor.current = '';
-    setIds((prev) => {
-      if (!prev || !visible.size) return null;
-      const kept = new Set([...prev].filter((id) => visible.has(id)));
-      if (kept.size === prev.size) return prev;
-      return kept.size ? kept : null;
-    });
+    if (!items.some((job) => job.id === anchor.current)) anchor.current = '';
   }, [items]);
+  useEffect(() => {
+    const known = new Set(jobs.map((job) => job.id));
+    setIds((prev) => {
+      if (!prev) return prev;
+      const kept = new Set([...prev].filter((id) => known.has(id)));
+      return kept.size === prev.size ? prev : kept;
+    });
+  }, [jobs]);
   function setSelecting(enabled: boolean) {
     anchor.current = '';
     setIds(enabled ? new Set() : null);
   }
+  /** Select or clear every visible transfer; selections hidden by a filter are left alone. */
   function selectAll(checked: boolean) {
     anchor.current = '';
-    setIds(new Set(checked ? items.map((job) => job.id) : []));
+    setIds((prev) => {
+      const next = new Set(prev);
+      for (const job of items) {
+        if (checked) next.add(job.id);
+        else next.delete(job.id);
+      }
+      return next;
+    });
   }
   function toggle(id: string, checked: boolean, range: boolean) {
     const start = range ? items.findIndex((job) => job.id === anchor.current) : -1;
@@ -55,5 +70,5 @@ export function useQueueSelection(items: Job[]) {
       return next.size ? next : null;
     });
   }
-  return { ids, selecting: ids !== null, selected, all, setSelecting, selectAll, toggle, deselect };
+  return { ids, selecting: ids !== null, selected, hidden, all, setSelecting, selectAll, toggle, deselect };
 }

@@ -42,7 +42,7 @@ function time(seconds: number) {
     .join(':');
 }
 function release(id?: string) {
-  if (id) void request('/convert/source/' + id, 'DELETE').catch(() => {});
+  if (id) void request('/convert/source/' + encodeURIComponent(id), 'DELETE').catch(() => {});
 }
 type Props = {
   jobs: Job[];
@@ -265,7 +265,7 @@ export function MediaStudio({ jobs, folder, seed, shortLink, showJob, active, sh
   const frameUrl = source?.video
     ? ticketedUrl(
         '/api/v1/convert/source/' +
-          source.id +
+          encodeURIComponent(source.id) +
           '/frame?at=' +
           Math.min(frameAt, Math.max(0, source.duration - 0.1)),
       )

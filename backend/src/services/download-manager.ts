@@ -10,6 +10,7 @@ import { logger } from '../utils/logger.js';
 import { downloadRoot, env, partialPrefix, stateDir, stateDirNames } from '../utils/brand.js';
 import { readJsonState, writeJsonDurably } from '../utils/durable.js';
 import { quarantine } from '../utils/quarantine.js';
+import { parseRate } from '../utils/rate.js';
 import type { BrowserCookie, Download, DownloadCreateInput } from '../models/download.js';
 import { broadcastProgress, broadcastRemoved } from '../websocket/progress.js';
 import { resolveBinary } from '../utils/dependencies.js';
@@ -661,23 +662,14 @@ class DownloadManager {
   }
 
   setSpeedLimit(limitStr: string): { limitBps: number; message: string } {
-    if (!limitStr || limitStr === '0' || limitStr === 'off' || limitStr === 'unlimited') {
+    const bps = parseRate(limitStr || 'off', 'M');
+    if (bps === null) throw new Error('Invalid speed limit format. Use e.g. 5M, 1.5M, 500K, or off');
+    if (bps === 0) {
       this.speedLimitBps = 0;
       this.saveState();
       return { limitBps: 0, message: 'Speed limit disabled (unlimited bandwidth)' };
     }
-    const match = limitStr.match(/^(\d+(?:\.\d+)?)\s*([kKmMgG])?[bB]?$/);
-    if (!match) {
-      throw new Error('Invalid speed limit format. Use e.g. 5M, 500K, or off');
-    }
-    const num = parseFloat(match[1]);
-    const unit = (match[2] || 'M').toUpperCase();
-    let bps = num;
-    if (unit === 'K') bps = num * 1024;
-    else if (unit === 'M') bps = num * 1024 * 1024;
-    else if (unit === 'G') bps = num * 1024 * 1024 * 1024;
-
-    this.speedLimitBps = Math.round(bps);
+    this.speedLimitBps = bps;
     this.saveState();
     return {
       limitBps: this.speedLimitBps,

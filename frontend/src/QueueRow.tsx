@@ -13,7 +13,7 @@ export interface RowEvents {
   inspect(id: string, button: HTMLButtonElement, keyboard: boolean): void;
   show(id: string): void;
   menu(job: Job, x: number, y: number): void;
-  action(path: string): void;
+  action(id: string, verb: string): void;
   reveal(job: Job): void;
   toggle(id: string, checked: boolean, shift: boolean): void;
 }
@@ -230,7 +230,7 @@ export const QueueRow = memo(function QueueRow({
             title={verb[0].toUpperCase() + verb.slice(1)}
             aria-label={verb + ' ' + job.filename}
             disabled={pendingRow || batchBusy}
-            onClick={() => events.action(job.id + '/' + verb)}
+            onClick={() => events.action(job.id, verb)}
           >
             <Control size={14} />
           </button>

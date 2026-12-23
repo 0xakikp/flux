@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState, type ReactNode } from 'react';
+import { useEffect, useId, useRef, useState, type ReactNode } from 'react';
 import {
   ArrowDownToLine,
   Check,
@@ -9,47 +9,61 @@ import {
   Trash2,
   X,
 } from 'lucide-react';
-import { isTauri, request, importTorrent } from './api';
+import { isTauri, jobPath, request, importTorrent } from './api';
 import { size, type Config, type Job } from './downloads';
 import { ConnectedBrowsers } from './Pairing';
+import { formatRate, parseRate } from './rate';
 
 export function Modal({
   title,
   icon,
   onClose,
+  dismissable = false,
   children,
 }: {
   title: string;
   icon: ReactNode;
   onClose: () => void;
+  /** Close on a click outside the dialog. Only for dialogs with nothing to lose. */
+  dismissable?: boolean;
   children: ReactNode;
 }) {
   const ref = useRef<HTMLDialogElement>(null);
+  const heading = useId();
+  const pressedOutside = useRef(false);
   useEffect(() => {
     const el = ref.current!;
     el.showModal();
     return () => el.close();
   }, []);
+  const outside = (e: { target: EventTarget; clientX: number; clientY: number }) => {
+    const el = ref.current;
+    if (!el || e.target !== el) return false;
+    const b = el.getBoundingClientRect();
+    return e.clientX < b.left || e.clientX > b.right || e.clientY < b.top || e.clientY > b.bottom;
+  };
   return (
     <dialog
       ref={ref}
       className="modal"
-      aria-labelledby="modal-heading"
+      aria-labelledby={heading}
       onCancel={(e) => {
         e.preventDefault();
         onClose();
       }}
+      onPointerDown={(e) => {
+        pressedOutside.current = dismissable && outside(e);
+      }}
       onClick={(e) => {
-        if (e.target === ref.current) {
-          const b = ref.current.getBoundingClientRect();
-          if (e.clientX < b.left || e.clientX > b.right || e.clientY < b.top || e.clientY > b.bottom)
-            onClose();
-        }
+        // A drag that starts inside (selecting text in a field) and ends outside
+        // must not close the dialog: both the press and the click have to be outside.
+        if (pressedOutside.current && outside(e)) onClose();
+        pressedOutside.current = false;
       }}
     >
       <header>
         <span className="dialog-icon">{icon}</span>
-        <h2 id="modal-heading">{title}</h2>
+        <h2 id={heading}>{title}</h2>
         <button className="icon-btn close" onClick={onClose} aria-label="Close dialog">
           <X size={18} />
         </button>
@@ -89,6 +103,9 @@ export function AddDownload({
   const [url, setUrl] = useState(source?.url || '');
   const [mode, setMode] = useState(shortLink || source?.type === 'youtube' ? 'youtube' : 'auto');
   const [remaining, setRemaining] = useState<string[]>([]);
+  // Closing while links are still waiting for review asks first instead of dropping them.
+  const [leaving, setLeaving] = useState(false);
+  const dismiss = () => (remaining.length ? setLeaving(true) : close());
   const [torrent, setTorrent] = useState<File | null>(null);
   const [quality, setQuality] = useState('best');
   const [format, setFormat] = useState('');
@@ -208,8 +225,30 @@ export function AddDownload({
       setBusy(false);
     }
   }
+  async function addRest() {
+    setBusy(true);
+    setError('');
+    try {
+      const data = await request<{ count?: number; skippedDuplicates?: number; id?: string }>(
+        '/downloads',
+        'POST',
+        { url: remaining.join('\n') },
+      );
+      notify(
+        data.count !== undefined
+          ? data.count + ' added · ' + data.skippedDuplicates + ' already queued'
+          : 'Download added to the queue.',
+      );
+      close();
+    } catch (err) {
+      setLeaving(false);
+      setError(String((err as Error).message));
+    } finally {
+      setBusy(false);
+    }
+  }
   return (
-    <Modal title={shortLink?'Download a Short or Reel':'New download'} icon={<Link2 size={21} />} onClose={close}>
+    <Modal title={shortLink?'Download a Short or Reel':'New download'} icon={<Link2 size={21} />} onClose={dismiss}>
       <form onSubmit={submit}>
         {mode === 'local' ? (
           <label>
@@ -364,20 +403,40 @@ export function AddDownload({
             {error}
           </p>
         )}
-        <footer>
-          <button className="btn" type="button" onClick={close}>
-            Cancel
-          </button>
-          <button
-            className="btn primary"
-            disabled={
-              busy || waiting || (mode === 'local' ? !torrent : !url.trim() || (route && !torrentLink && tor === false))
-            }
-          >
-            <ArrowDownToLine size={16} />
-            {busy ? 'Adding…' : resolved?.error ? 'Add with automatic detection' : 'Add download'}
-          </button>
-        </footer>
+        {leaving ? (
+          <div className="leave-review" role="alert">
+            <p>
+              {remaining.length === 1 ? '1 link has' : remaining.length + ' links have'} not been reviewed
+              yet.
+            </p>
+            <footer>
+              <button className="btn" type="button" autoFocus onClick={() => setLeaving(false)}>
+                Keep reviewing
+              </button>
+              <button className="btn" type="button" onClick={close}>
+                Discard {remaining.length === 1 ? 'it' : 'them'}
+              </button>
+              <button className="btn primary" type="button" disabled={busy} onClick={() => void addRest()}>
+                {busy ? 'Adding…' : 'Add without review'}
+              </button>
+            </footer>
+          </div>
+        ) : (
+          <footer>
+            <button className="btn" type="button" onClick={dismiss}>
+              Cancel
+            </button>
+            <button
+              className="btn primary"
+              disabled={
+                busy || waiting || (mode === 'local' ? !torrent : !url.trim() || (route && !torrentLink && tor === false))
+              }
+            >
+              <ArrowDownToLine size={16} />
+              {busy ? 'Adding…' : resolved?.error ? 'Add with automatic detection' : 'Add download'}
+            </button>
+          </footer>
+        )}
       </form>
     </Modal>
   );
@@ -457,9 +516,11 @@ export function Settings({
 }: DialogProps & { about: () => void; config: Config | null; tor: boolean | null; saved: (limit: number,highThroughput?: boolean, uploadLimit?:string) => void }) {
   const [updating, setUpdating] = useState(false);
   const [fast,setFast] = useState(config?.highThroughput ?? true);
-  const [uploadLimit,setUploadLimit]=useState(config?.uploadLimit === '0' ? 'off' : config?.uploadLimit || '1K');
-  const bps = config?.limitBps || 0;
-  const [limit, setLimit] = useState(bps ? String(bps / 1024) + 'K' : 'off');
+  const storedUpload = parseRate(config?.uploadLimit ?? '1K', '');
+  const [uploadLimit, setUploadLimit] = useState(
+    storedUpload === null ? config?.uploadLimit || '1K' : formatRate(storedUpload),
+  );
+  const [limit, setLimit] = useState(formatRate(config?.limitBps || 0));
   const [error, setError] = useState('');
   const [busy, setBusy] = useState(false);
   return (
@@ -467,11 +528,18 @@ export function Settings({
       <form
         onSubmit={async (e) => {
           e.preventDefault();
+          // A bare number means MB/s in both fields; the engine gets an explicit unit.
+          const down = parseRate(limit || 'off', 'M');
+          const up = config?.uploadLimit === undefined ? 0 : parseRate(uploadLimit || 'off', 'M');
+          if (down === null || up === null) {
+            setError('Use a limit such as 500K, 1.5M or off.');
+            return;
+          }
           setBusy(true);
           try {
             const result = await request<{ limitBps: number; highThroughput?:boolean; uploadLimit?:string }>('/system/speed-limit', 'POST', {
-              uploadLimit: config?.uploadLimit === undefined ? undefined : uploadLimit.trim(),
-              limit: limit.trim() || 'off',
+              uploadLimit: config?.uploadLimit === undefined ? undefined : formatRate(up),
+              limit: formatRate(down),
               highThroughput: config?.highThroughput === undefined ? undefined : fast,
             });
             saved(result.limitBps,result.highThroughput,result.uploadLimit);
@@ -495,7 +563,7 @@ export function Settings({
         {config?.uploadLimit !== undefined && <label>Torrent upload limit per transfer
           <input value={uploadLimit} onChange={e=>setUploadLimit(e.target.value)} />
         </label>}
-        <p className="hint">Use 500K, 2M or off. Applies when a transfer starts or resumes.</p>
+        <p className="hint">Use 500K, 1.5M, 2G or off; a number alone means MB/s. Applies when a transfer starts or resumes.</p>
         {config?.highThroughput !== undefined && <label>Bandwidth mode
           <select value={fast?'fast':'balanced'} onChange={e=>setFast(e.target.value==='fast')}>
             <option value="fast">Maximize throughput</option><option value="balanced">Balanced</option>
@@ -542,7 +610,7 @@ export function Settings({
 export function Integration({ close }: { close: () => void }) {
   const [error, setError] = useState('');
   return (
-    <Modal title="Browser extension" icon={<Puzzle size={21} />} onClose={close}>
+    <Modal title="Browser extension" icon={<Puzzle size={21} />} onClose={close} dismissable>
       <p className="dialog-intro">Send files and videos from Brave, Chrome or Edge to this queue.</p>
       <ol className="install-steps">
         <li>
@@ -592,7 +660,7 @@ export function TorrentLimits({job,close,notify}:DialogProps & {job:Job}) {
   const bytes=(s:string)=>s.trim()===''?null:Math.round(Number(s)*1024);
   return <Modal title="Torrent limits" icon={<SlidersHorizontal size={18}/>} onClose={close}>
     <form onSubmit={async e=>{e.preventDefault();setBusy(true);try {
-      await request('/downloads/'+job.id+'/limits','PATCH',{download:bytes(down),upload:bytes(up)});
+      await request(jobPath(job.id, 'limits'),'PATCH',{download:bytes(down),upload:bytes(up)});
       notify('Torrent limits saved. They apply on the next start or resume.');close();
     }catch(err){setError((err as Error).message);}finally{setBusy(false);}}}>
       <p className="hint">{job.filename}</p>

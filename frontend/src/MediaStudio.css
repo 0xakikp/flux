@@ -70,8 +70,11 @@ main[hidden] {
   min-width: 0;
 }
 .source-library select {
+  width: 100%;
+  padding: 8px 10px;
   background: transparent;
   border: none;
+  color: var(--text);
   font-size: 11px;
   max-width: 140px;
 }
@@ -171,7 +174,7 @@ main[hidden] {
   width: 100%;
   min-width: 0;
   height: 32px;
-  border: 1px solid var(--line);
+  border: 1px solid var(--control-line);
   border-radius: 5px;
   padding: 0 8px;
   background: var(--bg);

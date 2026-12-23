@@ -6,6 +6,37 @@
 - **Method:** I read the source only. I did not run the app and did not take profiler measurements. Every performance figure below is a **labeled estimate** derived from the code. Section 3.5 explains how to measure the real numbers with the new demo mode.
 - **Tools run:** `npx tsc -p tsconfig.app.json --noEmit` exited 0 with no diagnostics, and `npx oxlint src` exited 0 with no diagnostics. Both ran at `7e922ae`.
 
+## Remediation status (2026-12-24, `feat/kelex-next`)
+
+The findings below describe the code at `7e922ae` and are kept as written. This table records what changed since.
+
+| Finding | Status | Where |
+|---|---|---|
+| §0 perf 1: no virtualization | Fixed: windowing above 120 rows, fixed row height, index-based keyboard reveal | `virtualRows.ts`, `App.tsx` |
+| §0 perf 2: no event batching | Fixed: socket messages merged per animation frame (250 ms while hidden) | `downloads.ts` |
+| §0 perf 3: 5 s snapshot while the socket is healthy | Fixed: 30 s while the socket is open, 5 s otherwise | `downloads.ts` |
+| §1 memoized rows (step 2) | Done: `QueueRow` with `memo` and stable handlers | `QueueRow.tsx` |
+| §0 perf 4, §1 steps 4–6, job store (§3.3-2), summary pass (§3.3-4) | Open | |
+| Bug 1 / A11: backdrop closes every dialog | Fixed: only read-only dialogs close on the backdrop, and only when the press also started outside | `Dialogs.tsx` |
+| Bug 2: two "Download again" actions | Fixed: one shared function that adds a new record | `downloads.ts` |
+| Bug 3: "Download again" cannot reuse a browser session | Open | |
+| Bug 4: inspector jumps when its job finishes | Fixed: it stays on the job it is showing | `App.tsx` |
+| Bug 5: global busy flag, no request timeout | Fixed: per-transfer pending set; 15 s deadline (120 s for inspect, extractor, convert, torrent import) | `App.tsx`, `api.ts` |
+| Bug 6: filters drop selections | Fixed: hidden selections are kept and counted; actions apply to visible ones | `queueSelection.ts` |
+| Bug 7: non-functional compact setting | Fixed: the control is hidden in the desktop app, where it cannot apply; the stored value is kept | `LayoutDialog.tsx` |
+| Bug 8: Windows paths in Media Studio | Open (Windows not tested) | |
+| Bug 9: non-JSON responses | Fixed: one response parser for both envelopes | `api.ts` |
+| Bug 10: limit formatting and validators | Fixed: one parser on both sides, shown in the largest exact unit | `rate.ts`, `utils/rate.ts` |
+| Bug 11: review links discarded on cancel | Fixed: closing asks to keep reviewing, add the rest, or discard | `Dialogs.tsx` |
+| Bug 12: ids not URL-encoded | Fixed: `jobPath()` and `encodeURIComponent` everywhere | `api.ts` |
+| Bug 13: bare `select {` leak | Fixed: scoped to `.modal select` | `App.css` |
+| Bug 14: version drift | Fixed in the 3.0.0 version work | |
+| Bugs 15, 16 (CLI torrent, CLI remove deletes files) | Fixed in `362b9f4` | |
+| A9: `--faint` text and control borders | Fixed: text uses `--muted` (≥ 4.5:1); form fields use `--control-line` (≥ 3:1) | `index.css`, `App.css` |
+| A10: text below 11 px | Fixed: 10.5 px rules raised to 11 px | `App.css`, `Activity.css` |
+| A12: fixed `modal-heading` id | Fixed: `useId()` | `Dialogs.tsx` |
+| A1–A8, A13 | Open | |
+
 ---
 
 ## 0. Summary

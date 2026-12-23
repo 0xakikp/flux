@@ -44,6 +44,7 @@ import QueueTable from './QueueTable';
 import {
   categories,
   categoryNames,
+  downloadAgain,
   isActive,
   kind,
   labels,
@@ -55,7 +56,7 @@ import {
   views as navigation,
   type Job,
 } from './downloads';
-import { isMacDesktop, isTauri, request, reveal } from './api';
+import { isMacDesktop, isTauri, jobPath, request, reveal } from './api';
 import { demo } from './demo';
 import { transferAction, useQueueSelection, type TransferAction } from './queueSelection';
 import { useWorkspaceLayout, useViewport, clamp } from './layout';
@@ -218,21 +219,22 @@ function App() {
       clearTimeout(timer.current);
     };
   }, []);
-  async function action(path: string, method = 'POST', message?: string) {
-    const id = path.split('/')[0];
-    if (!begin(id)) {
+  /** POST `/downloads/<id>/<verb>`, or `/downloads/<verb>` for queue-wide verbs (id null). */
+  async function action(id: string | null, verb: string, method = 'POST', message?: string) {
+    const key = id ?? verb;
+    if (!begin(key)) {
       notify('Still working on that transfer.');
       return false;
     }
     try {
-      await request('/downloads/' + path, method);
+      await request(id === null ? '/downloads/' + verb : jobPath(id, verb), method);
       if (message) notify(message);
       return true;
     } catch (err) {
       notify((err as Error).message);
       return false;
     } finally {
-      end(id);
+      end(key);
     }
   }
 
@@ -257,9 +259,20 @@ function App() {
         ),
     [jobs, view, fileType, status, query, sort],
   );
-  const detailJob = items.find((job) => job.id === detail) ?? items.find(isActive) ?? items[0];
+  // With nothing picked, the inspector shows the first active transfer, and then stays
+  // on it when it finishes instead of jumping to whichever transfer is active next.
+  const [followed, setFollowed] = useState('');
+  const detailJob =
+    items.find((job) => job.id === detail) ??
+    items.find((job) => job.id === followed) ??
+    items.find(isActive) ??
+    items[0];
+  const fallbackId = detail ? '' : (detailJob?.id ?? '');
+  useEffect(() => {
+    if (fallbackId) setFollowed(fallbackId);
+  }, [fallbackId]);
   const inspecting = paneOpen && !!detailJob;
-  const selection = useQueueSelection(items);
+  const selection = useQueueSelection(items, jobs);
   const { selected } = selection;
   const removable = selected.filter((j) => j.status !== 'converting');
   const actionLabels = {
@@ -351,15 +364,13 @@ function App() {
       if (menuJob.status === 'completed' && menuJob.type !== 'convert')
         menuActions.push({
           label: 'Download again',
-          run: () => {
-            showJob(menuJob.id);
-            void action(menuJob.id + '/retry');
-          },
+          run: () =>
+            void downloadAgain(menuJob).then(showAdded, (err) => notify((err as Error).message)),
         });
       if (menuJob.status === 'queued')
         menuActions.push({
           label: 'Download next',
-          run: () => void action(menuJob.id + '/prioritize', 'POST', 'Moved to the front of the queue.'),
+          run: () => void action(menuJob.id, 'prioritize', 'POST', 'Moved to the front of the queue.'),
         });
       if (isTauri && menuJob.status === 'completed')
         menuActions.push({
@@ -375,7 +386,7 @@ function App() {
           run: () => {
             if (single) {
               showJob(menuJob.id);
-              void action(menuJob.id + '/' + verb);
+              void action(menuJob.id, verb);
             } else void batch(verb, eligible);
           },
         });
@@ -400,7 +411,7 @@ function App() {
         label: 'Copy activity log',
         run: async () => {
           try {
-            const { logs } = await request<{ logs: string[] }>('/downloads/' + menuJob.id + '/logs');
+            const { logs } = await request<{ logs: string[] }>(jobPath(menuJob.id, 'logs'));
             if (logs.length) await copyText(logs.join('\n'), 'Activity log copied.');
             else notify('No activity recorded in this session.');
           } catch (err) {
@@ -527,7 +538,7 @@ function App() {
       inspect,
       show: (id) => showJob(id, paneTab),
       menu: openMenu,
-      action: (path) => void action(path),
+      action: (id, verb) => void action(id, verb),
       reveal: (job) => void reveal(job.outputPath).catch((err) => notify(String(err))),
       toggle: (id, checked, shift) => selection.toggle(id, checked, shift),
     };
@@ -538,7 +549,7 @@ function App() {
       inspect: (id, button, keyboard) => rowHandlers.current!.inspect(id, button, keyboard),
       show: (id) => rowHandlers.current!.show(id),
       menu: (job, x, y) => rowHandlers.current!.menu(job, x, y),
-      action: (path) => rowHandlers.current!.action(path),
+      action: (id, verb) => rowHandlers.current!.action(id, verb),
       reveal: (job) => rowHandlers.current!.reveal(job),
       toggle: (id, checked, shift) => rowHandlers.current!.toggle(id, checked, shift),
     }),
@@ -715,7 +726,14 @@ function App() {
               </label>
               {selection.selecting ? (
                 <div className="selection-toolbar" role="group" aria-label="Selected transfer actions">
-                  <strong aria-live="polite">{selected.length} selected</strong>
+                  <strong aria-live="polite">
+                    {selected.length} selected
+                    {selection.hidden > 0 && (
+                      <span className="selection-hidden" title="Selected transfers the current search or filter hides. Actions here apply only to the visible ones.">
+                        {' '}· {selection.hidden} hidden
+                      </span>
+                    )}
+                  </strong>
                   <div className="selection-actions">
                     {(['pause', 'resume', 'retry'] as const).map((verb) => {
                       const count = selected.filter((j) => transferAction(j) === verb).length;
@@ -782,6 +800,7 @@ function App() {
                         onClick={() => {
                           if (fullQueue && verb !== 'retry')
                             void action(
+                              null,
                               verb + '-all',
                               'POST',
                               verb === 'pause' ? 'Queue paused.' : 'Paused downloads resumed.',

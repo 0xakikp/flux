@@ -175,6 +175,9 @@ test(
       ]);
       await until(async () => peers.includes(seedPort), Boolean, 'local seed announced');
       let server = await engine();
+      // The upload limit takes decimals like the download limit, stored in units aria2 accepts.
+      await request('/system/speed-limit','POST',{limit:'1.5M',uploadLimit:'1.5M'});
+      assert.equal((await request('/system/config')).uploadLimit,'1536K');
       await request('/system/speed-limit','POST',{limit:'off',uploadLimit:'480K'});
       assert.equal((await request('/system/config')).uploadLimit,'480K');
       const path = '/torrents/import?filename=fixture.torrent';
