@@ -1,4 +1,5 @@
 import Fastify from 'fastify';
+import { engineVersion } from './version.js';
 import cors from '@fastify/cors';
 import websocket from '@fastify/websocket';
 import sensible from '@fastify/sensible';
@@ -72,7 +73,7 @@ await app.register(settingsRoutes, { prefix: '/api/v1/settings' });
 // Health check
 // `service` stays 'kelex' for one release: browser extensions installed before the FLUX rename
 // only trust an engine that answers with that name. New clients accept 'flux' or 'kelex'.
-const health = { status: 'ok', service: 'kelex', product: 'flux', version: '2.3.0', queueBatch: true, torrentImport: true, browserHandoff: true, sourceInspection: true };
+const health = { status: 'ok', service: 'kelex', product: 'flux', version: engineVersion, queueBatch: true, torrentImport: true, browserHandoff: true, sourceInspection: true };
 app.get('/health', async () => health);
 app.get('/api/v1/health', async () => health);
 

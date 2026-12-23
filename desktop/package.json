@@ -1,6 +1,6 @@
 {
   "name": "flux-desktop",
-  "version": "2.3.5",
+  "version": "3.0.0",
   "private": true,
   "description": "FLUX desktop app (Tauri)",
   "type": "module",

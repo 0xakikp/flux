@@ -439,11 +439,12 @@ export function RemoveTransfers({
 
 export function Settings({
   close,
+  about,
   notify,
   config,
   tor,
   saved,
-}: DialogProps & { config: Config | null; tor: boolean | null; saved: (limit: number,highThroughput?: boolean, uploadLimit?:string) => void }) {
+}: DialogProps & { about: () => void; config: Config | null; tor: boolean | null; saved: (limit: number,highThroughput?: boolean, uploadLimit?:string) => void }) {
   const [updating, setUpdating] = useState(false);
   const [fast,setFast] = useState(config?.highThroughput ?? true);
   const [uploadLimit,setUploadLimit]=useState(config?.uploadLimit === '0' ? 'off' : config?.uploadLimit || '1K');
@@ -512,6 +513,9 @@ export function Settings({
           </p>
         )}
         <footer>
+          <button className="btn about-link" type="button" onClick={about}>
+            About FLUX
+          </button>
           <button className="btn" type="button" onClick={close}>
             Cancel
           </button>

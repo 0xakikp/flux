@@ -15,14 +15,29 @@
       } catch (e) {}
     </script>
     <style>
-      html { background: #000; }
+      html { background: #000; color: #ececef; }
       html[data-theme='graphite'] { background: #161618; }
-      html[data-theme='light'] { background: #fff; }
+      html[data-theme='light'] { background: #fff; color: #17171a; }
+      /* Startup identity. React replaces it on first render, so it never delays the app; it fades
+         in only if the engine takes more than a moment to answer. */
+      .boot { position: fixed; inset: 0; display: grid; place-items: center; opacity: 0; animation: boot-in 240ms ease-out 350ms forwards; }
+      .boot path:last-child { fill: #7aa5ff; animation: boot-flow 1.4s ease-in-out 600ms infinite; }
+      html[data-theme='light'] .boot path:last-child { fill: #2a62d8; }
+      @keyframes boot-in { to { opacity: 1; } }
+      @keyframes boot-flow { 50% { opacity: 0.35; } }
+      @media (prefers-reduced-motion: reduce) { .boot, .boot path:last-child { animation: none; opacity: 1; } }
     </style>
     <title>FLUX</title>
   </head>
   <body>
-    <div id="root"></div>
+    <div id="root">
+      <div class="boot" role="status" aria-label="Starting FLUX">
+        <svg width="40" height="40" viewBox="9 9 46 46" fill="currentColor" aria-hidden="true">
+          <path d="M10 54V40A30.5 30.5 0 0 1 40.5 9.5H54V18.5H40.5A21.5 21.5 0 0 0 19 40V54Z" />
+          <path d="M25 46V40A15.5 15.5 0 0 1 40.5 24.5H48V33.5H40.5A6.5 6.5 0 0 0 34 40V46Z" />
+        </svg>
+      </div>
+    </div>
     <script type="module" src="/src/main.tsx"></script>
   </body>
 </html>

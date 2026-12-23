@@ -1,4 +1,5 @@
 import { useEffect, useState } from 'react';
+import { isTauri } from './api';
 
 // Appearance is stored apart from the workspace layout so that resetting the layout keeps it.
 export type Theme = 'system' | 'obsidian' | 'graphite' | 'light';
@@ -28,6 +29,11 @@ export function applyTheme(theme: Theme) {
   root.dataset.theme = resolved;
   const bg = getComputedStyle(root).getPropertyValue('--bg').trim();
   document.querySelector('meta[name="theme-color"]')?.setAttribute('content', bg || '#000000');
+  // Native window parts (traffic lights, menus, scrollbars outside the page) follow the theme too.
+  if (isTauri)
+    void import('@tauri-apps/api/window')
+      .then(({ getCurrentWindow }) => getCurrentWindow().setTheme(resolved === 'light' ? 'light' : 'dark'))
+      .catch(() => undefined);
 }
 
 export function useTheme() {
