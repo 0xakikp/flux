@@ -7,7 +7,8 @@ Open problems in FLUX 3.0 development builds, newest first. Each links to the au
 | Issue | Impact | Status |
 | --- | --- | --- |
 | Killing the engine can leave yt-dlp, curl or FFmpeg running (aria2 now exits with the engine) | A transfer can continue after a crash | Planned: process groups |
-| Site passwords for video sites are stored unencrypted (owner-only file) and passed to yt-dlp as arguments | Other local users can see them in `ps` | Planned: Keychain storage and a private config file |
+| Site passwords for video sites are stored unencrypted, in an owner-only file | Readable by anything running as your account | Planned: Keychain storage |
+| Pairing trusts the engine that answers when the extension pairs | A program squatting on port 3001 while FLUX is closed could pose as FLUX during pairing | Pair while FLUX is open; allow only codes you started |
 | Dead magnets and seeding torrents hold queue slots indefinitely | Other transfers wait | Planned |
 | After a restart the queue resumes newest-first | Surprising order | Planned |
 | Speed limits apply per transfer; changes do not reach running transfers | Limits behave differently from what the CLI describes | Planned (needs aria2 RPC) |
@@ -30,7 +31,7 @@ Open problems in FLUX 3.0 development builds, newest first. Each links to the au
 
 ## Engine API hardening
 
-The engine listens on loopback only, answers only requests addressed to this machine, and accepts browser requests only from FLUX's own origins. Authentication of local clients (the app, the CLI and the extension) is in progress. The full security review will be published with that change.
+The engine listens on loopback only, answers only requests addressed to this machine, and requires a token on every request. The remediation status of each finding is in [`SECURITY_REVIEW.md`](SECURITY_REVIEW.md).
 
 ## Fixed in 3.0 development
 
@@ -44,5 +45,8 @@ The engine listens on loopback only, answers only requests addressed to this mac
 - `flx torrent` sent the wrong field and always failed.
 - Rejected links (for example a torrent with Tor on) returned a server error instead of a clear message.
 - Vulnerable dependency versions (`npm audit` is clean for the engine and the interface).
+- Any program or account on the machine could control the engine, and clients trusted whatever answered on port 3001. Every request now needs a token, clients verify the engine before sending it, and the extension pairs with a code.
+- Site passwords were passed to yt-dlp on the command line.
+- Stopping the engine could hang while a refused WebSocket connection stayed open.
 
-Sources: [`audit/ENGINE_AUDIT.md`](audit/ENGINE_AUDIT.md), [`audit/FRONTEND_AUDIT.md`](audit/FRONTEND_AUDIT.md), [`audit/FEATURE_INVENTORY.md`](audit/FEATURE_INVENTORY.md) and the security review.
+Sources: [`audit/ENGINE_AUDIT.md`](audit/ENGINE_AUDIT.md), [`audit/FRONTEND_AUDIT.md`](audit/FRONTEND_AUDIT.md), [`audit/FEATURE_INVENTORY.md`](audit/FEATURE_INVENTORY.md) and [`SECURITY_REVIEW.md`](SECURITY_REVIEW.md).

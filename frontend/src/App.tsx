@@ -68,6 +68,7 @@ import { useWorkspaceLayout, useViewport, clamp, type Column } from './layout';
 import { LayoutDialog } from './LayoutDialog';
 import { useTheme } from './theme';
 import { AboutDialog } from './About';
+import { PairingPrompt } from './Pairing';
 import { FluxMark, FluxWordmark } from './brand';
 import { MediaStudio } from './MediaStudio';
 import './App.css';
@@ -1202,6 +1203,7 @@ function App() {
       )}
       {modal === 'extension' && <Integration close={() => setModal(null)} />}
       {modal === 'about' && <AboutDialog close={() => setModal(null)} />}
+      <PairingPrompt notify={notify} />
       <footer className="statusbar" aria-label="Status bar">
         <span className="engine-state">
           <i className={'engine-dot' + (online ? ' on' : '')} />

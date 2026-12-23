@@ -11,6 +11,7 @@ import {
 } from 'lucide-react';
 import { isTauri, request, importTorrent } from './api';
 import { size, type Config, type Job } from './downloads';
+import { ConnectedBrowsers } from './Pairing';
 
 export function Modal({
   title,
@@ -551,9 +552,13 @@ export function Integration({ close }: { close: () => void }) {
           Choose <b>Load unpacked</b> and select the FLUX <b>extension</b> folder.
         </li>
         <li>
+          Open the extension and choose <b>Connect to FLUX</b>. Allow the request here when its code matches.
+        </li>
+        <li>
           Hover over a playing video and click <b>Download with FLUX</b>, or open the extension to choose a detected source. In extension settings, enable <b>Capture file links</b> to send file clicks to the desktop queue.
         </li>
       </ol>
+      <ConnectedBrowsers />
       {error && <p className="form-error">{error}</p>}
       <footer>
         {isTauri && (

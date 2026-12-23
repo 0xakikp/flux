@@ -1,7 +1,7 @@
 import WebSocket from 'ws';
 import chalk from 'chalk';
 import readline from 'node:readline';
-import { API_BASE } from '../client.js';
+import { API_BASE, authHeaders, verifyEngine } from '../client.js';
 import { header, statusColors, statusEmojis, formatSize, formatSpeed, progressBar } from '../styles.js';
 import type { Download } from '../types.js';
 
@@ -37,8 +37,9 @@ function render(downloads: Download[]) {
 }
 
 export async function watchDownloads(): Promise<void> {
+  await verifyEngine(); // before the token goes out on the socket
   const wsUrl = API_BASE.replace(/^http/, 'ws') + '/ws/progress';
-  const ws = new WebSocket(wsUrl);
+  const ws = new WebSocket(wsUrl, { headers: authHeaders() });
   const downloads = new Map<string, Download>();
 
   return new Promise((resolve, reject) => {

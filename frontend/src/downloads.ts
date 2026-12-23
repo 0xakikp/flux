@@ -234,6 +234,8 @@ export function useEngine(onAdded: (id:string)=>void) {
         if (msg.type === 'download.removed') {
           changes?.set(msg.data.id, null);
           setJobs((list) => list.filter((j) => j.id !== msg.data.id));
+        } else if (msg.type === 'pair.request' && msg.data?.id) {
+          window.dispatchEvent(new CustomEvent('flux:pair-request', { detail: msg.data }));
         } else if (msg.type === 'download.progress' && msg.data?.id) {
           const updated = msg.data as Job;
           if (msg.created) added(updated.id);

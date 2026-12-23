@@ -1,5 +1,6 @@
 // Build the backend first. Uses actual FFmpeg, ffprobe and a disposable FLUX engine.
 import test from 'node:test';
+import { authEnv } from './auth-env.mjs';
 import assert from 'node:assert/strict';
 import { spawn, execFileSync } from 'node:child_process';
 import { createServer } from 'node:net';
@@ -43,7 +44,7 @@ test(
     await new Promise((r) => socket.close(r));
     const api = 'http://127.0.0.1:' + port + '/api/v1';
     const child = spawn(process.execPath, ['backend/dist/index.js'], {
-      env: { ...process.env, HOME: dir, DOWNLOAD_DIR: dir, PORT: String(port), HOST: '127.0.0.1' },
+      env: { ...process.env, ...authEnv, HOME: dir, DOWNLOAD_DIR: dir, PORT: String(port), HOST: '127.0.0.1' },
       stdio: 'ignore',
     });
     t.after(async () => {

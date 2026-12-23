@@ -1,4 +1,4 @@
-import Fastify from 'fastify';
+import Fastify, { type FastifyRequest } from 'fastify';
 import { engineVersion } from './version.js';
 import cors from '@fastify/cors';
 import websocket from '@fastify/websocket';
@@ -13,13 +13,19 @@ import { rssRoutes } from './routes/rss.js';
 import { settingsRoutes } from './routes/settings.js';
 import { downloadManager } from './services/download-manager.js';
 import { stopExports } from './services/media-studio.js';
-import { wsHandler } from './websocket/progress.js';
+import { broadcast, wsHandler } from './websocket/progress.js';
+import { clientRoutes } from './routes/clients.js';
+import { allowed, identify, initAuth, onPairingRequest, proof, ticketRoute, validTicket } from './utils/auth.js';
 import { env } from './utils/brand.js';
 import { extraOrigins, isLoopbackAddress, loopbackHost, trustedOrigin } from './utils/access.js';
 
+const isPublic = (method: string, path: string) =>
+  (method === 'GET' && (path === '/health' || path === '/api/v1/health' || /^\/api\/v1\/pair\/[0-9a-f]{32}$/.test(path))) ||
+  (method === 'POST' && path === '/api/v1/pair');
+
 const PORT = Number(process.env.FLUX_PORT || process.env.PORT) || 3001;
 const HOST = process.env.HOST || '127.0.0.1';
-// The API has no authentication yet, so listening beyond loopback needs an explicit opt-in.
+// The API is for this machine. Listening beyond loopback needs an explicit opt-in.
 const REMOTE = !isLoopbackAddress(HOST);
 if (REMOTE && env('ALLOW_REMOTE') !== '1') {
   console.error(`Refusing to listen on ${HOST}: the FLUX Engine API is meant for this machine only. Set FLUX_ALLOW_REMOTE=1 to override.`);
@@ -27,8 +33,15 @@ if (REMOTE && env('ALLOW_REMOTE') !== '1') {
 }
 
 async function main() {
+await initAuth();
+onPairingRequest((request) => broadcast('pair.request', request));
 const app = Fastify({
-  logger: true,
+  logger: {
+    // Query strings can carry media tickets, and URLs can carry signed links: log paths only.
+    serializers: {
+      req: (req) => ({ method: req.method, url: req.url.split('?')[0], remotePort: req.socket?.remotePort }),
+    },
+  },
   // No proxy sits in front of the engine; never trust X-Forwarded-* headers.
   trustProxy: false,
 });
@@ -41,11 +54,31 @@ app.addHook('onRequest', async (request, reply) => {
   if (request.headers.origin && !trustedOrigin(request.headers.origin, origins)) {
     return reply.code(403).send({ error: 'Open FLUX or use the browser extension.' });
   }
-  if (request.url.startsWith('/api/')) await downloadManager.ready;
+});
+// A refused WebSocket upgrade (no ticket, wrong Host, unknown path) is answered over a raw socket
+// that the HTTP server no longer tracks. Close it, or it stays open and blocks shutdown.
+app.addHook('onResponse', async (request, reply) => {
+  if (request.headers.upgrade && reply.statusCode !== 101) request.raw.socket?.destroy();
 });
 await app.register(cors, {
   origin: (origin, cb) => cb(null, !origin || trustedOrigin(origin, origins)),
   methods: ['GET', 'HEAD', 'POST', 'PATCH', 'DELETE', 'OPTIONS'],
+});
+// After CORS, so a browser client can read why it was refused.
+app.addHook('onRequest', async (request, reply) => {
+  if (request.method !== 'OPTIONS') {
+    const path = request.url.split('?')[0];
+    if (!isPublic(request.method, path)) {
+      const who = identify(request.headers.authorization, request.headers.origin);
+      if (who) {
+        if (!allowed(who.scope, request.method, path))
+          return reply.code(403).send({ error: 'This connection can send links to FLUX, but not change its settings or files.' });
+      } else if (!(request.method === 'GET' && ticketRoute(path) && validTicket((request.query as { t?: string })?.t))) {
+        return reply.code(401).send({ error: 'Connect to FLUX first.', auth: 'token' });
+      }
+    }
+  }
+  if (request.url.startsWith('/api/')) await downloadManager.ready;
 });
 
 await app.register(sensible);
@@ -65,13 +98,20 @@ await app.register(systemRoutes, { prefix: '/api/v1' });
 await app.register(fileRoutes, { prefix: '/api/v1/files' });
 await app.register(rssRoutes, { prefix: '/api/v1/rss' });
 await app.register(settingsRoutes, { prefix: '/api/v1/settings' });
+await app.register(clientRoutes, { prefix: '/api/v1' });
 
 // Health check
 // `service` stays 'kelex' for one release: browser extensions installed before the FLUX rename
 // only trust an engine that answers with that name. New clients accept 'flux' or 'kelex'.
-const health = { status: 'ok', service: 'kelex', product: 'flux', version: engineVersion, queueBatch: true, torrentImport: true, browserHandoff: true, sourceInspection: true };
-app.get('/health', async () => health);
-app.get('/api/v1/health', async () => health);
+// `auth: 'token'` tells clients to send a token, and to check `proof` first (see utils/auth.ts).
+const health = { status: 'ok', service: 'kelex', product: 'flux', version: engineVersion, queueBatch: true, torrentImport: true, browserHandoff: true, sourceInspection: true, auth: 'token' };
+const answerHealth = async (request: FastifyRequest) => {
+  const { challenge, client } = request.query as { challenge?: string; client?: string };
+  if (!challenge) return health;
+  return { ...health, proof: proof(challenge, request.socket.localPort ?? 0, client) ?? null };
+};
+app.get('/health', answerHealth);
+app.get('/api/v1/health', answerHealth);
 
 try {
   await app.listen({ port: PORT, host: HOST });
@@ -100,7 +140,8 @@ async function shutdown(reason: string) {
   try {
     await stopExports();
     await downloadManager.shutdown();
-    await app.close();
+    // Never let a lingering connection keep the engine alive after it was asked to stop.
+    await Promise.race([app.close(), new Promise((resolve) => setTimeout(resolve, 3000).unref())]);
   } catch (err) {
     app.log.error(err);
   }

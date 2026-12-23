@@ -1,6 +1,6 @@
 import { useState } from 'react';
 import { Archive, File, FileImage, FileText, Film, Magnet, AudioLines } from 'lucide-react';
-import { apiUrl } from './api';
+import { mediaUrl } from './api';
 import { kind, type Job } from './downloads';
 
 const covers = {
@@ -30,8 +30,8 @@ export default function FilePreview({ job, large = false }: { job: Job; large?: 
   const ext = job.filename.match(/\.([a-z0-9]{1,5})$/i)?.[1].toUpperCase() || fallback;
   const hasImage = job.status === 'completed' && (category === 'Videos' || category === 'Images');
   const source =
-    apiUrl('/api/v1/files/thumbnail/' + encodeURIComponent(job.id)) +
-    '?v=' +
+    mediaUrl('/api/v1/files/thumbnail/' + encodeURIComponent(job.id)) +
+    '&v=' +
     encodeURIComponent(job.completedAt || job.createdAt) +
     (job.thumbnailPath ? '&ready=1' : '');
   return (

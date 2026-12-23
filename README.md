@@ -98,6 +98,7 @@ The queue is saved under the download folder (`<downloads>/.flux/state.json`, or
 | `FLUX_TOR_DEFAULT` | off | `true` routes every file and video transfer through Tor. Torrents are refused while it is on, because aria2 cannot send peer traffic through Tor |
 | `FLUX_AUTO_EXTRACT` | off | `true` unpacks downloaded archives next to them. Archives that contain links are left packed |
 | `FLUX_ALLOWED_ORIGINS` | none | Extra web origins allowed to call the engine, comma-separated (for example a dev server) |
+| `FLUX_TOKEN` | none | Use this token instead of `~/.flux/engine-token`. For tests and development; the app reads the file |
 | `FLUX_DEFAULT_BROWSER` | none | Default browser for `--cookies-from-browser` |
 
 Every `FLUX_*` variable also accepts its earlier `KELEX_*` name.
@@ -105,9 +106,12 @@ Every `FLUX_*` variable also accepts its earlier `KELEX_*` name.
 ## Local safety
 
 - The engine binds to `127.0.0.1` and refuses to start on another address unless `FLUX_ALLOW_REMOTE=1` is set. It answers only requests addressed to this machine, and browser requests only from the desktop app, the extension and `FLUX_ALLOWED_ORIGINS`.
+- Every request needs a token. The app and `flx` read it from `~/.flux/engine-token`, which only your account can read. Before sending it, they check that the engine on the port really holds it, so another program listening on 3001 learns nothing.
+- The browser extension connects by pairing: choose **Connect to FLUX** in the extension, then allow the request in FLUX (or with `flx clients approve <code>`) when the codes match. A paired extension can add downloads and pause, resume or retry them, nothing else. See and disconnect browsers under **Browser extension** in the app, or with `flx clients`.
 - File routes stay inside the download folder, including through symbolic links.
 - On macOS, downloaded files get the quarantine attribute browsers set, so Gatekeeper checks a downloaded app before its first launch.
 - Engine state (`.flux/`) is private to your user account, written atomically, and backed up. An unreadable state file is kept aside, and the last good copy is loaded instead.
+- Site logins reach yt-dlp through a private options file, never the command line.
 - aria2 and curl ignore personal `~/.aria2/aria2.conf` and `~/.curlrc` files, and aria2 stops if the engine exits.
 
 ## Development
@@ -115,6 +119,14 @@ Every `FLUX_*` variable also accepts its earlier `KELEX_*` name.
 ```bash
 npm test                              # engine, extension and UI tests (temporary folders, loopback sources only)
 cd frontend && npm run dev            # UI in a browser against a running engine
+```
+
+For UI work in a browser, give the engine and Vite the same development token and allow the dev origin:
+
+```bash
+export FLUX_TOKEN=$(openssl rand -hex 32)
+(cd backend && FLUX_ALLOWED_ORIGINS=http://localhost:5173 npm run dev) &
+(cd frontend && VITE_FLUX_TOKEN=$FLUX_TOKEN npm run dev)
 ```
 
 Open the UI with `?demo` for a synthetic queue in development builds (`?demo=1000` for a large one, `?demo=empty`, `?demo=offline`). Demo data never reaches production builds.

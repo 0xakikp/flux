@@ -48,3 +48,10 @@ export function broadcastRemoved(id: string) {
     if (socket.readyState === 1) socket.send(message);
   }
 }
+
+export function broadcast(type: string, data: unknown) {
+  const message = JSON.stringify({ type, data });
+  for (const { socket } of clients) {
+    if (socket.readyState === 1) socket.send(message);
+  }
+}

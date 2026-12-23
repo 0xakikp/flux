@@ -1,6 +1,6 @@
 import WebSocket from 'ws';
 import chalk from 'chalk';
-import { API_BASE, api, apiPost } from '../client.js';
+import { API_BASE, api, apiPost, authHeaders, verifyEngine } from '../client.js';
 import { box, statusColors, statusEmojis, formatSize, formatSpeed, progressBar, brand } from '../styles.js';
 import type { Download } from '../types.js';
 
@@ -317,8 +317,9 @@ export async function showStatusLive(): Promise<void> {
   }, 1000);
 
   // WebSocket for instant updates
+  await verifyEngine(); // before the token goes out on the socket
   const wsUrl = API_BASE.replace(/^http/, 'ws') + '/ws/progress';
-  const ws = new WebSocket(wsUrl);
+  const ws = new WebSocket(wsUrl, { headers: authHeaders() });
 
   ws.on('message', (data: Buffer) => {
     try {
