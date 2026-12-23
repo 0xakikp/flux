@@ -1,0 +1,264 @@
+// One queue row. Memoized: a progress update re-renders only the row whose transfer changed.
+import { Fragment, memo, type MouseEvent as ReactMouseEvent, type ReactNode } from 'react';
+import { ArrowUp, FolderOpen, MoreHorizontal, Pause, Play, RotateCw } from 'lucide-react';
+import { isTauri } from './api';
+import { diagnosis, host, isActive, labels, remaining, size, speed, type Job } from './downloads';
+import FilePreview, { FileIcon } from './FilePreview';
+import type { Column } from './layout';
+import { transferAction } from './queueSelection';
+
+/** Stable callbacks, so rows do not re-render when the parent does. */
+export interface RowEvents {
+  pick(job: Job, event: ReactMouseEvent): boolean;
+  inspect(id: string, button: HTMLButtonElement, keyboard: boolean): void;
+  show(id: string): void;
+  menu(job: Job, x: number, y: number): void;
+  action(path: string): void;
+  reveal(job: Job): void;
+  toggle(id: string, checked: boolean, shift: boolean): void;
+}
+
+const isTorrent = (job: Job) => job.type === 'torrent' || job.type === 'magnet';
+// "22.3 / 572.2 MB" when both sides share a unit, otherwise "512 KB / 1.2 GB".
+function sizePair(done: number, total: number) {
+  const [a, unitA] = size(done).split(' ');
+  const whole = size(total);
+  return unitA === whole.split(' ')[1] ? a + ' / ' + whole : size(done) + ' / ' + whole;
+}
+function rowNote(job: Job) {
+  if (job.status === 'error' && job.error) return diagnosis(job.error).split('. ')[0];
+  if (isTorrent(job) && isActive(job))
+    return (
+      (job.seeds ?? '—') + ' seeds · ' + (job.leechers ?? '—') + ' est. leechers · ' +
+      (job.peers ?? '—') + ' connections'
+    );
+  if (job.type === 'convert') return 'Media Studio';
+  return '';
+}
+
+export const QueueRow = memo(function QueueRow({
+  job,
+  columns,
+  thumbnails,
+  hidden,
+  selecting,
+  selected,
+  current,
+  inspecting,
+  expanded,
+  menuOpen,
+  pendingRow,
+  batchBusy,
+  events,
+}: {
+  job: Job;
+  columns: Column[];
+  thumbnails: boolean;
+  hidden: Column[];
+  selecting: boolean;
+  selected: boolean;
+  current: boolean;
+  inspecting: boolean;
+  expanded: boolean;
+  menuOpen: boolean;
+  pendingRow: boolean;
+  batchBusy: boolean;
+  events: RowEvents;
+}) {
+  const pct = Math.min(100, Math.max(0, job.progress || 0));
+  const verb = transferAction(job);
+  const Control = verb === 'pause' ? Pause : verb === 'retry' ? RotateCw : Play;
+  const note = rowNote(job);
+  const left = remaining(job);
+  const total = job.size > 0 && job.status !== 'completed';
+  const cells: Record<Column, ReactNode> = {
+    name: (
+      <div className="selectable-file">
+        {selecting && (
+          <label className="row-check">
+            <input
+              type="checkbox"
+              aria-label={'Select ' + job.filename}
+              disabled={batchBusy}
+              checked={selected}
+              onChange={(e) =>
+                events.toggle(
+                  job.id,
+                  e.currentTarget.checked,
+                  (e.nativeEvent as MouseEvent).shiftKey,
+                )
+              }
+            />
+          </label>
+        )}
+        <button
+          className="file-cell"
+          aria-controls={inspecting ? 'transfer-inspector' : undefined}
+          aria-expanded={expanded}
+          onClick={(e) => {
+            if (!events.pick(job, e)) events.inspect(job.id, e.currentTarget, e.detail === 0);
+          }}
+        >
+          {thumbnails ? <FilePreview job={job} /> : <FileIcon job={job} />}
+          <span className="file-info">
+            <span className="file-line">
+              <strong title={job.filename + '\n' + (job.importedTorrent ? 'Imported torrent' : host(job.url))}>
+                {job.filename}
+              </strong>
+              {note && (
+                <small
+                  className={job.status === 'error' ? 'note-error' : undefined}
+                  title={job.error ? diagnosis(job.error) : note}
+                >
+                  {note}
+                </small>
+              )}
+            </span>
+            <span className="row-compact-stats">
+              {[
+                !hidden.includes('received') &&
+                  (total ? sizePair(job.downloaded, job.size) : size(job.downloaded)),
+                !hidden.includes('progress') && Math.round(pct) + '%',
+                !hidden.includes('speed') &&
+                  job.status === 'downloading' &&
+                  '↓ ' + speed(job.speed),
+                !hidden.includes('speed') &&
+                  isActive(job) &&
+                  job.uploadSpeed !== undefined &&
+                  '↑ ' + speed(job.uploadSpeed),
+              ]
+                .filter(Boolean)
+                .join(' · ')}
+            </span>
+          </span>
+        </button>
+      </div>
+    ),
+    status: (
+      <span
+        className={'status ' + job.status}
+        title={job.error ? diagnosis(job.error) : job.eta}
+      >
+        <i />
+        {job.status === 'queued' && job.eta === 'Retrying'
+          ? 'Retrying'
+          : labels[job.status]}
+      </span>
+    ),
+    received: (
+      <span
+        className="cell-num"
+        title={
+          (job.type === 'convert' ? 'Encoded ' : 'Downloaded ') +
+          size(job.downloaded) +
+          (job.size ? ' of ' + size(job.size) : '')
+        }
+      >
+        {total ? sizePair(job.downloaded, job.size) : size(job.downloaded || job.size)}
+      </span>
+    ),
+    progress: (
+      <div className={'progress ' + job.status} title={pct.toFixed(1) + '%'}>
+        <div className="bar">
+          <i style={{ width: pct + '%' }} />
+        </div>
+        <span>{Math.round(pct)}%</span>
+      </div>
+    ),
+    speed: (
+      <span className="cell-num queue-speed" aria-label="Transfer speed">
+        {isTorrent(job) && isActive(job) ? (
+          <span title="Download and upload rates">
+            {job.status === 'seeding' ? '' : speed(job.speed)}
+            {job.uploadSpeed !== undefined && (
+              <small>
+                <ArrowUp size={10} aria-label="upload" />
+                {speed(job.uploadSpeed)}
+              </small>
+            )}
+          </span>
+        ) : job.status === 'downloading' || job.status === 'converting' ? (
+          speed(job.speed)
+        ) : (
+          <span className="cell-empty">—</span>
+        )}
+      </span>
+    ),
+    eta: (
+      <span className="cell-num">{left || <span className="cell-empty">—</span>}</span>
+    ),
+  };
+  return (
+    <div
+      className={
+        'row job-row' +
+        (selected ? ' selected' : '') +
+        (current ? ' inspected' : '')
+      }
+      key={job.id}
+      data-job={job.id}
+      onClick={(e) => {
+        if ((e.target as Element).closest('button,input,label')) return;
+        if (events.pick(job, e)) return;
+        if (!selecting) events.show(job.id);
+      }}
+      onDoubleClick={(e) => {
+        if ((e.target as Element).closest('.row-actions,input,label')) return;
+        if (job.status === 'completed' && isTauri)
+          events.reveal(job);
+      }}
+      onContextMenu={(e) => {
+        e.preventDefault();
+        const box = e.currentTarget.getBoundingClientRect();
+        events.menu(job, e.clientX || box.left + 32, e.clientY || box.top + 18);
+      }}
+      onKeyDown={(e) => {
+        if (e.key === 'ContextMenu' || (e.shiftKey && e.key === 'F10')) {
+          e.preventDefault();
+          const box = e.currentTarget.getBoundingClientRect();
+          events.menu(job, box.left + 32, box.top + 18);
+        }
+      }}
+    >
+      {columns.map((k) => (
+        <Fragment key={k}>{cells[k]}</Fragment>
+      ))}
+      <div className="row-actions">
+        {verb && (
+          <button
+            className="icon-btn"
+            title={verb[0].toUpperCase() + verb.slice(1)}
+            aria-label={verb + ' ' + job.filename}
+            disabled={pendingRow || batchBusy}
+            onClick={() => events.action(job.id + '/' + verb)}
+          >
+            <Control size={14} />
+          </button>
+        )}
+        {job.status === 'completed' && isTauri && (
+          <button
+            className="icon-btn"
+            title="Show in folder"
+            aria-label={'Show ' + job.filename + ' in folder'}
+            onClick={() => events.reveal(job)}
+          >
+            <FolderOpen size={14} />
+          </button>
+        )}
+        <button
+          className="icon-btn"
+          title="More actions"
+          aria-label={'Actions for ' + job.filename}
+          aria-haspopup="menu"
+          aria-expanded={menuOpen}
+          onClick={(e) => {
+            const box = e.currentTarget.getBoundingClientRect();
+            events.menu(job, box.right, box.bottom);
+          }}
+        >
+          <MoreHorizontal size={16} />
+        </button>
+      </div>
+    </div>
+  );
+});

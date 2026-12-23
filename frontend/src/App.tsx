@@ -1,5 +1,4 @@
 import {
-  Fragment,
   type CSSProperties,
   useCallback,
   useEffect,
@@ -25,7 +24,6 @@ import {
   FolderDown,
   FolderOpen,
   HardDrive,
-  MoreHorizontal,
   Pause,
   Play,
   Plus,
@@ -43,18 +41,14 @@ import { TransferMenu, type MenuAction } from './TransferMenu';
 import { TransferPane } from './TransferPane';
 import ActivityCards from './Activity';
 import QueueTable from './QueueTable';
-import FilePreview, { FileIcon } from './FilePreview';
 import {
   categories,
   categoryNames,
-  diagnosis,
-  host,
   isActive,
   kind,
   labels,
   matchesView,
   networkReading,
-  remaining,
   size,
   speed,
   useEngine,
@@ -64,33 +58,18 @@ import {
 import { isMacDesktop, isTauri, request, reveal } from './api';
 import { demo } from './demo';
 import { transferAction, useQueueSelection, type TransferAction } from './queueSelection';
-import { useWorkspaceLayout, useViewport, clamp, type Column } from './layout';
+import { useWorkspaceLayout, useViewport, clamp } from './layout';
 import { LayoutDialog } from './LayoutDialog';
 import { useTheme } from './theme';
 import { AboutDialog } from './About';
 import { PairingPrompt } from './Pairing';
 import { FluxMark, FluxWordmark } from './brand';
 import { MediaStudio } from './MediaStudio';
+import { QueueRow, type RowEvents } from './QueueRow';
+import { useVirtualRows } from './virtualRows';
 import './App.css';
 
 const mac = /Mac|iPhone|iPad/.test(navigator.platform);
-const isTorrent = (job: Job) => job.type === 'torrent' || job.type === 'magnet';
-// "22.3 / 572.2 MB" when both sides share a unit, otherwise "512 KB / 1.2 GB".
-function sizePair(done: number, total: number) {
-  const [a, unitA] = size(done).split(' ');
-  const whole = size(total);
-  return unitA === whole.split(' ')[1] ? a + ' / ' + whole : size(done) + ' / ' + whole;
-}
-function rowNote(job: Job) {
-  if (job.status === 'error' && job.error) return diagnosis(job.error).split('. ')[0];
-  if (isTorrent(job) && isActive(job))
-    return (
-      (job.seeds ?? '—') + ' seeds · ' + (job.leechers ?? '—') + ' est. leechers · ' +
-      (job.peers ?? '—') + ' connections'
-    );
-  if (job.type === 'convert') return 'Media Studio';
-  return '';
-}
 
 function App() {
   const [workspace,setWorkspace]=useState<'Downloads'|'Media Studio'>('Downloads');
@@ -116,8 +95,9 @@ function App() {
       maxPadding,
     ),
   );
-  const visibleColumns = layout.columns.filter(
-    (k) => !layout.hiddenColumns.includes(k) && (!compact || k === 'name' || k === 'status'),
+  const visibleColumns = useMemo(
+    () => layout.columns.filter((k) => !layout.hiddenColumns.includes(k) && (!compact || k === 'name' || k === 'status')),
+    [layout.columns, layout.hiddenColumns, compact],
   );
   const maxPane = Math.max(108, Math.min(1200, Math.floor(viewport.height * 0.52)));
   const paneHeight = Math.round(
@@ -151,7 +131,21 @@ function App() {
   const [modal, setModal] = useState<'add' | 'settings' | 'extension' | 'layout' | 'about' | null>(null);
   const [limitJob,setLimitJob]=useState<Job|null>(null);
   const [deletion, setDeletion] = useState<Job[] | null>(null);
-  const [busy, setBusy] = useState('');
+  // Requests in flight, by transfer id ('batch' for bulk actions). Only the transfer being changed
+  // waits; the rest of the queue stays usable.
+  const pendingRef = useRef(new Set<string>());
+  const [pending, setPending] = useState<ReadonlySet<string>>(() => new Set());
+  const begin = useCallback((key: string) => {
+    if (pendingRef.current.has(key)) return false;
+    pendingRef.current.add(key);
+    setPending(new Set(pendingRef.current));
+    return true;
+  }, []);
+  const end = useCallback((key: string) => {
+    pendingRef.current.delete(key);
+    setPending(new Set(pendingRef.current));
+  }, []);
+  const batchBusy = pending.has('batch');
   const [snack, setSnack] = useState('');
   const queueViewport = useRef<HTMLDivElement>(null);
   useLayoutEffect(() => {
@@ -225,8 +219,11 @@ function App() {
     };
   }, []);
   async function action(path: string, method = 'POST', message?: string) {
-    if (busy) return false;
-    setBusy(path);
+    const id = path.split('/')[0];
+    if (!begin(id)) {
+      notify('Still working on that transfer.');
+      return false;
+    }
     try {
       await request('/downloads/' + path, method);
       if (message) notify(message);
@@ -235,7 +232,7 @@ function App() {
       notify((err as Error).message);
       return false;
     } finally {
-      setBusy('');
+      end(id);
     }
   }
 
@@ -272,8 +269,7 @@ function App() {
     remove: 'removed',
   };
   async function batch(verb: TransferAction | 'remove', targets: Job[], fileIds: string[] = []) {
-    if (busy || !targets.length) return;
-    setBusy('batch');
+    if (!targets.length || !begin('batch')) return;
     const updated: string[] = [];
     const skipped: { id: string; reason: string }[] = [];
     const files = new Set(fileIds);
@@ -307,7 +303,7 @@ function App() {
       notify(message);
     } finally {
       selection.deselect(updated);
-      setBusy('');
+      end('batch');
     }
   }
   const links = selected.map((j) => j.url).filter((url) => /^(https?:|magnet:)/i.test(url));
@@ -422,7 +418,7 @@ function App() {
       });
   }
   const queueShortcut = useEffectEvent((event: KeyboardEvent) => {
-    if (studio || menu || busy || event.defaultPrevented || document.querySelector('dialog[open]')) return;
+    if (studio || menu || event.defaultPrevented || document.querySelector('dialog[open]')) return;
     if (filters && event.key === 'Escape') return;
     if (
       inspecting &&
@@ -451,15 +447,20 @@ function App() {
     ) {
       event.preventDefault();
       const at = detailJob ? items.indexOf(detailJob) : -1;
-      const next = items[clamp(at + (event.key === 'ArrowDown' ? 1 : -1), 0, items.length - 1)];
+      const index = clamp(at + (event.key === 'ArrowDown' ? 1 : -1), 0, items.length - 1);
+      const next = items[index];
       setDetail(next.id);
-      requestAnimationFrame(() => {
-        const cell = document.querySelector<HTMLButtonElement>(
-          '[data-job="' + CSS.escape(next.id) + '"] .file-cell',
-        );
-        cell?.focus({ preventScroll: true });
-        cell?.scrollIntoView({ block: 'nearest' });
-      });
+      // In a long queue the row may not be rendered yet: scroll to it, then focus it.
+      rows.reveal(index);
+      requestAnimationFrame(() =>
+        requestAnimationFrame(() => {
+          const cell = document.querySelector<HTMLButtonElement>(
+            '[data-job="' + CSS.escape(next.id) + '"] .file-cell',
+          );
+          cell?.focus({ preventScroll: true });
+          cell?.scrollIntoView({ block: 'nearest' });
+        }),
+      );
     } else if (
       (event.ctrlKey || event.metaKey) &&
       !event.altKey &&
@@ -518,6 +519,32 @@ function App() {
   function openMenu(job: Job, x: number, y: number) {
     setMenu({ id: job.id, x, y });
   }
+  // Rows get one stable callbacks object; it forwards to this render's handlers.
+  const rowHandlers = useRef<RowEvents | null>(null);
+  useLayoutEffect(() => {
+    rowHandlers.current = {
+      pick,
+      inspect,
+      show: (id) => showJob(id, paneTab),
+      menu: openMenu,
+      action: (path) => void action(path),
+      reveal: (job) => void reveal(job.outputPath).catch((err) => notify(String(err))),
+      toggle: (id, checked, shift) => selection.toggle(id, checked, shift),
+    };
+  });
+  const rowEvents = useMemo<RowEvents>(
+    () => ({
+      pick: (job, e) => rowHandlers.current!.pick(job, e),
+      inspect: (id, button, keyboard) => rowHandlers.current!.inspect(id, button, keyboard),
+      show: (id) => rowHandlers.current!.show(id),
+      menu: (job, x, y) => rowHandlers.current!.menu(job, x, y),
+      action: (path) => rowHandlers.current!.action(path),
+      reveal: (job) => rowHandlers.current!.reveal(job),
+      toggle: (id, checked, shift) => rowHandlers.current!.toggle(id, checked, shift),
+    }),
+    [],
+  );
+  const rows = useVirtualRows(queueViewport, items.length, layout.rowHeight);
 
   return (
     <div
@@ -698,7 +725,7 @@ function App() {
                         <button
                           className="tool-btn"
                           key={verb}
-                          disabled={!!busy}
+                          disabled={batchBusy}
                           onClick={() =>
                             batch(
                               verb,
@@ -720,7 +747,7 @@ function App() {
                     <button
                       className="tool-btn danger-text"
                       aria-label="Remove selected transfers"
-                      disabled={!!busy || !removable.length}
+                      disabled={batchBusy || !removable.length}
                       onClick={() => setDeletion(removable)}
                     >
                       <Trash2 size={14} />
@@ -749,7 +776,7 @@ function App() {
                       <button
                         className="tool-btn"
                         key={verb}
-                        disabled={!!busy || !targets.length}
+                        disabled={batchBusy || !targets.length}
                         aria-label={label}
                         title={label + ' (' + targets.length + ')'}
                         onClick={() => {
@@ -820,7 +847,7 @@ function App() {
                       <input
                         type="checkbox"
                         aria-label="Select all visible transfers"
-                        disabled={!!busy}
+                        disabled={batchBusy}
                         checked={selection.all}
                         ref={(el) => {
                           if (el) el.indeterminate = selected.length > 0 && !selection.all;
@@ -837,7 +864,7 @@ function App() {
                       ref={selectButton}
                       className="selection-toggle"
                       title={'Select transfers (or ' + (mac ? '⌘' : 'Ctrl') + '-click rows)'}
-                      disabled={!!busy}
+                      disabled={batchBusy}
                       onClick={() => selection.setSelecting(true)}
                     >
                       Select
@@ -846,205 +873,26 @@ function App() {
                 </>
               }
             >
-              {items.map((job) => {
-                const pct = Math.min(100, Math.max(0, job.progress || 0));
-                const verb = transferAction(job);
-                const Control = verb === 'pause' ? Pause : verb === 'retry' ? RotateCw : Play;
-                const note = rowNote(job);
-                const left = remaining(job);
-                const total = job.size > 0 && job.status !== 'completed';
-                const current = detailJob?.id === job.id && (inspecting || detail === job.id);
-                const cells: Record<Column, React.ReactNode> = {
-                  name: (
-                    <div className="selectable-file">
-                      {selection.selecting && (
-                        <label className="row-check">
-                          <input
-                            type="checkbox"
-                            aria-label={'Select ' + job.filename}
-                            disabled={!!busy}
-                            checked={selection.ids?.has(job.id)}
-                            onChange={(e) =>
-                              selection.toggle(
-                                job.id,
-                                e.currentTarget.checked,
-                                (e.nativeEvent as MouseEvent).shiftKey,
-                              )
-                            }
-                          />
-                        </label>
-                      )}
-                      <button
-                        className="file-cell"
-                        aria-controls={inspecting ? 'transfer-inspector' : undefined}
-                        aria-expanded={inspecting && detailJob.id === job.id}
-                        onClick={(e) => {
-                          if (!pick(job, e)) inspect(job.id, e.currentTarget, e.detail === 0);
-                        }}
-                      >
-                        {layout.thumbnails ? <FilePreview job={job} /> : <FileIcon job={job} />}
-                        <span className="file-info">
-                          <span className="file-line">
-                            <strong title={job.filename + '\n' + (job.importedTorrent ? 'Imported torrent' : host(job.url))}>
-                              {job.filename}
-                            </strong>
-                            {note && (
-                              <small
-                                className={job.status === 'error' ? 'note-error' : undefined}
-                                title={job.error ? diagnosis(job.error) : note}
-                              >
-                                {note}
-                              </small>
-                            )}
-                          </span>
-                          <span className="row-compact-stats">
-                            {[
-                              !layout.hiddenColumns.includes('received') &&
-                                (total ? sizePair(job.downloaded, job.size) : size(job.downloaded)),
-                              !layout.hiddenColumns.includes('progress') && Math.round(pct) + '%',
-                              !layout.hiddenColumns.includes('speed') &&
-                                job.status === 'downloading' &&
-                                '↓ ' + speed(job.speed),
-                              !layout.hiddenColumns.includes('speed') &&
-                                isActive(job) &&
-                                job.uploadSpeed !== undefined &&
-                                '↑ ' + speed(job.uploadSpeed),
-                            ]
-                              .filter(Boolean)
-                              .join(' · ')}
-                          </span>
-                        </span>
-                      </button>
-                    </div>
-                  ),
-                  status: (
-                    <span
-                      className={'status ' + job.status}
-                      title={job.error ? diagnosis(job.error) : job.eta}
-                    >
-                      <i />
-                      {job.status === 'queued' && job.eta === 'Retrying'
-                        ? 'Retrying'
-                        : labels[job.status]}
-                    </span>
-                  ),
-                  received: (
-                    <span
-                      className="cell-num"
-                      title={
-                        (job.type === 'convert' ? 'Encoded ' : 'Downloaded ') +
-                        size(job.downloaded) +
-                        (job.size ? ' of ' + size(job.size) : '')
-                      }
-                    >
-                      {total ? sizePair(job.downloaded, job.size) : size(job.downloaded || job.size)}
-                    </span>
-                  ),
-                  progress: (
-                    <div className={'progress ' + job.status} title={pct.toFixed(1) + '%'}>
-                      <div className="bar">
-                        <i style={{ width: pct + '%' }} />
-                      </div>
-                      <span>{Math.round(pct)}%</span>
-                    </div>
-                  ),
-                  speed: (
-                    <span className="cell-num queue-speed" aria-label="Transfer speed">
-                      {isTorrent(job) && isActive(job) ? (
-                        <span title="Download and upload rates">
-                          {job.status === 'seeding' ? '' : speed(job.speed)}
-                          {job.uploadSpeed !== undefined && (
-                            <small>
-                              <ArrowUp size={10} aria-label="upload" />
-                              {speed(job.uploadSpeed)}
-                            </small>
-                          )}
-                        </span>
-                      ) : job.status === 'downloading' || job.status === 'converting' ? (
-                        speed(job.speed)
-                      ) : (
-                        <span className="cell-empty">—</span>
-                      )}
-                    </span>
-                  ),
-                  eta: (
-                    <span className="cell-num">{left || <span className="cell-empty">—</span>}</span>
-                  ),
-                };
-                return (
-                  <div
-                    className={
-                      'row job-row' +
-                      (selection.ids?.has(job.id) ? ' selected' : '') +
-                      (current ? ' inspected' : '')
-                    }
-                    key={job.id}
-                    data-job={job.id}
-                    onClick={(e) => {
-                      if ((e.target as Element).closest('button,input,label')) return;
-                      if (pick(job, e)) return;
-                      if (!selection.selecting) showJob(job.id, paneTab);
-                    }}
-                    onDoubleClick={(e) => {
-                      if ((e.target as Element).closest('.row-actions,input,label')) return;
-                      if (job.status === 'completed' && isTauri)
-                        void reveal(job.outputPath).catch((err) => notify(String(err)));
-                    }}
-                    onContextMenu={(e) => {
-                      e.preventDefault();
-                      const box = e.currentTarget.getBoundingClientRect();
-                      openMenu(job, e.clientX || box.left + 32, e.clientY || box.top + 18);
-                    }}
-                    onKeyDown={(e) => {
-                      if (e.key === 'ContextMenu' || (e.shiftKey && e.key === 'F10')) {
-                        e.preventDefault();
-                        const box = e.currentTarget.getBoundingClientRect();
-                        openMenu(job, box.left + 32, box.top + 18);
-                      }
-                    }}
-                  >
-                    {visibleColumns.map((k) => (
-                      <Fragment key={k}>{cells[k]}</Fragment>
-                    ))}
-                    <div className="row-actions">
-                      {verb && (
-                        <button
-                          className="icon-btn"
-                          title={verb[0].toUpperCase() + verb.slice(1)}
-                          aria-label={verb + ' ' + job.filename}
-                          disabled={!!busy}
-                          onClick={() => action(job.id + '/' + verb)}
-                        >
-                          <Control size={14} />
-                        </button>
-                      )}
-                      {job.status === 'completed' && isTauri && (
-                        <button
-                          className="icon-btn"
-                          title="Show in folder"
-                          aria-label={'Show ' + job.filename + ' in folder'}
-                          onClick={() => reveal(job.outputPath).catch((err) => notify(String(err)))}
-                        >
-                          <FolderOpen size={14} />
-                        </button>
-                      )}
-                      <button
-                        className="icon-btn"
-                        title="More actions"
-                        aria-label={'Actions for ' + job.filename}
-                        aria-haspopup="menu"
-                        aria-expanded={menu?.id === job.id}
-                        onClick={(e) => {
-                          const box = e.currentTarget.getBoundingClientRect();
-                          openMenu(job, box.right, box.bottom);
-                        }}
-                      >
-                        <MoreHorizontal size={16} />
-                      </button>
-                    </div>
-                  </div>
-                );
-              })}
+              {rows.before > 0 && <div className="row-spacer" aria-hidden="true" style={{ height: rows.before }} />}
+              {items.slice(rows.start, rows.end).map((job) => (
+                <QueueRow
+                  key={job.id}
+                  job={job}
+                  columns={visibleColumns}
+                  thumbnails={layout.thumbnails}
+                  hidden={layout.hiddenColumns}
+                  selecting={selection.selecting}
+                  selected={!!selection.ids?.has(job.id)}
+                  current={detailJob?.id === job.id && (inspecting || detail === job.id)}
+                  inspecting={inspecting}
+                  expanded={inspecting && detailJob?.id === job.id}
+                  menuOpen={menu?.id === job.id}
+                  pendingRow={pending.has(job.id)}
+                  batchBusy={batchBusy}
+                  events={rowEvents}
+                />
+              ))}
+              {rows.after > 0 && <div className="row-spacer" aria-hidden="true" style={{ height: rows.after }} />}
               {!items.length && (
                 <div className="empty">
                   <div className="empty-art">
@@ -1282,9 +1130,9 @@ function App() {
       {deletion && (
         <RemoveTransfers
           jobs={deletion}
-          busy={!!busy}
+          busy={batchBusy}
           close={() => {
-            if (!busy) setDeletion(null);
+            if (!batchBusy) setDeletion(null);
           }}
           confirm={(fileIds) => batch('remove', deletion, fileIds)}
         />
