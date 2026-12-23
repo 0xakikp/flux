@@ -1,3 +1,4 @@
+import { demo, demoRequest } from './demo';
 // Resolves where the Kelex backend API lives.
 // Inside the Tauri app, the Rust side starts the backend sidecar and reports its URL.
 // Outside Tauri (e.g. `npm run dev` for UI work) it falls back to the default local port.
@@ -8,7 +9,7 @@ export const isTauri = typeof window !== 'undefined' && '__TAURI_INTERNALS__' in
 export const isMacDesktop = isTauri && navigator.platform.startsWith('Mac');
 
 export async function initApi(): Promise<void> {
-  if (!isTauri) return;
+  if (!isTauri || demo !== null) return;
   const { invoke } = await import('@tauri-apps/api/core');
   base = await invoke<string>('backend_url');
 }
@@ -26,6 +27,7 @@ export async function importTorrent(file: File): Promise<{ duplicate: boolean; d
 }
 
 export async function request<T>(path: string, method = 'GET', body?: unknown, signal?: AbortSignal): Promise<T> {
+  if (demo !== null) return demoRequest<T>(path, method, body);
   const res = await fetch(apiUrl('/api/v1' + path), {
     method, signal,
     headers: body === undefined ? undefined : { 'Content-Type': 'application/json' },
