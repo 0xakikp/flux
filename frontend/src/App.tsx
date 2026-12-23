@@ -62,6 +62,7 @@ import {
   type Job,
 } from './downloads';
 import { isMacDesktop, isTauri, request, reveal } from './api';
+import { demo } from './demo';
 import { transferAction, useQueueSelection, type TransferAction } from './queueSelection';
 import { useWorkspaceLayout, useViewport, clamp, type Column } from './layout';
 import { LayoutDialog } from './LayoutDialog';
@@ -1217,6 +1218,11 @@ function App() {
           <span className="save-location" title={config?.downloadDir}>
             <FolderOpen size={12} aria-hidden="true" />
             <span>{config?.downloadDir || 'Local download engine'}</span>
+          </span>
+        )}
+        {demo !== null && (
+          <span className="demo-badge" title="Synthetic queue for design review. No engine is connected.">
+            Demo data
           </span>
         )}
         <span className="status-spacer" />

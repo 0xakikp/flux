@@ -1,5 +1,6 @@
 import { useEffect, useEffectEvent, useState } from 'react';
 import { initApi, request, wsUrl } from './api';
+import { demo, demoConfig, demoOnline, demoSystem, subscribeDemo } from './demo';
 
 export interface Job {
   id: string;
@@ -146,6 +147,15 @@ export function useEngine(onAdded: (id:string)=>void) {
   const [tor, setTor] = useState<boolean | null>(null);
   const [config, setConfig] = useState<Config | null>(null);
   useEffect(() => {
+    if (demo !== null) {
+      setConnection(demoOnline ? 'Online' : 'Offline');
+      setSys(demoSystem);
+      setConfig(demoConfig);
+      setTor(false);
+      setCanInspect(true);
+      setCanImport(true);
+      return subscribeDemo(setJobs);
+    }
     let disposed = false;
     let socket: WebSocket;
     let reconnect: ReturnType<typeof setTimeout>;
