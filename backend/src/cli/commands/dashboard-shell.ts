@@ -8,7 +8,7 @@ import type { Download } from '../types.js';
 
 const GRAPH_BARS = 30;
 const graphHistory: number[] = [];
-const PROMPT_VISIBLE_LEN = 7; // 'flux ❯ '
+const PROMPT_VISIBLE_LEN = 6; // 'flx ❯ '
 
 // ── ANSI-aware line truncation ──────────────────────────────────────────────
 
@@ -67,7 +67,7 @@ export async function startDashboardShell(): Promise<void> {
   const history: string[] = [];
   let historyIndex = -1;
   let savedInput = '';
-  const promptText = brand('flux') + chalk.gray(' ❯ ');
+  const promptText = brand('flx') + chalk.gray(' ❯ ');
   let processing = false;
   let buffered = '';
   let bottomDrawn = false;
@@ -162,7 +162,7 @@ export async function startDashboardShell(): Promise<void> {
     // Restore original write functions before final output.
     process.stdout.write = _origStdoutWrite;
     process.stderr.write = _origStderrWrite;
-    console.log(chalk.gray('Goodbye. Backend keeps running \u2014 `flux list` anytime.'));
+    console.log(chalk.gray('Goodbye. Backend keeps running \u2014 `flx list` anytime.'));
     process.stdin.setRawMode(false);
     process.stdin.pause();
     process.exit(0);

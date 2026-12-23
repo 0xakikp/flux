@@ -438,7 +438,7 @@ export async function showStatusLive(): Promise<void> {
 }
 
 /**
- * showStatus — standalone CLI `flux status` command (WebSocket live view).
+ * showStatus — standalone CLI `flx status` command (WebSocket live view).
  */
 export async function showStatus(): Promise<void> {
   return showStatusLive();
@@ -474,7 +474,7 @@ export async function showStatusInline(): Promise<void> {
 
   if (downloads.length === 0) {
     console.log();
-    console.log(chalk.gray('No downloads in queue. Add one with: flux download <url>'));
+    console.log(chalk.gray('No downloads in queue. Add one with: flx download <url>'));
     return;
   }
 

@@ -29,7 +29,7 @@ export async function listRssFeeds(): Promise<void> {
   console.log();
 
   if (feeds.length === 0) {
-    box('RSS', chalk.gray('No feeds configured.\nAdd one with: flux rss add-feed <name> <url>'));
+    box('RSS', chalk.gray('No feeds configured.\nAdd one with: flx rss add-feed <name> <url>'));
     return;
   }
 
@@ -75,7 +75,7 @@ export async function listRssRules(): Promise<void> {
   console.log();
 
   if (rules.length === 0) {
-    box('RSS', chalk.gray('No rules configured.\nAdd one with: flux rss add-rule <pattern>'));
+    box('RSS', chalk.gray('No rules configured.\nAdd one with: flx rss add-rule <pattern>'));
     return;
   }
 

@@ -1,6 +1,8 @@
 #!/usr/bin/env node
 import { Command } from 'commander';
 import chalk from 'chalk';
+import { basename } from 'path';
+import { engineVersion } from '../version.js';
 import { ensureBackend, stopBackend } from './client.js';
 import { startRepl } from './repl.js';
 import { printAnimatedBanner } from './intro.js';
@@ -50,10 +52,16 @@ import {
 
 const program = new Command();
 
+// Installed as `flx` (alias `fluxctrl`). `flux` is Flux CD's command, so FLUX never takes that name by
+// default. The kelex names still work, with a reminder on interactive terminals.
+const invokedAs = basename(process.argv[1] || 'flx').replace(/\.js$/, '');
+if (invokedAs.startsWith('kelex') && process.stderr.isTTY)
+  console.error(chalk.gray(`Kelex is now FLUX. '${invokedAs}' still works; the new command is 'flx'.`));
+
 program
-  .name('flux')
+  .name(invokedAs === 'index' || invokedAs.startsWith('kelex') ? 'flx' : invokedAs)
   .description('FLUX: downloads, torrents, media processing and local automation from the terminal')
-  .version('2.3.0')
+  .version(engineVersion)
   .option('-p, --port <port>', 'backend port', '3001')
   .option('-h, --host <host>', 'backend host', '127.0.0.1')
   .option('-d, --debug', 'show debug output', false);
@@ -268,14 +276,14 @@ const extCmd = program.command('extension').description('Browser extension manag
 extCmd
   .command('install [browser]')
   .alias('open')
-  .description('Load the FLUX Capture extension in Brave/Chrome/Edge (e.g. flux extension install brave)')
+  .description('Load the FLUX Capture extension in Brave/Chrome/Edge (e.g. flx extension install brave)')
   .action(async (browser) => {
     await installExtension(browser);
   });
 
 program
   .command('limit <speed>')
-  .description('Set global download speed limit (e.g. flux limit 5M, 500K, or off)')
+  .description('Set global download speed limit (e.g. flx limit 5M, 500K, or off)')
   .action(async (speed) => {
     await ensureBackend();
     await setSpeedLimit(speed);
@@ -432,7 +440,7 @@ server
   .description('Start the backend server')
   .action(async () => {
     await ensureBackend();
-    console.log(chalk.gray('Backend is running. Use "flux server stop" to stop it.'));
+    console.log(chalk.gray('Backend is running. Use "flx server stop" to stop it.'));
   });
 
 server

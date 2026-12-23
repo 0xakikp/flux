@@ -14,7 +14,7 @@ const API_PORT = Number(env('PORT')) || 3001;
 const API_HOST = env('HOST') || '127.0.0.1';
 export const API_BASE = `http://${API_HOST}:${API_PORT}`;
 const PID_FILE = resolve(BACKEND_ROOT, '.flux-backend.pid');
-// Written by the CLI before the FLUX rename; still honoured by `flux server stop`.
+// Written by the CLI before the FLUX rename; still honoured by `flx server stop`.
 const LEGACY_PID_FILE = resolve(BACKEND_ROOT, '.kelex-backend.pid');
 
 let backendProcess: ChildProcess | null = null;

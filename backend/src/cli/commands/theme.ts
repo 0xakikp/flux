@@ -9,7 +9,7 @@ export async function changeTheme(name: string): Promise<void> {
       console.log(`  • ${chalk.bold(key.padEnd(10))} - ${t.name}`);
     }
     console.log();
-    console.log(chalk.gray('Switch theme with: flux theme <name>'));
+    console.log(chalk.gray('Switch theme with: flx theme <name>'));
     console.log();
     return;
   }

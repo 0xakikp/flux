@@ -16,7 +16,7 @@ export async function listCredentials(): Promise<void> {
   console.log();
 
   if (credentials.length === 0) {
-    box('Credentials', chalk.gray('No credentials saved.\nAdd one with: flux creds set <domain> <username> <password>'));
+    box('Credentials', chalk.gray('No credentials saved.\nAdd one with: flx creds set <domain> <username> <password>'));
     return;
   }
 

@@ -1,6 +1,7 @@
 {
   "name": "flux-app",
   "version": "3.0.0",
+  "private": true,
   "description": "FLUX — Control the flow. Downloads, torrents, media processing and local automation.",
   "type": "module",
   "author": {
@@ -13,7 +14,8 @@
     "url": "https://github.com/0xakikp/flux.git"
   },
   "bin": {
-    "flux": "./backend/dist/cli/index.js",
+    "flx": "./backend/dist/cli/index.js",
+    "fluxctrl": "./backend/dist/cli/index.js",
     "kelex": "./backend/dist/cli/index.js"
   },
   "scripts": {

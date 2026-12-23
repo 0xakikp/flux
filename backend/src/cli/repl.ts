@@ -368,7 +368,7 @@ function startFallbackRepl(): void {
   const rl = readline.createInterface({
     input: process.stdin,
     output: process.stdout,
-    prompt: chalk.bold.hex('#7AA5FF')('flux ') + chalk.gray('❯ '),
+    prompt: chalk.bold.hex('#7AA5FF')('flx ') + chalk.gray('❯ '),
     completer: (line: string) => {
       const hits = COMMANDS.filter(c => c.startsWith(line.toLowerCase()));
       return [hits.length ? hits : COMMANDS, line];
