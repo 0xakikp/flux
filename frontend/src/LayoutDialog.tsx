@@ -1,7 +1,17 @@
 import { useState } from 'react';
 import { ChevronUp, ChevronDown, PanelsTopLeft, RotateCcw } from 'lucide-react';
 import { Modal } from './Dialogs';
-import { chartNames, columnNames, type Layout, type ChangeLayout } from './layout';
+import {
+  chartNames,
+  columnNames,
+  densities,
+  densityOf,
+  listFontRange,
+  rowHeightRange,
+  type Density,
+  type Layout,
+  type ChangeLayout,
+} from './layout';
 
 function OrderList<K extends string>({
   order,
@@ -170,6 +180,22 @@ export function LayoutDialog({
         )}
         {tab === 'Queue' && (
           <>
+            <div className="layout-density">
+              <span>Density</span>
+              <div className="segmented" role="radiogroup" aria-label="Queue density">
+                {(Object.keys(densities) as Density[]).map((name) => (
+                  <button
+                    key={name}
+                    role="radio"
+                    aria-checked={densityOf(layout) === name}
+                    onClick={() => change({ ...densities[name] })}
+                  >
+                    {name[0].toUpperCase() + name.slice(1)}
+                  </button>
+                ))}
+              </div>
+              {densityOf(layout) === 'custom' && <small>Custom</small>}
+            </div>
             <OrderList
               order={layout.columns}
               names={columnNames}
@@ -181,15 +207,15 @@ export function LayoutDialog({
             <Slider
               name="Row height"
               value={layout.rowHeight}
-              min={26}
-              max={64}
+              min={rowHeightRange[0]}
+              max={rowHeightRange[1]}
               set={(rowHeight) => change({ rowHeight })}
             />
             <Slider
               name="List text size"
               value={layout.listFont}
-              min={11}
-              max={16}
+              min={listFontRange[0]}
+              max={listFontRange[1]}
               step={0.5}
               set={(listFont) => change({ listFont })}
             />
