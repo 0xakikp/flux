@@ -1,19 +1,16 @@
 # Known issues
 
-Open problems in FLUX 3.0 development builds, newest first. Each links to the audit that found it. Fixed items move to the changelog.
+Open problems in FLUX 3.0 development builds, newest first. Each links to the audit that found it. Fixed items are listed at the end.
 
 ## Engine
 
 | Issue | Impact | Status |
 | --- | --- | --- |
-| `flx remove`, `flx rm` and `flx clear <status>` delete downloaded files as well as queue entries (the desktop app keeps files by default) | Data loss for CLI users who expect the app's behaviour | Fix planned: keep files unless `--delete-files` is given |
-| A corrupt `state.json` is replaced on the next save, losing the queue and history | Data loss after a crash mid-write | Fix planned: atomic writes, a backup and quarantine of unreadable files |
-| Killing the engine leaves aria2c processes running; resuming can start a second process on the same file | Duplicate transfers and wasted bandwidth | Fix planned: `--stop-with-process` and process groups |
-| Downloaded files carry no macOS quarantine attribute | Gatekeeper's first-launch check is skipped for downloaded apps | Fix planned |
+| Killing the engine can leave yt-dlp, curl or FFmpeg running (aria2 now exits with the engine) | A transfer can continue after a crash | Planned: process groups |
+| Site passwords for video sites are stored unencrypted (owner-only file) and passed to yt-dlp as arguments | Other local users can see them in `ps` | Planned: Keychain storage and a private config file |
 | Dead magnets and seeding torrents hold queue slots indefinitely | Other transfers wait | Planned |
 | After a restart the queue resumes newest-first | Surprising order | Planned |
 | Speed limits apply per transfer; changes do not reach running transfers | Limits behave differently from what the CLI describes | Planned (needs aria2 RPC) |
-| `flx torrent` sends the wrong field and always fails | CLI torrents do not work | Fix planned |
 
 ## Desktop and interface
 
@@ -33,6 +30,19 @@ Open problems in FLUX 3.0 development builds, newest first. Each links to the au
 
 ## Engine API hardening
 
-The engine listens on loopback only. Hardening of how local clients authenticate to it is in progress; details will be published with the fixes.
+The engine listens on loopback only, answers only requests addressed to this machine, and accepts browser requests only from FLUX's own origins. Authentication of local clients (the app, the CLI and the extension) is in progress. The full security review will be published with that change.
 
-Sources: [`audit/ENGINE_AUDIT.md`](audit/ENGINE_AUDIT.md), [`audit/FRONTEND_AUDIT.md`](audit/FRONTEND_AUDIT.md) and the security review.
+## Fixed in 3.0 development
+
+- `flx remove`, `flx rm` and `flx clear` deleted downloaded files. They now keep them unless `--delete-files` is given, and the API's default is to keep files too.
+- A damaged `state.json` was overwritten, losing the queue. Writes are now atomic, the last good copy is kept as `state.json.bak`, and an unreadable file is set aside as `state.json.corrupt-<time>`.
+- Right after startup the API answered before saved history had loaded, so existing transfers briefly looked missing.
+- aria2 kept running after the engine was killed, and read personal `aria2.conf` and `.curlrc` files.
+- Downloaded files had no macOS quarantine attribute.
+- Archives were unpacked automatically, including links that pointed outside the download folder. Extraction is now opt-in and refuses archives with links. File routes no longer follow links out of the folder.
+- "Route through Tor" resolved names outside Tor, and torrents could be marked as Tor-routed although peer traffic was not. Tor now uses `socks5h`, and torrents refuse Tor with a clear message.
+- `flx torrent` sent the wrong field and always failed.
+- Rejected links (for example a torrent with Tor on) returned a server error instead of a clear message.
+- Vulnerable dependency versions (`npm audit` is clean for the engine and the interface).
+
+Sources: [`audit/ENGINE_AUDIT.md`](audit/ENGINE_AUDIT.md), [`audit/FRONTEND_AUDIT.md`](audit/FRONTEND_AUDIT.md), [`audit/FEATURE_INVENTORY.md`](audit/FEATURE_INVENTORY.md) and the security review.

@@ -143,10 +143,11 @@ program
 program
   .command('remove <id>')
   .aliases(['rm', 'delete'])
-  .description('Remove / delete a download')
-  .action(async (id) => {
+  .description('Remove a download from the queue (files are kept unless --delete-files)')
+  .option('--delete-files', 'also delete the downloaded and partial files')
+  .action(async (id, opts) => {
     await ensureBackend();
-    await removeDownload(id);
+    await removeDownload(id, Boolean(opts.deleteFiles));
   });
 
 const youtube = program.command('youtube').description('YouTube commands');
@@ -322,10 +323,11 @@ program
 
 program
   .command('clear <status>')
-  .description('Clear all downloads with a status (queued, downloading, paused, completed, error, converting, seeding)')
-  .action(async (status) => {
+  .description('Clear all downloads with a status (queued, downloading, paused, completed, error, converting, seeding); files are kept unless --delete-files')
+  .option('--delete-files', 'also delete the files of the cleared downloads')
+  .action(async (status, opts) => {
     await ensureBackend();
-    await clearDownloads(status);
+    await clearDownloads(status, Boolean(opts.deleteFiles));
   });
 
 program

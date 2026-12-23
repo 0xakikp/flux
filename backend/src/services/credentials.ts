@@ -1,7 +1,7 @@
-import { mkdir, readFile, writeFile, rename } from 'fs/promises';
 import { join } from 'path';
 import { logger } from '../utils/logger.js';
 import { stateDir } from '../utils/brand.js';
+import { readJsonState, writeJsonDurably } from '../utils/durable.js';
 
 const STATE_DIR = stateDir();
 const CREDENTIALS_FILE = join(STATE_DIR, 'credentials.json');
@@ -20,8 +20,7 @@ class CredentialStore {
 
   private async loadState() {
     try {
-      const raw = await readFile(CREDENTIALS_FILE, 'utf8');
-      const parsed = JSON.parse(raw) as Record<string, StoredCredential>;
+      const parsed = (await readJsonState<Record<string, StoredCredential>>(CREDENTIALS_FILE, (d, m) => logger.error(d, m))) ?? {};
       for (const [domain, cred] of Object.entries(parsed)) {
         if (cred && typeof cred.username === 'string' && typeof cred.password === 'string') {
           this.credentials.set(domain.toLowerCase(), cred);
@@ -37,14 +36,11 @@ class CredentialStore {
 
   private async flushState() {
     try {
-      await mkdir(STATE_DIR, { recursive: true });
       const data: Record<string, StoredCredential> = {};
       for (const [domain, cred] of this.credentials.entries()) {
         data[domain] = cred;
       }
-      const tmp = `${CREDENTIALS_FILE}.tmp`;
-      await writeFile(tmp, JSON.stringify(data, null, 2));
-      await rename(tmp, CREDENTIALS_FILE);
+      await writeJsonDurably(CREDENTIALS_FILE, data);
     } catch (err) {
       logger.error({ err }, 'Failed to save credentials');
     }

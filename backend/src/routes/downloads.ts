@@ -39,6 +39,9 @@ const batchSchema = z.object({
   deleteFileIds: z.array(z.string().min(1).max(128)).max(250).optional(),
 }).strict();
 
+const fileMode = (value?: string) =>
+  value === undefined || value === 'keep' ? 'keep' : value === 'completed' || value === 'all' ? value : undefined;
+
 export async function downloadRoutes(fastify: FastifyInstance) {
   fastify.get('/', async () => {
     return { downloads: downloadManager.getAll(), stats: downloadManager.getStats() };
@@ -138,22 +141,32 @@ export async function downloadRoutes(fastify: FastifyInstance) {
           return reply.status(200).send({ duplicate: true, download: dup });
         }
       }
-      const download = downloadManager.create({ ...body, url: urls[0] });
-      return reply.status(201).send(download);
+      try {
+        const download = downloadManager.create({ ...body, url: urls[0] });
+        return reply.status(201).send(download);
+      } catch (err) {
+        return reply.code(400).send({ error: err instanceof Error ? err.message : 'Could not add the link.' });
+      }
     }
 
     // Batch creation (duplicates skipped unless force=true)
     const created: ReturnType<typeof downloadManager.create>[] = [];
     const duplicates: string[] = [];
+    const failed: { url: string; error: string }[] = [];
     for (const url of urls) {
       const dup = body.force ? undefined : downloadManager.findDuplicate(url,body);
       if (dup) {
         duplicates.push(url);
         continue;
       }
-      created.push(downloadManager.create({ ...body, url }));
+      try {
+        created.push(downloadManager.create({ ...body, url }));
+      } catch (err) {
+        failed.push({ url, error: err instanceof Error ? err.message : 'Could not add the link.' });
+      }
     }
-    return reply.status(201).send({ success: true, count: created.length, skippedDuplicates: duplicates.length, downloads: created });
+    if (!created.length && failed.length) return reply.code(400).send({ error: failed[0].error, failed });
+    return reply.status(201).send({ success: true, count: created.length, skippedDuplicates: duplicates.length, downloads: created, failed });
   });
 
   fastify.post('/:id/prioritize', async (request, reply) => {
@@ -214,12 +227,14 @@ export async function downloadRoutes(fastify: FastifyInstance) {
 
   // Bulk-remove all downloads with a given status (e.g. clear completed/failed)
   fastify.post('/clear', async (request) => {
-    const { status } = (request.body || {}) as { status?: string };
+    const { status, files: requested } = (request.body || {}) as { status?: string; files?: string };
     const valid = ['queued', 'downloading', 'paused', 'completed', 'error', 'converting', 'seeding'];
     if (!status || !valid.includes(status)) {
       return fastify.httpErrors.badRequest(`status required, one of: ${valid.join(', ')}`);
     }
-    const cleared = await downloadManager.clearByStatus(status as any);
+    const files = fileMode(requested);
+    if (!files) return fastify.httpErrors.badRequest('files must be keep, completed or all');
+    const cleared = await downloadManager.clearByStatus(status as any, files);
     return { success: true, cleared };
   });
 
@@ -256,9 +271,13 @@ export async function downloadRoutes(fastify: FastifyInstance) {
     return { success: true };
   });
 
+  // Removing a transfer keeps its files unless the caller asks otherwise (?files=completed|all),
+  // matching the desktop app. Before 3.0 this deleted files by default.
   fastify.delete('/:id', async (request) => {
     const { id } = request.params as { id: string };
-    const ok = await downloadManager.remove(id);
+    const files = fileMode((request.query as { files?: string }).files);
+    if (!files) return fastify.httpErrors.badRequest('files must be keep, completed or all');
+    const ok = await downloadManager.remove(id, files);
     if (!ok) return fastify.httpErrors.notFound('Download not found');
     return { success: true };
   });

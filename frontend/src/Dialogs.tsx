@@ -97,6 +97,12 @@ export function AddDownload({
   const [result, setResult] = useState<{ key: string; info?: SourceInfo; error?: string }>();
   const [retry, setRetry] = useState(0);
   const single = url.trim();
+  // aria2 cannot send peer traffic through Tor, so torrents never offer it.
+  const torrentLink =
+    mode === 'torrent' ||
+    mode === 'local' ||
+    /^magnet:/i.test(single) ||
+    (URL.canParse(single) && /\.torrent$/i.test(new URL(single).pathname));
   const inspectable =
     canInspect &&
     ['auto', 'youtube', 'http'].includes(mode) &&
@@ -171,7 +177,7 @@ export function AddDownload({
         type: info?.kind === 'video' ? 'youtube' : mode !== 'auto' ? mode : undefined,
         filename: info?.filename,
         sourceFormat: info?.qualities?.some((q) => q.value === quality) ? quality : undefined,
-        useTor: route || undefined,
+        useTor: (route && !torrentLink) || undefined,
         quality:
           (mode === 'auto' || mode === 'youtube') &&
           (quality === 'audio' || (!info && quality !== 'best'))
@@ -339,14 +345,17 @@ export function AddDownload({
             </label>
           </div>
         )}
-        {mode !== 'local' && (
+        {!torrentLink && (
           <label className="checkbox">
             <input type="checkbox" checked={route} onChange={(e) => setRoute(e.target.checked)} />
             Route through Tor{' '}
             <small>{tor === null ? 'Status unknown' : tor ? 'Available' : 'Tor offline'}</small>
           </label>
         )}
-        {mode !== 'local' && route && tor === false && (
+        {torrentLink && route && (
+          <p className="hint">Torrents connect to peers directly. Tor is not used for them.</p>
+        )}
+        {!torrentLink && route && tor === false && (
           <p className="form-error">Start your Tor proxy to use this route.</p>
         )}
         {error && (
@@ -361,7 +370,7 @@ export function AddDownload({
           <button
             className="btn primary"
             disabled={
-              busy || waiting || (mode === 'local' ? !torrent : !url.trim() || (route && tor === false))
+              busy || waiting || (mode === 'local' ? !torrent : !url.trim() || (route && !torrentLink && tor === false))
             }
           >
             <ArrowDownToLine size={16} />

@@ -1,9 +1,9 @@
 import type { FastifyInstance } from 'fastify';
 import { downloadManager } from '../services/download-manager.js';
 import { downloadRoot, stateDirNames } from '../utils/brand.js';
-import { readdir, lstat, stat, unlink, access } from 'fs/promises';
+import { readdir, lstat, stat, unlink, realpath } from 'fs/promises';
 import { createReadStream } from 'fs';
-import { join, extname, resolve, sep } from 'path';
+import { basename, dirname, join, extname, resolve, sep } from 'path';
 
 const DOWNLOAD_DIR = downloadRoot();
 
@@ -14,11 +14,24 @@ const mimeByExt: Record<string, string> = {
   '.pdf': 'application/pdf',
 };
 
-// Resolves a user-supplied name inside DOWNLOAD_DIR, guarding against path traversal.
-function safePath(name: string): string | null {
+// Resolves a user-supplied name inside DOWNLOAD_DIR, guarding against path traversal and hidden
+// entries (engine state lives in a dot folder).
+function lexicalPath(name: string): string | null {
   const root = resolve(DOWNLOAD_DIR);
   const target = resolve(root, name);
   return target.startsWith(root + sep) && !target.slice(root.length + 1).split(sep).some(part => part.startsWith('.')) ? target : null;
+}
+// Also follows symbolic links: a link inside the download folder that points elsewhere (for
+// example one unpacked from an archive) must not expose the file it points to.
+async function safePath(name: string): Promise<string | null> {
+  const target = lexicalPath(name);
+  if (!target) return null;
+  try {
+    const [root, real] = await Promise.all([realpath(DOWNLOAD_DIR), realpath(target)]);
+    return real.startsWith(root + sep) ? real : null;
+  } catch {
+    return target; // does not exist (yet): callers answer 404
+  }
 }
 
 const fileTypeMap: Record<string, string> = {
@@ -76,7 +89,7 @@ export async function fileRoutes(fastify: FastifyInstance) {
   // nested paths like "Videos/movie.mp4" since downloads land in category folders.
   fastify.get('/stream/*', async (request, reply) => {
     const name = (request.params as { '*': string })['*'];
-    const path = safePath(name);
+    const path = await safePath(name);
     if (!path) return reply.status(403).send({ error: 'Invalid path' });
 
     const s = await stat(path).catch(() => null);
@@ -119,26 +132,17 @@ export async function fileRoutes(fastify: FastifyInstance) {
     return reply.type('image/jpeg').send(createReadStream(path));
   });
 
-  fastify.get('/download/*', async (request, reply) => {
-    const name = (request.params as { '*': string })['*'];
-    const decoded = name;
-    const path = safePath(decoded);
-    if (!path) return reply.status(403).send({ error: 'Invalid path' });
-    try {
-      await access(path);
-      return reply.sendFile(decoded, DOWNLOAD_DIR);
-    } catch (err: any) {
-      return reply.status(404).send({ error: 'File not found' });
-    }
-  });
-
   fastify.delete('/*', async (request, reply) => {
     const name = (request.params as { '*': string })['*'];
-    const decoded = name;
-    const path = safePath(decoded);
+    const path = lexicalPath(name);
     if (!path) return reply.status(403).send({ error: 'Invalid path' });
+    // The folder holding the entry must really be inside the download folder. The entry itself may
+    // be a link: unlink removes the link and never the file it points to.
+    const [root, parent] = await Promise.all([realpath(DOWNLOAD_DIR), realpath(dirname(path)).catch(() => null)]);
+    if (!parent || (parent !== root && !parent.startsWith(root + sep)))
+      return reply.status(403).send({ error: 'Invalid path' });
     try {
-      await unlink(path);
+      await unlink(join(parent, basename(path)));
       return { success: true };
     } catch (err: any) {
       return reply.status(400).send({ error: err.message });

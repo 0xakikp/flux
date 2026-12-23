@@ -188,8 +188,8 @@ export async function executeLine(line: string): Promise<boolean> {
       case 'remove':
       case 'rm':
       case 'delete':
-        if (!args[0]) { console.log(chalk.yellow('Usage: remove <id>')); break; }
-        await removeDownload(args[0]);
+        if (!args[0]) { console.log(chalk.yellow('Usage: remove <id> [--delete-files]')); break; }
+        await removeDownload(args[0], args.includes('--delete-files'));
         break;
 
       case 'youtube': {
@@ -331,7 +331,7 @@ export async function executeLine(line: string): Promise<boolean> {
 
       case 'clear':
         if (args[0]) {
-          await clearDownloads(args[0]);
+          await clearDownloads(args[0], args.includes('--delete-files'));
         } else {
           console.clear();
         }

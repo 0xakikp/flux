@@ -1,13 +1,15 @@
 import { execFile } from 'node:child_process';
-import { mkdir, unlink, lstat, stat, readFile, writeFile, rename, readdir, realpath, link, copyFile, rm } from 'node:fs/promises';
+import { chmod, mkdir, unlink, lstat, stat, writeFile, rename, readdir, realpath, link, copyFile, rm } from 'node:fs/promises';
 import { constants } from 'node:fs';
 import { safeName, browserName, fileInfo, sessionJar } from './source-info.js';
 import { promisify, stripVTControlCharacters } from 'node:util';
 import { dirname, join, basename, extname, resolve, sep } from 'node:path';
 import net from 'node:net';
-import { v4 as uuidv4 } from 'uuid';
+import { randomUUID } from 'node:crypto';
 import { logger } from '../utils/logger.js';
 import { downloadRoot, env, partialPrefix, stateDir, stateDirNames } from '../utils/brand.js';
+import { readJsonState, writeJsonDurably } from '../utils/durable.js';
+import { quarantine } from '../utils/quarantine.js';
 import type { BrowserCookie, Download, DownloadCreateInput } from '../models/download.js';
 import { broadcastProgress, broadcastRemoved } from '../websocket/progress.js';
 import { resolveBinary } from '../utils/dependencies.js';
@@ -100,33 +102,44 @@ function getCategoryFolder(filename: string, type: string, category?: string): s
   return 'General';
 }
 
+// Unpacking every archive was a hidden default that doubled disk use and could plant links that
+// point outside the download folder. It is now opt-in (FLUX_AUTO_EXTRACT=1), and archives whose
+// contents include links are refused.
 async function tryExtractArchive(outputPath: string): Promise<string | null> {
+  if (!/^(1|true|yes)$/i.test(env('AUTO_EXTRACT') || '')) return null;
   const ext = extname(outputPath).toLowerCase();
   if (ext !== '.zip' && ext !== '.gz' && ext !== '.tar.gz') return null;
 
+  const dir = dirname(outputPath);
+  const base = basename(outputPath, ext);
+  const extractDir = join(dir, `${base}_extracted`);
+  const staging = join(dir, `.${base}_extracting-${process.pid}`);
   try {
-    const dir = dirname(outputPath);
-    const base = basename(outputPath, ext);
-    const extractDir = join(dir, `${base}_extracted`);
-    await mkdir(extractDir, { recursive: true });
-
-    if (ext === '.zip') {
-      await execFileAsync('unzip', ['-nq', outputPath, '-d', extractDir]);
-      logger.info({ outputPath, extractDir }, 'Auto-extracted zip archive');
-      return extractDir;
-    } else if (ext === '.gz' || ext === '.tar.gz') {
-      await execFileAsync('tar', ['-xzf', outputPath, '-C', extractDir]);
-      logger.info({ outputPath, extractDir }, 'Auto-extracted tar.gz archive');
-      return extractDir;
+    await mkdir(staging, { recursive: true });
+    if (ext === '.zip') await execFileAsync('unzip', ['-nq', outputPath, '-d', staging]);
+    else await execFileAsync('tar', ['-xzf', outputPath, '-C', staging]);
+    if (await containsLink(staging)) {
+      logger.warn({ outputPath }, 'Archive not extracted: it contains links');
+      return null;
     }
+    await rename(staging, extractDir);
+    await quarantine(extractDir);
+    logger.info({ outputPath, extractDir }, 'Extracted archive');
+    return extractDir;
   } catch (err: any) {
-    logger.warn(
-      { outputPath, err: err.message },
-      'Auto-extraction skipped or extractor tool unavailable',
-    );
+    logger.warn({ outputPath, err: err.message }, 'Archive extraction skipped');
+    return null;
+  } finally {
+    await rm(staging, { recursive: true, force: true }).catch(() => undefined);
   }
+}
 
-  return null;
+async function containsLink(dir: string): Promise<boolean> {
+  for (const entry of await readdir(dir, { withFileTypes: true })) {
+    if (entry.isSymbolicLink()) return true;
+    if (entry.isDirectory() && (await containsLink(join(dir, entry.name)))) return true;
+  }
+  return false;
 }
 
 class DownloadManager {
@@ -150,7 +163,8 @@ class DownloadManager {
   private uploadLimit: string = env('MAX_UPLOAD') || '1K';
   private speedLimitBps = 0; // 0 = unlimited
   private maxRetries = Math.max(0, Number(env('MAX_RETRIES') ?? 3));
-  private torProxy = env('TOR_PROXY') || 'socks5://127.0.0.1:9050';
+  // socks5h: names resolve through Tor, so DNS lookups do not leak outside it.
+  private torProxy = env('TOR_PROXY') || 'socks5h://127.0.0.1:9050';
   private torDefault = /^(1|true|yes)$/i.test(env('TOR_DEFAULT') || '');
 
   getTorProxy(): string {
@@ -199,9 +213,12 @@ class DownloadManager {
     return undefined;
   }
 
+  /** Settles once saved history is loaded. The API waits for it, so no early request sees an empty queue. */
+  readonly ready: Promise<void>;
+
   constructor() {
     this.ensureDownloadDir();
-    this.loadState();
+    this.ready = this.loadState();
     this.startQueueProcessor();
 
     setInterval(() => this.flushState(), 1000);
@@ -209,8 +226,8 @@ class DownloadManager {
 
   private async loadState() {
     try {
-      const raw = await readFile(STATE_FILE, 'utf8');
-      const parsed = JSON.parse(raw);
+      const parsed = await readJsonState<any>(STATE_FILE, (details, message) => logger.error(details, message));
+      if (!parsed) return;
       if (typeof parsed.highThroughput === 'boolean') this.highThroughput = parsed.highThroughput;
       if (typeof parsed.uploadLimit === 'string') this.uploadLimit = parsed.uploadLimit;
       if (Number.isSafeInteger(parsed.speedLimitBps) && parsed.speedLimitBps >= 0)
@@ -228,6 +245,8 @@ class DownloadManager {
             delete d.cookiesFromBrowser;
             this.saveState();
           }
+          // Jobs saved with the old Tor default resolved names outside Tor.
+          if (d.useTor && d.proxy === 'socks5://127.0.0.1:9050') d.proxy = this.torProxy;
           if (d.type === 'convert' && (d.status === 'converting' || d.status === 'paused')) {
             d.status = 'error'; d.eta = 'Interrupted';
             d.error = 'Export interrupted. Open the source in Media Studio to export again.';
@@ -264,8 +283,6 @@ class DownloadManager {
     this.flushing = true;
     this.dirty = false;
     try {
-      await mkdir(STATE_DIR, { recursive: true });
-      const tmp = `${STATE_FILE}.tmp`;
       const data = {
         downloads: this.getAll(),
         speedLimitBps: this.speedLimitBps,
@@ -273,8 +290,7 @@ class DownloadManager {
         highThroughput: this.highThroughput,
         updatedAt: new Date().toISOString(),
       };
-      await writeFile(tmp, JSON.stringify(data, null, 2), { mode: 0o600 });
-      await rename(tmp, STATE_FILE);
+      await writeJsonDurably(STATE_FILE, data);
     } catch (err) {
       this.dirty = true;
       logger.error({ err }, 'Failed to save download state');
@@ -289,6 +305,10 @@ class DownloadManager {
     } catch (err) {
       logger.error({ err }, 'Failed to create download directory');
     }
+    // The engine's dot folder holds history, credentials, RSS passkeys and thumbnails: owner only.
+    // Folders made by earlier versions were 0755.
+    if (stateDirNames.includes(basename(STATE_DIR) as (typeof stateDirNames)[number]))
+      await chmod(STATE_DIR, 0o700).catch(() => undefined);
   }
 
   private startQueueProcessor() {
@@ -313,7 +333,7 @@ class DownloadManager {
   }
 
   async importTorrent(data: Buffer, filename: string) {
-    const id = uuidv4();
+    const id = randomUUID();
     const path = torrentFile(id);
     await mkdir(dirname(path), { recursive: true });
     await writeFile(path, data, { mode: 0o600, flag: 'wx' });
@@ -342,7 +362,7 @@ class DownloadManager {
   }
 
   create(input: DownloadCreateInput, importedId?: string): Download {
-    const id = importedId || uuidv4();
+    const id = importedId || randomUUID();
     const url = new URL(input.url);
     if (!['https:', 'http:', 'magnet:'].includes(url.protocol))
       throw new Error('Use an HTTP, HTTPS or magnet link.');
@@ -353,6 +373,14 @@ class DownloadManager {
       url.protocol === 'magnet:' && !importedId
         ? 'magnet'
         : input.type || (customizeMedia ? 'youtube' : inferType(url));
+    const tor = input.useTor || this.torDefault;
+    if ((type === 'torrent' || type === 'magnet') && (tor || /^socks/i.test(input.proxy || '')))
+      throw new Error(
+        tor
+          ? 'Torrents cannot go through Tor: peer traffic would leave Tor. Turn Tor off for this download' +
+            (this.torDefault ? ' (FLUX_TOR_DEFAULT is on).' : '.')
+          : 'Torrents cannot use a SOCKS proxy: aria2 does not route peer traffic through one.',
+      );
     let name =
       input.filename ||
       (type === 'youtube' ? 'Reading video title' : undefined) ||
@@ -407,8 +435,8 @@ class DownloadManager {
       ),
       referer: input.referer,
       userAgent: input.userAgent,
-      useTor: input.useTor || this.torDefault || undefined,
-      proxy: input.proxy || (input.useTor || this.torDefault ? this.torProxy : undefined),
+      useTor: tor || undefined,
+      proxy: input.proxy || (tor ? this.torProxy : undefined),
       seedTime: input.seedTime,
     };
 
@@ -505,6 +533,9 @@ class DownloadManager {
         highThroughput: this.highThroughput,
         ipv4: !!download.retries && !download.proxy,
         log: (line: string) => this.appendLog(download.id, line),
+        onSeeding: () => {
+          if (download.outputPath) void quarantine(download.outputPath);
+        },
         update: () => {
           if (controller.signal.aborted) return;
           download.speedHistory = [...(download.speedHistory || []).slice(-59), download.speed];
@@ -582,6 +613,7 @@ class DownloadManager {
       this.appendLog(download.id, 'Transfer complete.');
       this.sessions.delete(download.id);
       this.broadcast(download);
+      void quarantine(saved);
       if (file.isFile()) {
         void tryExtractArchive(saved);
         if (previewVideo.test(saved) || previewImage.test(saved)) void this.getThumbnail(download.id);
@@ -713,7 +745,7 @@ class DownloadManager {
     const work = this.thumbnailQueue
       .then(async () => {
         if (!current()) return;
-        const tmp = join(THUMB_DIR, id + '.' + uuidv4() + '.jpg');
+        const tmp = join(THUMB_DIR, id + '.' + randomUUID() + '.jpg');
         try {
           const [file, root] = await Promise.all([realpath(source), realpath(DOWNLOAD_DIR)]);
           if (!file.startsWith(root + sep) || !(await stat(file)).isFile()) return;
@@ -889,7 +921,7 @@ class DownloadManager {
     }
   }
 
-  async remove(id: string, files: 'keep' | 'completed' | 'all' = 'all'): Promise<boolean> {
+  async remove(id: string, files: 'keep' | 'completed' | 'all' = 'keep'): Promise<boolean> {
     const download = this.downloads.get(id);
     if (!download || this.removing.has(id) || download.status === 'converting') return false;
     this.removing.add(id);
@@ -907,7 +939,7 @@ class DownloadManager {
         await attempt.done;
       }
       if (files === 'all') {
-        // Older DELETE and clear clients remove history even if the local file is unavailable.
+        // Remove history even if the local file is already gone.
         await this.removeFiles(download, download.status !== 'completed').catch((err) =>
           logger.warn({ id, err }, 'Removed transfer with file cleanup incomplete'),
         );
@@ -1015,10 +1047,10 @@ class DownloadManager {
   }
 
   // Bulk-remove every download with the given status (also deletes files, like remove())
-  async clearByStatus(status: Download['status']): Promise<number> {
+  async clearByStatus(status: Download['status'], files: 'keep' | 'completed' | 'all' = 'keep'): Promise<number> {
     const targets = this.getAll().filter((d) => d.status === status);
     let cleared = 0;
-    for (const d of targets) if (await this.remove(d.id)) cleared++;
+    for (const d of targets) if (await this.remove(d.id, files)) cleared++;
     return cleared;
   }
 

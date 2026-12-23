@@ -55,7 +55,6 @@ export function availableFormats() {
 const ratios = ['9:16', '4:5', '1:1', '16:9', '4:3', '3:2', '2:3'] as const;
 export const exportSchema = z.object({
   sourceId: z.string().uuid().optional(),
-  inputPath: z.string().min(1).optional(),
   outputFormat: z.string().refine((k) => Object.hasOwn(profiles, k), 'Unsupported output format'),
   quality: z.enum(['high', 'medium', 'low']).optional(),
   videoCodec: z
