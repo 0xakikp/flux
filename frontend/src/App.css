@@ -125,8 +125,8 @@
 }
 .search kbd {
   font: inherit;
-  font-size: 10.5px;
-  color: var(--faint);
+  font-size: 11px;
+  color: var(--muted);
   padding: 0 4px;
   border: 1px solid var(--line);
   border-radius: 4px;
@@ -344,6 +344,10 @@
   color: var(--accent);
   white-space: nowrap;
 }
+.selection-hidden {
+  font-weight: 500;
+  color: var(--muted);
+}
 .selection-actions {
   gap: 2px;
 }
@@ -450,6 +454,10 @@
   width: auto;
   height: 26px;
   padding: 0 8px;
+  border: 1px solid var(--control-line);
+  border-radius: 6px;
+  background: var(--bg);
+  color: var(--text);
   font-size: 12px;
 }
 
@@ -740,7 +748,7 @@ input[type='checkbox']:disabled {
   color: var(--text-2);
 }
 .cell-empty {
-  color: var(--faint);
+  color: var(--muted);
 }
 .job-row:has(.status.downloading) .queue-speed {
   color: var(--text);
@@ -1105,7 +1113,7 @@ input[type='checkbox']:disabled {
   background: var(--bg);
 }
 .details-grid dt {
-  font-size: 10.5px;
+  font-size: 11px;
   color: var(--muted);
 }
 .details-grid dd {
@@ -1209,7 +1217,7 @@ input[type='checkbox']:disabled {
   border: 1px solid var(--amber);
   border-radius: 4px;
   color: var(--amber);
-  font-size: 10.5px;
+  font-size: 11px;
   font-weight: 600;
 }
 .rate {
@@ -1304,10 +1312,10 @@ input[type='checkbox']:disabled {
 }
 .modal textarea,
 .modal input:not([type='checkbox']):not([type='radio']):not([type='range']),
-select {
+.modal select {
   width: 100%;
   padding: 8px 10px;
-  border: 1px solid var(--line);
+  border: 1px solid var(--control-line);
   border-radius: 6px;
   background: var(--bg);
   color: var(--text);
@@ -1370,6 +1378,12 @@ select {
   background: var(--chrome);
   border-top: 1px solid var(--line);
   border-radius: 0 0 12px 12px;
+}
+.leave-review > p {
+  margin: 16px 0 0;
+  font-size: 13px;
+  font-weight: 550;
+  color: var(--text);
 }
 .form-error {
   margin: 14px 0;
@@ -2005,7 +2019,7 @@ select {
   display: flex;
   gap: 8px;
   margin-top: 8px;
-  color: var(--faint);
+  color: var(--muted);
   font-size: var(--text-sm);
 }
 .about-links a {

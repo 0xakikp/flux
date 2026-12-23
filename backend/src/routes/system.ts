@@ -8,6 +8,7 @@ import { downloadManager } from '../services/download-manager.js';
 import { checkExtractorUpdate, toolVersions } from '../utils/dependencies.js';
 import { engineVersion } from '../version.js';
 import { downloadRoot, env, stateDirNames } from '../utils/brand.js';
+import { aria2Rate, parseRate } from '../utils/rate.js';
 
 const DOWNLOAD_DIR = downloadRoot();
 
@@ -138,13 +139,14 @@ export async function systemRoutes(fastify: FastifyInstance) {
   fastify.post('/system/speed-limit', async (request) => {
     const { limit, uploadLimit, highThroughput } = (request.body || {}) as { limit?: string; uploadLimit?: string; highThroughput?: boolean };
     if (highThroughput !== undefined && typeof highThroughput !== 'boolean') return fastify.httpErrors.badRequest('Invalid bandwidth mode.');
-    if (uploadLimit !== undefined && (typeof uploadLimit !== 'string' || !/^(off|\d{1,10}[KM]?)$/i.test(uploadLimit)))
-      throw fastify.httpErrors.badRequest('Use a torrent upload limit such as 500K, 2M or off.');
-    if (!limit) return fastify.httpErrors.badRequest('Speed limit parameter required (e.g. 5M, 500K, or off)');
+    // A bare number stays bytes per second, as before; aria2 takes the byte count as is.
+    const uploadBps = uploadLimit === undefined ? undefined : typeof uploadLimit === 'string' ? parseRate(uploadLimit, '') : null;
+    if (uploadBps === null) throw fastify.httpErrors.badRequest('Use a torrent upload limit such as 500K, 1.5M or off.');
+    if (typeof limit !== 'string' || !limit) return fastify.httpErrors.badRequest('Speed limit parameter required (e.g. 5M, 500K, or off)');
     try {
       const result = downloadManager.setSpeedLimit(limit);
       if (highThroughput !== undefined) downloadManager.setHighThroughput(highThroughput);
-      if (uploadLimit !== undefined) downloadManager.setUploadLimit(uploadLimit.toLowerCase() === 'off' ? '0' : uploadLimit.toUpperCase());
+      if (uploadBps !== undefined) downloadManager.setUploadLimit(aria2Rate(uploadBps));
       return {...result, uploadLimit: downloadManager.getUploadLimit(), highThroughput:downloadManager.getHighThroughput()};
     } catch (err: any) {
       return fastify.httpErrors.badRequest(err.message);

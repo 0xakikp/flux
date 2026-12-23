@@ -1,6 +1,7 @@
 import { useState } from 'react';
 import { ChevronUp, ChevronDown, PanelsTopLeft, RotateCcw } from 'lucide-react';
 import { Modal } from './Dialogs';
+import { isTauri } from './api';
 import { themes, type Theme } from './theme';
 import {
   chartNames,
@@ -136,7 +137,7 @@ export function LayoutDialog({
 }) {
   const [tab, setTab] = useState('Appearance');
   return (
-    <Modal title="Appearance and layout" icon={<PanelsTopLeft size={18} />} onClose={close}>
+    <Modal title="Appearance and layout" icon={<PanelsTopLeft size={18} />} onClose={close} dismissable>
       <div className="layout-tabs" role="group" aria-label="Layout sections">
         {['Appearance', 'Queue', 'Charts', 'Activity', 'Status bar', 'Window'].map((t) => (
           <button key={t} aria-pressed={tab === t} onClick={() => setTab(t)}>
@@ -253,14 +254,18 @@ export function LayoutDialog({
               />
               Thumbnails instead of file icons
             </label>
-            <label className="layout-check">
-              <input
-                type="checkbox"
-                checked={layout.stackMetrics}
-                onChange={(e) => change({ stackMetrics: e.target.checked })}
-              />
-              Stack metrics on small screens
-            </label>
+            {/* The desktop window is never narrower than 900 px, where this cannot apply.
+                The stored choice is kept for the browser build, where it does. */}
+            {!isTauri && (
+              <label className="layout-check">
+                <input
+                  type="checkbox"
+                  checked={layout.stackMetrics}
+                  onChange={(e) => change({ stackMetrics: e.target.checked })}
+                />
+                Stack metrics on narrow windows
+              </label>
+            )}
           </>
         )}
         {tab === 'Activity' && (

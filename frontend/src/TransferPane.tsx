@@ -1,7 +1,7 @@
 import { useEffect, useRef, useState, useLayoutEffect } from 'react';
 import { ArrowDownToLine, ArrowUp, ArrowDown, FolderOpen, Trash2, ChevronDown } from 'lucide-react';
-import { isTauri, request, reveal } from './api';
-import { diagnosis, host, kind, labels, size, speed, type Job } from './downloads';
+import { isTauri, jobPath, request, reveal } from './api';
+import { diagnosis, downloadAgain as repeatDownload, host, kind, labels, size, speed, type Job } from './downloads';
 import FilePreview, { FileIcon } from './FilePreview';
 import { defaults, type Layout, type ChangeLayout } from './layout';
 import { ResizeHandle } from './ResizeHandle';
@@ -104,7 +104,7 @@ function EngineLog({ job, online }: { job: Job; online: boolean }) {
       let retry = false;
       try {
         const data = await request<{ logs: string[] }>(
-          '/downloads/' + encodeURIComponent(job.id) + '/logs',
+          jobPath(job.id, 'logs'),
           'GET',
           undefined,
           controller.signal,
@@ -224,23 +224,8 @@ export function TransferPane({
     if (busy) return;
     setBusy(true);
     try {
-      if (job.importedTorrent) await request('/downloads/' + job.id + '/retry', 'POST');
-      else {
-        const result = await request<{ id: string }>('/downloads', 'POST', {
-          url: job.url,
-          type: job.type,
-          quality: job.quality,
-          sourceFormat: job.sourceFormat,
-          format: job.format,
-          referer: job.referer,
-          userAgent: job.userAgent,
-          useTor: job.useTor,
-          proxy: job.proxy,
-          force: true,
-          cookiesFromBrowser: job.cookiesFromBrowser,
-        });
-        added(result.id);
-      }
+      const id = await repeatDownload(job);
+      if (id !== job.id) added(id);
       setTab('Activity');
     } catch (err) {
       setError((err as Error).message);

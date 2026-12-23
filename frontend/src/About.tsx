@@ -29,7 +29,7 @@ export function AboutDialog({ close }: { close: () => void }) {
     ['Platform', about?.platform],
   ];
   return (
-    <Modal title="About FLUX" icon={<Info size={18} />} onClose={close}>
+    <Modal title="About FLUX" icon={<Info size={18} />} onClose={close} dismissable>
       <div className="about">
         <div className="about-lockup">
           <FluxMark size={44} />

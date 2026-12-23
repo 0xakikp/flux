@@ -53,7 +53,7 @@ export function PairingPrompt({ notify }: { notify: (message: string) => void })
       setBusy(true);
       setError('');
       try {
-        await request('/clients/pending/' + current.id + '/' + (allow ? 'approve' : 'deny'), 'POST');
+        await request('/clients/pending/' + encodeURIComponent(current.id) + '/' + (allow ? 'approve' : 'deny'), 'POST');
         if (allow) notify(current.name + ' can now send links to FLUX.');
       } catch (err) {
         if (allow) setError((err as Error).message);
@@ -130,7 +130,7 @@ export function ConnectedBrowsers() {
             aria-label={'Disconnect ' + c.name}
             onClick={async () => {
               try {
-                await request('/clients/' + c.id, 'DELETE');
+                await request('/clients/' + encodeURIComponent(c.id), 'DELETE');
                 load();
               } catch (err) {
                 setError((err as Error).message);

@@ -67,6 +67,10 @@ export async function importTorrent(file: File): Promise<{ duplicate: boolean; d
   return readResponse(response, 'Could not import this torrent.');
 }
 
+/** `/downloads/<id>[/<sub>]` with the id encoded. */
+export const jobPath = (id: string, sub?: string) =>
+  '/downloads/' + encodeURIComponent(id) + (sub ? '/' + sub : '');
+
 export async function request<T>(path: string, method = 'GET', body?: unknown, signal?: AbortSignal): Promise<T> {
   if (demo !== null) return demoRequest<T>(path, method, body);
   let res: Response;

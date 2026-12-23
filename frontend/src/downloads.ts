@@ -62,6 +62,32 @@ export function matchesView(job: Job, view: string) {
   if (view === 'Failed') return job.status === 'error';
   return false;
 }
+/**
+ * Download a finished transfer again as a new queue entry, so the completed record
+ * (and its history) stays. An imported .torrent has no URL to resubmit, so it is
+ * restarted in place. Resolves to the id of the transfer that is now running.
+ */
+export async function downloadAgain(job: Job): Promise<string> {
+  if (job.importedTorrent) {
+    await request('/downloads/' + encodeURIComponent(job.id) + '/retry', 'POST');
+    return job.id;
+  }
+  const result = await request<{ id: string }>('/downloads', 'POST', {
+    url: job.url,
+    type: job.type,
+    quality: job.quality,
+    sourceFormat: job.sourceFormat,
+    format: job.format,
+    referer: job.referer,
+    userAgent: job.userAgent,
+    useTor: job.useTor,
+    proxy: job.proxy,
+    force: true,
+    cookiesFromBrowser: job.cookiesFromBrowser,
+  });
+  return result.id;
+}
+
 export function size(bytes: number) {
   if (!Number.isFinite(bytes) || bytes <= 0) return '0 B';
   const units = ['B', 'KB', 'MB', 'GB', 'TB'];

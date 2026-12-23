@@ -104,7 +104,7 @@
 .metric-context,
 .metric-foot {
   color: var(--muted);
-  font-size: 10.5px;
+  font-size: 11px;
   line-height: 14px;
   font-variant-numeric: tabular-nums;
   white-space: nowrap;
@@ -221,7 +221,7 @@
   display: flex;
   align-items: center;
   gap: 4px;
-  font-size: 10.5px;
+  font-size: 11px;
   color: var(--muted);
 }
 .state-readings span i {
@@ -329,6 +329,6 @@
   }
   .chart-switch button span {
     display: inline;
-    font-size: 10.5px;
+    font-size: 11px;
   }
 }
