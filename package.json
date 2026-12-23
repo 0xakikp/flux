@@ -1,6 +1,6 @@
 {
   "name": "kelex-downloader",
-  "version": "2.0.0",
+  "version": "2.3.0",
   "description": "Kelex Download Engine - desktop app + terminal download manager",
   "type": "module",
   "author": {
@@ -21,7 +21,8 @@
     "start": "cd backend && npm run start",
     "cli": "cd backend && npm run cli",
     "app:dev": "cd desktop && npm run dev",
-    "app:build": "cd desktop && npm run build"
+    "app:build": "cd desktop && npm run build",
+    "tauri": "cd desktop && npx tauri"
   },
   "engines": {
     "node": ">=20.0.0"

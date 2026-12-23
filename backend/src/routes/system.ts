@@ -5,6 +5,8 @@ import os from 'os';
 import { join, extname } from 'path';
 import { downloadManager } from '../services/download-manager.js';
 
+import { checkExtractorUpdate } from '../utils/dependencies.js';
+
 const DOWNLOAD_DIR = process.env.DOWNLOAD_DIR || join(os.homedir(), 'kelex-downloads');
 
 const breakdownBuckets: Record<string, string[]> = {
@@ -38,6 +40,8 @@ async function walkSizes(dir: string, acc: Record<string, { bytes: number; count
 }
 
 export async function systemRoutes(fastify: FastifyInstance) {
+  fastify.post('/system/extractor/update', async () => checkExtractorUpdate());
+
   fastify.get('/system/info', async () => {
     const totalMem = os.totalmem() / (1024 * 1024);
     const freeMem = os.freemem() / (1024 * 1024);
@@ -86,8 +90,11 @@ export async function systemRoutes(fastify: FastifyInstance) {
   fastify.get('/system/config', async () => {
     return {
       downloadDir: process.env.DOWNLOAD_DIR || join(os.homedir(), 'kelex-downloads'),
+      uploadLimit: downloadManager.getUploadLimit(),
+      limitBps: downloadManager.getSpeedLimitBps(),
+      highThroughput: downloadManager.getHighThroughput(),
       port: process.env.PORT || '3001',
-      host: process.env.HOST || '0.0.0.0',
+      host: process.env.HOST || '127.0.0.1',
       nodeEnv: process.env.NODE_ENV || 'development',
       defaultBrowser: process.env.KELEX_DEFAULT_BROWSER || null,
     };
@@ -119,11 +126,16 @@ export async function systemRoutes(fastify: FastifyInstance) {
   });
 
   fastify.post('/system/speed-limit', async (request) => {
-    const { limit } = (request.body || {}) as { limit?: string };
+    const { limit, uploadLimit, highThroughput } = (request.body || {}) as { limit?: string; uploadLimit?: string; highThroughput?: boolean };
+    if (highThroughput !== undefined && typeof highThroughput !== 'boolean') return fastify.httpErrors.badRequest('Invalid bandwidth mode.');
+    if (uploadLimit !== undefined && (typeof uploadLimit !== 'string' || !/^(off|\d{1,10}[KM]?)$/i.test(uploadLimit)))
+      throw fastify.httpErrors.badRequest('Use a torrent upload limit such as 500K, 2M or off.');
     if (!limit) return fastify.httpErrors.badRequest('Speed limit parameter required (e.g. 5M, 500K, or off)');
     try {
       const result = downloadManager.setSpeedLimit(limit);
-      return result;
+      if (highThroughput !== undefined) downloadManager.setHighThroughput(highThroughput);
+      if (uploadLimit !== undefined) downloadManager.setUploadLimit(uploadLimit.toLowerCase() === 'off' ? '0' : uploadLimit.toUpperCase());
+      return {...result, uploadLimit: downloadManager.getUploadLimit(), highThroughput:downloadManager.getHighThroughput()};
     } catch (err: any) {
       return fastify.httpErrors.badRequest(err.message);
     }

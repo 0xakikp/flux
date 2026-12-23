@@ -53,7 +53,7 @@ const program = new Command();
 program
   .name('kelex')
   .description('Kelex Download Engine - terminal-first download manager')
-  .version('2.0.0')
+  .version('2.3.0')
   .option('-p, --port <port>', 'backend port', '3001')
   .option('-h, --host <host>', 'backend host', '127.0.0.1')
   .option('-d, --debug', 'show debug output', false);

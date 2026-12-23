@@ -1,98 +1,89 @@
-<!DOCTYPE html>
+<!doctype html>
 <html lang="en">
-<head>
-  <meta charset="UTF-8">
-  <meta name="viewport" content="width=device-width, initial-scale=1.0">
-  <title>Kelex Download Manager</title>
-  <link rel="stylesheet" href="popup.css">
-</head>
-<body>
-  <div class="app-container">
-    <!-- Header -->
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <meta name="color-scheme" content="dark" />
+    <title>Kelex</title>
+    <link rel="stylesheet" href="popup.css" />
+  </head>
+  <body>
     <header class="header">
-      <div class="brand">
-        <span class="logo-icon">⚡</span>
-        <span class="logo-text">KELEX</span>
-      </div>
-      <div id="status-pill" class="status-pill offline">
-        <span class="dot"></span>
-        <span id="status-text">Connecting...</span>
-      </div>
+      <strong class="brand">Kelex</strong>
+      <nav aria-label="Extension views">
+        <button data-view="page" aria-current="page">This tab</button
+        ><button data-view="transfers">Transfers</button>
+      </nav>
+      <button class="settings-icon" data-view="settings" title="Settings" aria-label="Extension settings">
+        <svg viewBox="0 0 20 20" fill="none" stroke="currentColor" stroke-width="1.5" aria-hidden="true">
+          <path d="M2 6h6m4 0h6M2 14h9m4 0h3" />
+          <circle cx="10" cy="6" r="2" />
+          <circle cx="13" cy="14" r="2" />
+        </svg>
+      </button>
     </header>
-
-    <!-- Current Tab Card -->
-    <main class="main-content">
-      <section class="card tab-card">
-        <div class="card-header">
-          <span class="card-title">CURRENT TAB</span>
-          <span id="tab-type" class="badge">MEDIA</span>
+    <main>
+      <section id="page" class="view">
+        <div class="source">
+          <div class="origin"><i></i><span id="tab-url">Current page</span></div>
+          <h1 id="tab-title">Reading tab…</h1>
+          <button id="btn-download-tab" class="primary" disabled>
+            <svg viewBox="0 0 20 20" aria-hidden="true">
+              <path d="M10 3v9m-4-4 4 4 4-4M4 14v2h12v-2" /></svg
+            ><span>Download page</span>
+          </button>
         </div>
-        <div class="tab-info">
-          <div id="tab-title" class="tab-name">Detecting tab...</div>
-          <div id="tab-url" class="tab-url">http://...</div>
-        </div>
-        <button id="btn-download-tab" class="btn btn-primary btn-full">
-          <span class="btn-icon">⬇️</span> Download Current Page / Video
-        </button>
-      </section>
-
-      <!-- Detected Media -->
-      <section class="card media-card">
-        <div class="card-header">
-          <span class="card-title">DETECTED MEDIA</span>
-          <span id="media-count" class="badge">0</span>
-        </div>
-        <div id="media-empty" class="media-empty">Play a video on this page…</div>
-        <div id="media-list" class="media-list"></div>
-      </section>
-
-      <!-- Quick Add URL Input -->
-      <section class="card input-card">
-        <div class="card-header">
-          <span class="card-title">ADD URL</span>
-        </div>
-        <div class="input-group">
-          <input type="text" id="url-input" placeholder="Paste URL (HTTP, YouTube, Magnet, Torrent)..." />
-          <button id="btn-add-url" class="btn btn-secondary">Add</button>
-        </div>
-      </section>
-
-      <!-- Live Backend Stats -->
-      <section class="card stats-card">
-        <div class="stats-grid">
-          <div class="stat-item">
-            <span class="stat-label">Active</span>
-            <span id="stat-active" class="stat-value cyan">0</span>
+        <section class="sources">
+          <h2>Detected on this page <small id="media-count">0</small></h2>
+          <p id="media-empty" class="empty">Play a video to look for media.</p>
+          <div id="media-list"></div>
+        </section>
+        <form id="link-form" class="link-form">
+          <label for="url-input">Add a link</label>
+          <div class="entry">
+            <input
+              id="url-input"
+              type="text"
+              aria-label="Download URL"
+              placeholder="Paste a file, video or magnet link"
+              autocomplete="off"
+              spellcheck="false"
+            />
+            <button id="btn-add-url" aria-label="Add download link" title="Add link">
+              <svg viewBox="0 0 20 20" aria-hidden="true"><path d="M4 10h12m-5-5 5 5-5 5" /></svg>
+            </button>
           </div>
-          <div class="stat-item">
-            <span class="stat-label">Completed</span>
-            <span id="stat-completed" class="stat-value green">0</span>
-          </div>
-          <div class="stat-item">
-            <span class="stat-label">Failed</span>
-            <span id="stat-failed" class="stat-value red">0</span>
-          </div>
-          <div class="stat-item">
-            <span class="stat-label">Speed</span>
-            <span id="stat-speed" class="stat-value bold">0 KB/s</span>
-          </div>
-        </div>
+        </form>
       </section>
-
-      <!-- Toggle Settings -->
-      <section class="settings-row">
-        <label class="toggle-label">
-          <input type="checkbox" id="toggle-cookies" />
-          <span class="toggle-slider"></span>
-          <span class="toggle-text">Forward Session Cookies (For Paywalled/Login Media)</span>
-        </label>
+      <section id="transfers" class="view" hidden>
+        <h1>Recent transfers</h1>
+        <p class="empty" id="jobs-empty">Checking the queue…</p>
+        <div id="job-list"></div>
+      </section>
+      <section id="settings" class="view" hidden>
+        <h1>Browser integration</h1>
+        <label class="setting"
+          ><span><b>Video download button</b><small>Show on supported video players.</small></span
+          ><input type="checkbox" id="toggle-player"
+        /></label>
+        <label class="setting"
+          ><span><b>Capture file links</b><small>Send ordinary file-link clicks to Kelex.</small></span
+          ><input type="checkbox" id="toggle-capture"
+        /></label>
+        <label class="setting"
+          ><span
+            ><b>Share site session</b><small>Include matching cookies when sending a link.</small></span
+          ><input type="checkbox" id="toggle-cookies"
+        /></label>
       </section>
     </main>
-
-    <!-- Notification Toast -->
-    <div id="toast" class="toast hidden"></div>
-  </div>
-
-  <script src="popup.js"></script>
-</body>
+    <p id="toast" role="status" hidden></p>
+    <footer>
+      <span id="status-pill"><i></i><span id="status-text">Connecting…</span></span
+      ><span id="queue-summary"></span>
+    </footer>
+    <script src="links.js"></script>
+    <script src="engine.js"></script>
+    <script src="popup.js"></script>
+  </body>
 </html>

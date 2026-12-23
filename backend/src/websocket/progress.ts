@@ -15,10 +15,11 @@ export function wsHandler(socket: WebSocket, _request: FastifyRequest) {
   socket.onerror = () => clients.delete(client);
 }
 
-export function broadcastProgress(download: Download) {
+export function broadcastProgress(download: Download, created = false) {
   const message = JSON.stringify({
     type: 'download.progress',
     data: download,
+    created: created || undefined,
   });
 
   for (const client of Array.from(clients)) {
@@ -38,5 +39,12 @@ export function broadcastStats(stats: Record<string, unknown>) {
     if (client.socket.readyState === 1) {
       client.socket.send(message);
     }
+  }
+}
+
+export function broadcastRemoved(id: string) {
+  const message = JSON.stringify({ type: 'download.removed', data: { id } });
+  for (const { socket } of clients) {
+    if (socket.readyState === 1) socket.send(message);
   }
 }

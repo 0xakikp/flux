@@ -1,10 +1,19 @@
-import { execSync } from 'child_process';
-import { access, chmod, mkdir, writeFile } from 'fs/promises';
-import { join } from 'path';
-import os from 'os';
+import { execFile, execFileSync } from 'node:child_process';
+import { createHash } from 'node:crypto';
+import { existsSync } from 'node:fs';
+import { access, mkdir, mkdtemp, rename, rm, writeFile } from 'node:fs/promises';
+import { join } from 'node:path';
+import os from 'node:os';
+import { promisify } from 'node:util';
 import { logger } from './logger.js';
 
+const exec = promisify(execFile);
 const BIN_DIR = join(os.homedir(), '.kelex', 'bin');
+const managedExtractor = join(BIN_DIR, process.platform === 'win32' ? 'yt-dlp.exe' : 'yt-dlp');
+const dateVersion = /^\d{4}\.\d{1,2}\.\d{1,2}(?:\.\d+)*$/;
+let extractor: Promise<string> | undefined;
+let update: Promise<{ path: string; installed: boolean }> | undefined;
+let lastCheck = 0;
 
 export async function fileExists(path: string): Promise<boolean> {
   try {
@@ -15,78 +24,126 @@ export async function fileExists(path: string): Promise<boolean> {
   }
 }
 
-import { existsSync } from 'fs';
-
 export function findSystemBinary(name: string): string | null {
-  const commonPaths = [
-    `/opt/homebrew/bin/${name}`,
-    `/usr/local/bin/${name}`,
-    `/usr/bin/${name}`,
-    join(os.homedir(), '.local', 'bin', name),
-  ];
-  for (const p of commonPaths) {
-    if (existsSync(p)) return p;
-  }
-
+  const paths = ['/opt/homebrew/bin', '/usr/local/bin', '/usr/bin', join(os.homedir(), '.local', 'bin')];
+  for (const dir of paths) if (existsSync(join(dir, name))) return join(dir, name);
   try {
-    const cmd = process.platform === 'win32' ? `where ${name}` : `which ${name}`;
-    const path = execSync(cmd, { stdio: ['ignore', 'pipe', 'ignore'] }).toString().trim().split('\n')[0];
+    const path = execFileSync(process.platform === 'win32' ? 'where' : 'which', [name], {
+      stdio: ['ignore', 'pipe', 'ignore'],
+    })
+      .toString()
+      .trim()
+      .split(/\r?\n/)[0];
     if (path && existsSync(path)) return path;
   } catch {
-    // not in system PATH
+    /* No system installation */
   }
   return null;
 }
 
-export async function resolveBinary(name: 'yt-dlp' | 'aria2c' | 'ffmpeg'): Promise<string> {
-  // 1. Check system PATH
-  const sysPath = findSystemBinary(name);
-  if (sysPath) return sysPath;
-
-  // 2. Check ~/.kelex/bin/
-  const localPath = join(BIN_DIR, process.platform === 'win32' ? `${name}.exe` : name);
-  if (await fileExists(localPath)) {
-    return localPath;
-  }
-
-  // 3. Auto-download yt-dlp if missing
-  if (name === 'yt-dlp') {
-    try {
-      return await downloadYtDlp(localPath);
-    } catch (err: any) {
-      logger.error({ err }, 'Failed to auto-download yt-dlp');
-    }
-  }
-
-  // 4. Return binary name (will fail gracefully with clean error message if binary missing and no fallback)
-  return name;
+async function version(path: string) {
+  const result = await exec(path, ['--version'], { timeout: 12000, windowsHide: true });
+  return result.stdout.trim();
 }
 
-async function downloadYtDlp(targetPath: string): Promise<string> {
-  logger.info({ targetPath }, 'yt-dlp not found. Auto-downloading latest yt-dlp binary...');
+async function preferredExtractor() {
+  const system = findSystemBinary('yt-dlp');
+  if (!(await fileExists(managedExtractor))) return system;
+  if (!system || system === managedExtractor) return managedExtractor;
+  const [bundled, installed] = await Promise.all([
+    version(managedExtractor).catch(() => ''),
+    version(system).catch(() => ''),
+  ]);
+  return bundled && bundled.localeCompare(installed, 'en', { numeric: true }) >= 0
+    ? managedExtractor
+    : system;
+}
 
+async function installRelease(current?: string) {
+  const api = 'https://api.github.com/repos/yt-dlp/yt-dlp/releases/latest';
+  const release = await fetch(api, { signal: AbortSignal.timeout(15000) });
+  if (!release.ok)
+    throw new Error('Cannot check the official yt-dlp release (HTTP ' + release.status + ').');
+  const { tag_name, assets } = (await release.json()) as {
+    tag_name: string;
+    assets: { name: string; digest: string; size: number }[];
+  };
+  if (!dateVersion.test(tag_name)) throw new Error('Unexpected yt-dlp release version.');
+  if (
+    current &&
+    (await version(current).catch(() => '')).localeCompare(tag_name, 'en', { numeric: true }) >= 0
+  )
+    return { path: current, installed: false };
+  const name =
+    process.platform === 'darwin'
+      ? 'yt-dlp_macos'
+      : process.platform === 'win32'
+        ? 'yt-dlp.exe'
+        : 'yt-dlp';
+  const asset = assets.find((a) => a.name === name);
+  if (!asset || !/^sha256:[0-9a-f]{64}$/.test(asset.digest) || asset.size > 128 * 1024 * 1024)
+    throw new Error('No verifiable yt-dlp release is available for this system.');
+  const response = await fetch(
+    'https://github.com/yt-dlp/yt-dlp/releases/download/' + tag_name + '/' + name,
+    {
+      signal: AbortSignal.timeout(120000),
+    },
+  );
+  if (!response.ok) throw new Error('Cannot download yt-dlp (HTTP ' + response.status + ').');
+  const binary = Buffer.from(await response.arrayBuffer());
+  if (
+    binary.length !== asset.size ||
+    'sha256:' + createHash('sha256').update(binary).digest('hex') !== asset.digest
+  )
+    throw new Error('The downloaded yt-dlp checksum did not match its release.');
   await mkdir(BIN_DIR, { recursive: true });
-
-  let downloadUrl = 'https://github.com/yt-dlp/yt-dlp/releases/latest/download/yt-dlp';
-  if (process.platform === 'darwin') {
-    downloadUrl = 'https://github.com/yt-dlp/yt-dlp/releases/latest/download/yt-dlp_macos';
-  } else if (process.platform === 'win32') {
-    downloadUrl = 'https://github.com/yt-dlp/yt-dlp/releases/latest/download/yt-dlp.exe';
+  const stage = await mkdtemp(join(BIN_DIR, '.extractor-'));
+  try {
+    const file = join(stage, name);
+    await writeFile(file, binary, { mode: 0o755 });
+    if ((await version(file)) !== tag_name) throw new Error('The downloaded extractor could not start.');
+    await rename(file, managedExtractor);
+    logger.info({ version: tag_name }, 'Updated Kelex video extractor');
+    return { path: managedExtractor, installed: true };
+  } finally {
+    await rm(stage, { recursive: true, force: true });
   }
+}
 
-  const res = await fetch(downloadUrl, { redirect: 'follow' });
-  if (!res.ok) {
-    throw new Error(`Failed to auto-download yt-dlp: HTTP ${res.status}`);
+// Concurrent transfers share a checked, atomically installed release. Keep working system tools available.
+export async function updateExtractor(current?: string, forceCheck = false) {
+  if (update) return update;
+  if (current && !forceCheck && Date.now() - lastCheck < 10 * 60 * 1000)
+    return { path: (await extractor) || current, installed: false };
+  lastCheck = Date.now();
+  update = installRelease(current);
+  try {
+    const result = await update;
+    extractor = Promise.resolve(result.path);
+    return result;
+  } finally {
+    update = undefined;
   }
+}
 
-  const arrayBuffer = await res.arrayBuffer();
-  const buffer = Buffer.from(arrayBuffer);
-  await writeFile(targetPath, buffer);
-
-  if (process.platform !== 'win32') {
-    await chmod(targetPath, 0o755);
+export async function resolveBinary(name: 'yt-dlp' | 'aria2c' | 'ffmpeg' | 'ffprobe'): Promise<string> {
+  if (name === 'yt-dlp') {
+    extractor ??= preferredExtractor()
+      .then(async (path) => path || (await updateExtractor()).path)
+      .catch((err) => {
+        extractor = undefined;
+        throw err;
+      });
+    return extractor;
   }
+  const system = findSystemBinary(name);
+  if (system) return system;
+  const local = join(BIN_DIR, process.platform === 'win32' ? name + '.exe' : name);
+  return (await fileExists(local)) ? local : name;
+}
 
-  logger.info({ targetPath }, 'yt-dlp successfully auto-installed to ~/.kelex/bin/yt-dlp');
-  return targetPath;
+export async function checkExtractorUpdate() {
+  const current = await preferredExtractor();
+  const result = await updateExtractor(current || undefined, true);
+  return { version: await version(result.path), installed: result.installed };
 }

@@ -12,6 +12,11 @@ export interface Download {
   downloaded: number;
   speed: number;
   speedHistory: number[];
+  torrentDownloadLimit?: number;
+  torrentUploadLimit?: number;
+  uploadSpeed?: number;
+  uploadHistory?: number[];
+  importedTorrent?: boolean;
   connections: number;
   eta: string;
   createdAt: string;
@@ -19,10 +24,13 @@ export interface Download {
   priority: 'highest' | 'high' | 'normal' | 'low' | 'lowest';
   category: string;
   error?: string;
+  sourceFormat?: string;
   quality?: string;
   format?: string;
   outputPath?: string;
   cookiesFromBrowser?: string;
+  referer?: string;
+  userAgent?: string;
   proxy?: string;
   useTor?: boolean;
   seedTime?: number;
@@ -31,17 +39,33 @@ export interface Download {
   leechers?: number;
   peers?: number;
   retries?: number;
+  detectMedia?: boolean;
+  mediaTemplate?: number;
+  discoverFilename?: boolean;
+  mediaTitle?: string;
+}
+
+export interface BrowserCookie {
+  name: string;
+  value: string;
+  path: string;
+  secure: boolean;
 }
 
 export interface DownloadCreateInput {
+  expectMedia?: boolean;
+  browserCookies?: BrowserCookie[];
   url: string;
   filename?: string;
   type?: DownloadType;
   priority?: Download['priority'];
   category?: string;
+  sourceFormat?: string;
   quality?: string;
   format?: string;
   cookiesFromBrowser?: string;
+  referer?: string;
+  userAgent?: string;
   proxy?: string;
   useTor?: boolean;
   seedTime?: number;

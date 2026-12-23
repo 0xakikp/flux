@@ -1,26 +1,94 @@
 import type { FastifyInstance } from 'fastify';
+import { dirname } from 'node:path';
+import { rm } from 'node:fs/promises';
+import { fileInfo, sessionJar, videoInfo } from '../services/source-info.js';
+import { inferType } from '../services/transfer.js';
 import { z } from 'zod';
 import { downloadManager } from '../services/download-manager.js';
 import { convertMedia } from '../services/converter.js';
 
 const createSchema = z.object({
   url: z.string(),
+  expectMedia: z.boolean().optional(),
+  userAgent: z.string().min(1).max(512).regex(/^[\x20-\x7e]+$/).optional(),
   filename: z.string().optional(),
   type: z.enum(['http', 'youtube', 'torrent', 'magnet', 'convert']).optional(),
   priority: z.enum(['highest', 'high', 'normal', 'low', 'lowest']).optional(),
   category: z.string().optional(),
+  sourceFormat: z.string().regex(/^[-\w.]{1,100}(?:\+bestaudio)?$/).optional(),
   quality: z.string().optional(),
   format: z.string().optional(),
   cookiesFromBrowser: z.string().optional(),
+  referer: z.string().url().regex(/^https?:\/\//i).max(4096).optional(),
+  browserCookies: z.array(z.object({
+    name: z.string().min(1).max(1024).regex(/^[^\s=;]+$/),
+    value: z.string().max(8192).regex(/^[^\r\n\t]*$/),
+    path: z.string().max(2048).regex(/^\/[^\r\n\t]*$/),
+    secure: z.boolean(),
+  })).max(200).optional(),
   proxy: z.string().optional(),
   useTor: z.boolean().optional(),
   seedTime: z.number().optional(),
   force: z.boolean().optional(),
 });
 
+const batchSchema = z.object({
+  action: z.enum(['pause', 'resume', 'retry', 'remove']),
+  ids: z.array(z.string().min(1).max(128)).min(1).max(250),
+  deleteFileIds: z.array(z.string().min(1).max(128)).max(250).optional(),
+}).strict();
+
 export async function downloadRoutes(fastify: FastifyInstance) {
   fastify.get('/', async () => {
     return { downloads: downloadManager.getAll(), stats: downloadManager.getStats() };
+  });
+
+  fastify.patch<{Params:{id:string}}>('/:id/limits',async (request,reply)=>{
+    const cap=z.number().int().min(0).max(Number.MAX_SAFE_INTEGER).nullable();
+    const body=z.object({download:cap,upload:cap}).safeParse(request.body);
+    if(!body.success) return reply.code(400).send({error:'Enter a valid upload and download limit.'});
+    if(!downloadManager.setTorrentLimits(request.params.id,body.data.download,body.data.upload))
+      return reply.code(404).send({error:'Torrent transfer not found.'});
+    return {saved:true};
+  });
+
+  fastify.post('/inspect', async (request, reply) => {
+    const parsed = createSchema.safeParse(request.body);
+    if (!parsed.success || !URL.canParse(parsed.data.url) || !/^https?:\/\//i.test(parsed.data.url))
+      return reply.code(400).send({ error: 'Enter a single HTTP or HTTPS link.' });
+    const input = parsed.data;
+    const controller = new AbortController();
+    reply.raw.once('close', () => {
+      if (!reply.raw.writableEnded) controller.abort();
+    });
+    const context = {
+      ...input,
+      cookiesFromBrowser: input.cookiesFromBrowser || process.env.KELEX_DEFAULT_BROWSER,
+      proxy:
+        input.proxy ||
+        (input.useTor || /^(1|true|yes)$/i.test(process.env.KELEX_TOR_DEFAULT || '')
+          ? downloadManager.getTorProxy()
+          : undefined),
+    };
+    const jar = await sessionJar(input.url, input.browserCookies);
+    try {
+      if ((input.type || inferType(new URL(input.url))) !== 'youtube') {
+        const file = await fileInfo(context, jar, controller.signal);
+        if (input.type === 'http' || !/html|mpegurl|dash\+xml/i.test(file.contentType)) return file;
+      }
+      return await videoInfo(context, jar, controller.signal);
+    } catch (err) {
+      return reply
+        .code(422)
+        .send({
+          error:
+            err instanceof Error && !err.message.startsWith('Command failed')
+              ? err.message
+              : 'The source did not provide download information.',
+        });
+    } finally {
+      if (jar) await rm(dirname(jar), { recursive: true, force: true });
+    }
   });
 
   fastify.get('/stats', async () => {
@@ -39,14 +107,15 @@ export async function downloadRoutes(fastify: FastifyInstance) {
   });
 
   fastify.post('/', async (request, reply) => {
-    const body = createSchema.parse(request.body);
+    const parsed = createSchema.safeParse(request.body);
+    if (!parsed.success) return reply.code(400).send({ error: 'Invalid download options.' });
+    const body = parsed.data;
     
     // Split input URL string by newlines or spaces to support batch downloads
     const urls = body.url.split(/[\r\n\s]+/).map(u => u.trim()).filter(u => {
       if (u.startsWith('magnet:')) return true;
       try {
-        new URL(u);
-        return true;
+        return ['http:', 'https:'].includes(new URL(u).protocol);
       } catch {
         return false;
       }
@@ -56,11 +125,15 @@ export async function downloadRoutes(fastify: FastifyInstance) {
       return reply.status(400).send({ error: 'No valid URLs provided' });
     }
 
+    if (urls.length > 1 && (body.browserCookies?.length || body.cookiesFromBrowser?.includes('='))) {
+      return reply.code(400).send({ error: 'Browser sessions can only accompany a single link.' });
+    }
     if (urls.length === 1) {
       // Duplicate detection: same URL or same magnet infohash already queued/running
       if (!body.force) {
-        const dup = downloadManager.findDuplicate(urls[0]);
+        const dup = downloadManager.findDuplicate(urls[0],body);
         if (dup) {
+          downloadManager.refreshBrowserContext(dup, body);
           return reply.status(200).send({ duplicate: true, download: dup });
         }
       }
@@ -72,7 +145,7 @@ export async function downloadRoutes(fastify: FastifyInstance) {
     const created: ReturnType<typeof downloadManager.create>[] = [];
     const duplicates: string[] = [];
     for (const url of urls) {
-      const dup = body.force ? undefined : downloadManager.findDuplicate(url);
+      const dup = body.force ? undefined : downloadManager.findDuplicate(url,body);
       if (dup) {
         duplicates.push(url);
         continue;
@@ -82,9 +155,60 @@ export async function downloadRoutes(fastify: FastifyInstance) {
     return reply.status(201).send({ success: true, count: created.length, skippedDuplicates: duplicates.length, downloads: created });
   });
 
+  fastify.post('/:id/prioritize', async (request, reply) => {
+    const { id } = request.params as { id: string };
+    if (!downloadManager.prioritize(id))
+      return reply.code(409).send({ error: 'Only a waiting transfer can move to the front.' });
+    return { success: true };
+  });
+
   fastify.post('/pause-all', async () => {
     downloadManager.pauseAll();
     return { success: true };
+  });
+
+  fastify.post('/batch', async (request, reply) => {
+    const input = batchSchema.safeParse(request.body);
+    if (!input.success) return reply.code(400).send({ error: 'Choose an action and at least one transfer.' });
+    const { action, ids } = input.data;
+    const deleteFiles = new Set(input.data.deleteFileIds);
+    if (deleteFiles.size && (action !== 'remove' || [...deleteFiles].some(id => !ids.includes(id))))
+      return reply.code(400).send({ error: 'Files must belong to the selected transfers.' });
+    const updated: string[] = [];
+    const skipped: { id: string; reason: string }[] = [];
+    for (const id of new Set(ids)) {
+      const job = downloadManager.get(id);
+      if (!job) {
+        skipped.push({ id, reason: 'Already removed.' });
+        continue;
+      }
+      try {
+        if (deleteFiles.has(id) && job.status !== 'completed') {
+          skipped.push({ id, reason: 'The transfer is no longer completed.' });
+          continue;
+        }
+        let changed: boolean;
+        switch (action) {
+          case 'pause':
+            changed = downloadManager.pause(id);
+            break;
+          case 'resume':
+            changed = downloadManager.resume(id);
+            break;
+          case 'retry':
+            changed = job.status === 'error' && downloadManager.retry(id);
+            break;
+          case 'remove':
+            changed = await downloadManager.remove(id, deleteFiles.has(id) ? 'completed' : 'keep');
+            break;
+        }
+        if (changed) updated.push(id);
+        else skipped.push({ id, reason: 'The transfer’s current status does not allow this action.' });
+      } catch (err) {
+        skipped.push({ id, reason: err instanceof Error ? err.message : 'The file could not be removed.' });
+      }
+    }
+    return { updated, skipped };
   });
 
   // Bulk-remove all downloads with a given status (e.g. clear completed/failed)
@@ -94,7 +218,7 @@ export async function downloadRoutes(fastify: FastifyInstance) {
     if (!status || !valid.includes(status)) {
       return fastify.httpErrors.badRequest(`status required, one of: ${valid.join(', ')}`);
     }
-    const cleared = downloadManager.clearByStatus(status as any);
+    const cleared = await downloadManager.clearByStatus(status as any);
     return { success: true, cleared };
   });
 
@@ -133,7 +257,7 @@ export async function downloadRoutes(fastify: FastifyInstance) {
 
   fastify.delete('/:id', async (request) => {
     const { id } = request.params as { id: string };
-    const ok = downloadManager.remove(id);
+    const ok = await downloadManager.remove(id);
     if (!ok) return fastify.httpErrors.notFound('Download not found');
     return { success: true };
   });
@@ -149,7 +273,7 @@ export async function downloadRoutes(fastify: FastifyInstance) {
     const { id } = request.params as { id: string };
     const { format = 'mp3' } = (request.body || {}) as { format?: string };
     const download = downloadManager.get(id);
-    if (!download || !download.outputPath) {
+    if (!download || download.status !== 'completed' || !download.outputPath) {
       return fastify.httpErrors.notFound('Completed download file not found');
     }
     const result = await convertMedia(download.outputPath, format);

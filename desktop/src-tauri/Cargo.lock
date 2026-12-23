@@ -1681,8 +1681,12 @@ dependencies = [
 
 [[package]]
 name = "kelex-desktop"
-version = "2.0.0"
+version = "2.3.5"
 dependencies = [
+ "objc2",
+ "objc2-app-kit",
+ "objc2-foundation",
+ "serde_json",
  "tauri",
  "tauri-build",
 ]
