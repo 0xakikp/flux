@@ -1,158 +1,13 @@
 import { useEffect, useLayoutEffect, useRef, useState } from 'react';
+import { clamp, defaults, loadLayout, storageKey, type Layout } from './layout-model';
 
-export const chartNames = {
-  network: 'Network activity',
-  overview: 'Transfer overview',
-  history: 'Download history',
-  storage: 'Download storage',
-};
-export const columnNames = {
-  name: 'Name',
-  received: 'Size',
-  progress: 'Progress',
-  status: 'Status',
-  speed: 'Speed',
-  eta: 'Time left',
-};
-export type Chart = keyof typeof chartNames;
-export type Column = keyof typeof columnNames;
-export const charts = Object.keys(chartNames) as Chart[];
-export const columns = Object.keys(columnNames) as Column[];
-export const columnTracks: (Column | 'actions')[] = [...columns, 'actions'];
-export const chartMinimum = { network: 225, overview: 184, history: 174, storage: 156 };
-export const columnMinimum = {
-  name: 170,
-  received: 92,
-  progress: 112,
-  status: 92,
-  speed: 80,
-  eta: 66,
-  actions: 60,
-};
+export * from './layout-model';
 
-export const defaults = {
-  charts,
-  columns,
-  hiddenCharts: [] as Chart[],
-  hiddenColumns: [] as Column[],
-  chartWeights: { network: 0.38, overview: 0.23, history: 0.21, storage: 0.18 },
-  columnWeights: {
-    name: 0.46,
-    received: 0.12,
-    progress: 0.14,
-    status: 0.11,
-    speed: 0.1,
-    eta: 0.07,
-    actions: 0,
-  },
-  chartHeight: 120,
-  graphsOpen: false,
-  rowHeight: 32,
-  listFont: 12.5,
-  thumbnails: false,
-  stackMetrics: true,
-  fullWidth: false,
-  padding: 0,
-  paneHeight: 0,
-  speedWidth: 29,
-  studioShare: 0.65,
-  paneOpen: true,
-  showTor: true,
-  showFolder: true,
-  showDisk: true,
-};
-export type Layout = typeof defaults;
-export type ChangeLayout = (patch: Partial<Layout>) => void;
-const storage = 'kelex.workspace.v2';
-// v1 stored the tall two-line queue. Its density, column order and column widths are not
-// carried over; chart, footer and pane choices are.
-const legacyStorage = 'kelex.workspace.v1';
-const legacyDensity = ['rowHeight', 'listFont', 'thumbnails', 'columns', 'columnWeights', 'padding'];
-export const clamp = (n: number, min: number, max: number) => Math.min(max, Math.max(min, n));
-
-function validList<T extends string>(input: unknown, options: T[]): T[] {
-  return Array.isArray(input) ? [...new Set(input.filter((k): k is T => options.includes(k)))] : [];
-}
-function ordered<T extends string>(input: unknown, options: T[]) {
-  const list = validList(input, options);
-  return [...list, ...options.filter((k) => !list.includes(k))];
-}
-function numeric(value: unknown, fallback: number, min: number, max: number) {
-  return typeof value === 'number' && Number.isFinite(value) ? clamp(value, min, max) : fallback;
-}
-function weights<K extends string>(keys: K[], input: unknown, fallback: Record<K, number>) {
-  const values = input && typeof input === 'object' ? (input as Record<string, unknown>) : {};
-  const result = { ...fallback };
-  for (const k of keys) result[k] = numeric(values[k], fallback[k], 0, 1);
-  return keys.some((k) => result[k] > 0) ? result : fallback;
-}
 function load(): Layout {
   try {
-    let raw = localStorage.getItem(storage);
-    if (!raw && localStorage.getItem(legacyStorage)) {
-      const legacy = JSON.parse(localStorage.getItem(legacyStorage) || 'null');
-      if (legacy && typeof legacy === 'object')
-        raw = JSON.stringify(
-          Object.fromEntries(Object.entries(legacy).filter(([k]) => !legacyDensity.includes(k))),
-        );
-    }
-    if (!raw) {
-      const paneOpen = localStorage.getItem('kelex.activityPane') !== 'collapsed';
-      let shares;
-      try {
-        shares = JSON.parse(localStorage.getItem('kelex.queue.columns.v1') || 'null');
-      } catch {
-        /* use defaults */
-      }
-      const old =
-        Array.isArray(shares) && shares.length === columns.length
-          ? Object.fromEntries(columns.map((k, i) => [k, shares[i]]))
-          : null;
-      return {
-        ...defaults,
-        paneOpen,
-        columnWeights: weights(columnTracks, old, defaults.columnWeights),
-      };
-    }
-    const v = JSON.parse(raw);
-    if (!v || typeof v !== 'object') return defaults;
-    const next = { ...defaults };
-    for (const k of [
-      'graphsOpen',
-      'fullWidth',
-      'stackMetrics',
-      'thumbnails',
-      'paneOpen',
-      'showTor',
-      'showFolder',
-      'showDisk',
-    ] as const)
-      if (typeof v[k] === 'boolean') next[k] = v[k];
-    const hiddenCharts = validList(v.hiddenCharts, charts);
-    const savedCharts = validList(v.charts, charts);
-    // A dashboard deliberately hidden in an earlier release should stay hidden after an upgrade.
-    if (savedCharts.length && savedCharts.every((k) => hiddenCharts.includes(k))) {
-      for (const k of charts)
-        if (!savedCharts.includes(k) && !hiddenCharts.includes(k)) hiddenCharts.push(k);
-    }
-    return {
-      ...next,
-      charts: ordered(v.charts, charts),
-      columns: ordered(v.columns, columns),
-      hiddenCharts,
-      hiddenColumns: validList(v.hiddenColumns, columns).filter((k) => k !== 'name'),
-      chartWeights: weights(charts, v.chartWeights, defaults.chartWeights),
-      columnWeights: weights(columnTracks, v.columnWeights, defaults.columnWeights),
-      chartHeight: numeric(v.chartHeight, defaults.chartHeight, 108, 240),
-      padding: numeric(v.padding, 0, 0, 72),
-      rowHeight: numeric(v.rowHeight, defaults.rowHeight, 26, 64),
-      listFont: numeric(v.listFont, defaults.listFont, 11, 16),
-      paneHeight: numeric(v.paneHeight, 0, 0, 1200),
-      studioShare: numeric(v.studioShare, 0.65, 0, 1),
-      speedWidth: numeric(v.speedWidth, 29, 18, 72),
-    };
+    return loadLayout((key) => localStorage.getItem(key));
   } catch {
-    return defaults;
+    return { ...defaults };
   }
 }
 export function useWorkspaceLayout() {
@@ -160,7 +15,7 @@ export function useWorkspaceLayout() {
   useEffect(() => {
     const write = () => {
       try {
-        localStorage.setItem(storage, JSON.stringify(layout));
+        localStorage.setItem(storageKey, JSON.stringify(layout));
       } catch {
         /* session only */
       }
