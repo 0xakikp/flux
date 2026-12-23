@@ -1,4 +1,6 @@
 import { execFile } from 'node:child_process';
+import { createHash } from 'node:crypto';
+import { existsSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs';
 import { mkdtemp, rm, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { basename, join } from 'node:path';
@@ -46,6 +48,22 @@ export async function sessionJar(url: string, cookies: BrowserCookie[] | undefin
   }
 }
 
+// Site logins go to yt-dlp in an owner-only options file, never on the command line, where any
+// account on the machine could read them with `ps`. yt-dlp parses the file like a POSIX shell.
+let loginDir: string | undefined;
+const shellQuote = (value: string) => "'" + value.replace(/'/g, `'"'"'`) + "'";
+export function loginOptionsFile(username: string, password: string): string {
+  if (!loginDir) {
+    loginDir = mkdtempSync(join(tmpdir(), 'flux-login-')); // 0700
+    process.once('exit', () => rmSync(loginDir!, { recursive: true, force: true }));
+  }
+  const name = createHash('sha256').update(username + '\0' + password).digest('hex').slice(0, 24);
+  const file = join(loginDir, name + '.conf');
+  if (!existsSync(file))
+    writeFileSync(file, `--username ${shellQuote(username)}\n--password ${shellQuote(password)}\n`, { mode: 0o600 });
+  return file;
+}
+
 export function extractorContext(job: Context, jar?: string) {
   const args = ['--ignore-config', '--no-playlist'];
   if (job.proxy) args.push('--proxy', job.proxy);
@@ -55,7 +73,7 @@ export function extractorContext(job: Context, jar?: string) {
   else if (job.cookiesFromBrowser && browserName.test(job.cookiesFromBrowser))
     args.push('--cookies-from-browser', job.cookiesFromBrowser);
   const credentials = credentialStore.getForUrl(job.url);
-  if (credentials) args.push('--username', credentials.username, '--password', credentials.password);
+  if (credentials) args.push('--config-locations', loginOptionsFile(credentials.username, credentials.password));
   if (/(^|\.)(youtube\.com|youtu\.be|youtube-nocookie\.com)$/i.test(new URL(job.url).hostname)) {
     const deno = findSystemBinary('deno');
     const node = deno ? null : findSystemBinary('node');

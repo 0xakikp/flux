@@ -2,6 +2,7 @@ import assert from 'node:assert/strict';
 import { readFile } from 'node:fs/promises';
 import { test } from 'node:test';
 import vm from 'node:vm';
+import { createHash, createHmac } from 'node:crypto';
 
 const extensionScript = (name) => readFile(new URL('../../extension/' + name, import.meta.url), 'utf8');
 const [links, engine] = await Promise.all([extensionScript('links.js'), extensionScript('engine.js')]);
@@ -20,62 +21,94 @@ test('YouTube embeds and short links queue the same full video', () => {
   assert.equal(youtubeWatchUrl('https://youtube.com/watch?v=bad'), null);
 });
 
-for (const modern of [true, false]) {
-  test('browser download payload for ' + (modern ? 'current' : 'older') + ' engines', async () => {
-    const calls = [];
-    const fetch = async (url, options) => {
-      if (url.endsWith('/health')) {
-        const current = modern && new URL(url).port === '3002';
-        return {
-          ok: true,
-          json: async () => ({
-            service: 'kelex',
-            version: current ? '2.2.0' : '2.1.2',
-            browserHandoff: current,
-          }),
-        };
-      }
-      calls.push({ url, body: JSON.parse(options.body) });
-      return { ok: true, json: async () => ({ id: 'fixture' }) };
-    };
-    const request = vm.runInNewContext(engine + '\n;engineRequest', { fetch, AbortSignal });
-    const body = {
-      url: 'https://example.org/asset',
-      expectMedia: true,
-      userAgent: 'fixture',
-      referer: 'https://example.org/',
-    };
-    assert.equal((await request('downloads', body)).id, 'fixture');
-    assert.deepEqual(calls, [
-      {
-        url: 'http://127.0.0.1:' + (modern ? 3002 : 3001) + '/api/v1/downloads',
-        body: modern ? body : { url: body.url, referer: body.referer },
+const proofFor = (token, port, challenge) =>
+  createHmac('sha256', createHash('sha256').update(token).digest())
+    .update('flux-proof:' + port + ':' + challenge)
+    .digest('hex');
+
+// Loads engine.js with fake engines on 3001/3002 and a fake chrome.storage. Each engine knows one
+// client token; `provesFor` makes it answer as if reached on another port (a relay).
+function extension({ engines, pairing }) {
+  const stored = pairing ? { fluxPairing: pairing } : {};
+  const chrome = {
+    storage: {
+      local: {
+        get: async (key) => ({ [key]: stored[key] }),
+        set: async (values) => void Object.assign(stored, values),
+        remove: async (key) => void delete stored[key],
       },
-    ]);
-    assert.equal(body.userAgent, 'fixture');
-  });
+    },
+  };
+  const calls = [];
+  const fetch = async (url, options = {}) => {
+    const u = new URL(url);
+    const engine = engines[u.port];
+    if (!engine) throw new TypeError('connection refused');
+    const reply = (status, data) => ({ ok: status < 400, status, json: async () => data });
+    if (u.pathname === '/api/v1/health') {
+      const known = engine.token && u.searchParams.get('client') === engine.clientId;
+      const proof = known ? proofFor(engine.token, engine.provesFor ?? u.port, u.searchParams.get('challenge')) : null;
+      return reply(200, { service: 'service' in engine ? engine.service : 'kelex', ...(engine.auth === false ? {} : { auth: 'token', proof }) });
+    }
+    if (u.pathname === '/api/v1/pair') return reply(201, { id: 'p1', code: 'ABC-DEF', expiresAt: Date.now() + 1e5 });
+    if (u.pathname === '/api/v1/pair/p1') return reply(200, { status: 'approved', token: 'fresh-token', clientId: 'c9' });
+    calls.push({ url, auth: options.headers?.Authorization, body: options.body && JSON.parse(options.body) });
+    return engine.status === 401 ? reply(401, { error: 'Connect to FLUX first.' }) : reply(200, { id: 'fixture' });
+  };
+  const context = vm.createContext({ fetch, AbortSignal, crypto: globalThis.crypto, TextEncoder, URL, chrome });
+  vm.runInContext(engine, context);
+  return { calls, stored, run: (name) => vm.runInContext(name, context) };
 }
 
-test('the extension trusts engines that answer flux or kelex and no other service', async () => {
-  const engineAt = (services) => {
-    const calls = [];
-    const fetch = async (url, options) => {
-      if (url.endsWith('/health')) {
-        const service = services[new URL(url).port];
-        return { ok: true, json: async () => ({ service, version: '2.3.0', browserHandoff: true }) };
-      }
-      calls.push(url);
-      return { ok: true, json: async () => ({ id: 'fixture' }) };
-    };
-    return { calls, request: vm.runInNewContext(engine + '\n;engineRequest', { fetch, AbortSignal }) };
-  };
-  const body = { url: 'https://example.org/asset' };
-  for (const name of ['flux', 'kelex']) {
-    const { calls, request } = engineAt({ 3001: 'something-else', 3002: name });
-    await request('downloads', body);
-    assert.deepEqual(calls, ['http://127.0.0.1:3002/api/v1/downloads']);
+const token = 'b'.repeat(64);
+const paired = { token, clientId: 'c1' };
+const body = { url: 'https://example.org/asset', expectMedia: true, userAgent: 'fixture', referer: 'https://example.org/' };
+
+test('links and cookies go only to an engine that proves it holds the pairing token', async () => {
+  for (const squatter of [
+    { token: 'c'.repeat(64), clientId: 'c1' }, // answers like FLUX, but with another token
+    { token, clientId: 'c1', provesFor: 3002 }, // relays the real engine's proof from 3002
+  ]) {
+    const { calls, run } = extension({ engines: { 3001: squatter, 3002: { token, clientId: 'c1' } }, pairing: paired });
+    assert.equal((await run('engineRequest')('downloads', body)).id, 'fixture');
+    assert.deepEqual(calls, [{ url: 'http://127.0.0.1:3002/api/v1/downloads', auth: 'Bearer ' + token, body }]);
   }
-  const { calls, request } = engineAt({ 3001: 'something-else', 3002: undefined });
-  await assert.rejects(request('downloads', body), /Open the FLUX desktop app/);
+});
+
+test('the extension trusts engines that answer flux or kelex and no other service', async () => {
+  for (const name of ['flux', 'kelex']) {
+    const { calls, run } = extension({
+      engines: { 3001: { service: 'something-else', token, clientId: 'c1' }, 3002: { service: name, token, clientId: 'c1' } },
+      pairing: paired,
+    });
+    await run('engineRequest')('downloads', { url: body.url });
+    assert.deepEqual(calls.map((c) => c.url), ['http://127.0.0.1:3002/api/v1/downloads']);
+  }
+  const { calls, run } = extension({
+    engines: { 3001: { service: 'something-else' }, 3002: { service: undefined } },
+    pairing: paired,
+  });
+  await assert.rejects(run('engineRequest')('downloads', body), /Open the FLUX desktop app/);
   assert.deepEqual(calls, []);
+});
+
+test('an unpaired extension sends nothing and asks to connect', async () => {
+  const { calls, run } = extension({ engines: { 3001: { token, clientId: 'c1' } } });
+  await assert.rejects(run('engineRequest')('downloads', body), (err) => err.name === 'PairingRequired' && err.base === 'http://127.0.0.1:3001');
+  assert.deepEqual(calls, []);
+  const outdated = extension({ engines: { 3001: { auth: false } }, pairing: paired });
+  await assert.rejects(outdated.run('engineRequest')('downloads', body), /Update the FLUX desktop app/);
+  assert.deepEqual(outdated.calls, []);
+});
+
+test('pairing saves the approved token, and a revoked token is forgotten', async () => {
+  const fresh = extension({ engines: { 3001: {} } });
+  const request = await fresh.run('requestPairing')();
+  assert.equal(request.code, 'ABC-DEF');
+  assert.equal(await fresh.run('pairingProgress')(request.base, request.id), 'approved');
+  assert.deepEqual({ ...fresh.stored.fluxPairing }, { token: 'fresh-token', clientId: 'c9' });
+
+  const revoked = extension({ engines: { 3001: { token, clientId: 'c1', status: 401 } }, pairing: paired });
+  await assert.rejects(revoked.run('engineRequest')('downloads', body), (err) => err.name === 'PairingRequired');
+  assert.equal(revoked.stored.fluxPairing, undefined);
 });

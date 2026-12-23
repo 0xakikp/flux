@@ -1,5 +1,6 @@
 // Run after npm run build. Tests use independent loopback servers and a temporary download folder.
 import { test } from 'node:test';
+import { authEnv } from './auth-env.mjs';
 import assert from 'node:assert/strict';
 import http from 'node:http';
 import https from 'node:https';
@@ -111,6 +112,9 @@ test('file and media transfers through the real queue', async (t) => {
   const engine = spawn(process.execPath, [new URL('../dist/index.js', import.meta.url).pathname], {
     env: {
       ...process.env,
+      ...authEnv,
+      // A temporary HOME, so the engine never touches the real ~/.flux.
+      HOME: join(dir, 'home'),
       PORT: String(port),
       HOST: '127.0.0.1',
       DOWNLOAD_DIR: join(dir, 'downloads'),

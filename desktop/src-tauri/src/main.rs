@@ -3,8 +3,13 @@
 // The UI (frontend/) is bundled into the app. The download engine (FLUX Engine) is the Node
 // backend, shipped as a sidecar executable (built by desktop/scripts/build-sidecar.mjs).
 // On launch we start the sidecar (or reuse an engine that is already running, e.g.
-// one started from the CLI), wait until it answers its health check, and hand its URL to
-// the UI through the `backend_url` command. The sidecar is stopped when the app exits.
+// one started from the CLI), wait until it proves it is our engine, and hand its URL and token
+// to the UI through the `engine_connection` command. The sidecar is stopped when the app exits.
+//
+// The engine requires a token on every request (backend/src/utils/auth.ts). It keeps it in
+// ~/.flux/engine-token, owner-only. Before using an engine we ask it to answer a random
+// challenge with an HMAC of that token bound to its port, so another program listening on
+// 3001 cannot pose as FLUX and collect what the UI sends.
 #![cfg_attr(not(debug_assertions), windows_subsystem = "windows")]
 
 use std::fs::{self, File, OpenOptions};
@@ -16,6 +21,7 @@ use std::sync::{Arc, Mutex};
 use std::thread;
 use std::time::{Duration, Instant};
 
+use sha2::{Digest, Sha256};
 use tauri::{Manager, RunEvent};
 
 const DEFAULT_PORT: u16 = 3001;
@@ -47,10 +53,12 @@ impl Backend {
 }
 
 #[tauri::command]
-async fn backend_url(app: tauri::AppHandle) -> Result<String, String> {
+async fn engine_connection(app: tauri::AppHandle) -> Result<serde_json::Value, String> {
     tauri::async_runtime::spawn_blocking(move || {
         let log_dir = app.path().app_log_dir().map_err(|e| e.to_string())?;
-        connect_backend(&app.state::<Backend>(), &log_dir)
+        let url = connect_backend(&app.state::<Backend>(), &log_dir)?;
+        let token = engine_token().ok_or("The FLUX Engine token is missing.")?;
+        Ok(serde_json::json!({ "url": url, "token": token }))
     })
     .await
     .map_err(|e| e.to_string())?
@@ -59,9 +67,66 @@ async fn backend_url(app: tauri::AppHandle) -> Result<String, String> {
 #[derive(Clone, Copy, PartialEq)]
 enum EngineStatus {
     Ready,
-    Legacy,
+    /// A FLUX or Kelex engine from before token authentication.
+    Outdated,
     Occupied,
     Free,
+}
+
+/// ~/.flux/engine-token, or ~/.kelex/engine-token for installations from before the rename.
+/// Mirrors the engine's toolsHome().
+fn token_path() -> Option<PathBuf> {
+    let home = PathBuf::from(std::env::var_os("HOME").or_else(|| std::env::var_os("USERPROFILE"))?);
+    let current = home.join(".flux");
+    let legacy = home.join(".kelex");
+    let dir = if !current.exists() && legacy.exists() {
+        legacy
+    } else {
+        current
+    };
+    Some(dir.join("engine-token"))
+}
+
+fn engine_token() -> Option<String> {
+    for name in ["FLUX_TOKEN", "KELEX_TOKEN"] {
+        if let Some(token) = std::env::var(name).ok().filter(|t| !t.is_empty()) {
+            return Some(token);
+        }
+    }
+    let token = fs::read_to_string(token_path()?).ok()?.trim().to_string();
+    (!token.is_empty()).then_some(token)
+}
+
+fn hmac_sha256(key: &[u8], message: &[u8]) -> Vec<u8> {
+    let mut block = [0u8; 64];
+    if key.len() > 64 {
+        block[..32].copy_from_slice(&Sha256::digest(key));
+    } else {
+        block[..key.len()].copy_from_slice(key);
+    }
+    let pad = |byte: u8| block.map(|b| b ^ byte);
+    let inner = Sha256::new()
+        .chain_update(pad(0x36))
+        .chain_update(message)
+        .finalize();
+    Sha256::new()
+        .chain_update(pad(0x5c))
+        .chain_update(inner)
+        .finalize()
+        .to_vec()
+}
+
+fn hex(bytes: &[u8]) -> String {
+    bytes.iter().map(|b| format!("{b:02x}")).collect()
+}
+
+/// The proof an engine holding `token` gives for `challenge` when reached on `port`.
+fn expected_proof(token: &str, port: u16, challenge: &str) -> String {
+    let key = Sha256::digest(token.as_bytes());
+    hex(&hmac_sha256(
+        &key,
+        format!("flux-proof:{port}:{challenge}").as_bytes(),
+    ))
 }
 
 fn get_json(mut stream: TcpStream, path: &str) -> Option<serde_json::Value> {
@@ -93,29 +158,30 @@ fn engine_status(port: u16) -> EngineStatus {
         Err(e) if e.kind() == std::io::ErrorKind::ConnectionRefused => return EngineStatus::Free,
         Err(_) => return EngineStatus::Occupied,
     };
-    let Some(health) = get_json(stream, "/api/v1/health") else {
+    let mut nonce = [0u8; 16];
+    if getrandom::fill(&mut nonce).is_err() {
+        return EngineStatus::Occupied;
+    }
+    let challenge = hex(&nonce);
+    let Some(health) = get_json(stream, &format!("/api/v1/health?challenge={challenge}")) else {
         return EngineStatus::Occupied;
     };
-    if health["status"] != "ok" {
+    // Engines report "kelex" until extensions installed before the FLUX rename have updated.
+    let ours =
+        health["status"] == "ok" && (health["service"] == "flux" || health["service"] == "kelex");
+    if !ours {
         return EngineStatus::Occupied;
     }
-    // Engines report "kelex" until extensions installed before the FLUX rename have updated.
-    if health["service"] == "flux" || health["service"] == "kelex" {
-        return EngineStatus::Ready;
+    if health["auth"] != "token" {
+        return EngineStatus::Outdated;
     }
-    // 2.0 didn't identify itself in /health. Confirm its config API
-    // before connecting the UI to a service with this generic version string.
-    if health.get("service").is_none() && health["version"] == "2.0.0" {
-        if let Some(config) = connect()
-            .ok()
-            .and_then(|s| get_json(s, "/api/v1/system/config"))
-        {
-            if config["downloadDir"].is_string() && config.get("defaultBrowser").is_some() {
-                return EngineStatus::Legacy;
-            }
+    match (engine_token(), health["proof"].as_str()) {
+        (Some(token), Some(proof)) if proof == expected_proof(&token, port, &challenge) => {
+            EngineStatus::Ready
         }
+        // Something answers like FLUX but cannot prove it holds this account's token.
+        _ => EngineStatus::Occupied,
     }
-    EngineStatus::Occupied
 }
 
 fn sidecar_path() -> Result<PathBuf, String> {
@@ -169,10 +235,8 @@ fn connect_backend(backend: &Backend, log_dir: &Path) -> Result<String, String> 
         .unwrap_or(DEFAULT_PORT);
     let ports = [port, port + 1];
     let statuses = ports.map(engine_status);
-    for wanted in [EngineStatus::Ready, EngineStatus::Legacy] {
-        if let Some(index) = statuses.iter().position(|s| *s == wanted) {
-            return Ok(format!("http://127.0.0.1:{}", ports[index]));
-        }
+    if let Some(index) = statuses.iter().position(|s| *s == EngineStatus::Ready) {
+        return Ok(format!("http://127.0.0.1:{}", ports[index]));
     }
 
     if let Some(child) = owned.as_mut() {
@@ -188,10 +252,14 @@ fn connect_backend(backend: &Backend, log_dir: &Path) -> Result<String, String> 
         .position(|s| *s == EngineStatus::Free)
         .map(|i| ports[i])
         .ok_or_else(|| {
-            format!(
-                "Ports {} and {} are in use. FLUX could not find an available port.",
-                ports[0], ports[1]
-            )
+            if statuses.contains(&EngineStatus::Outdated) {
+                "An older FLUX Engine is running. Quit it (flx server stop), then open FLUX again.".to_string()
+            } else {
+                format!(
+                    "Ports {} and {} are in use by other programs. FLUX could not start its engine.",
+                    ports[0], ports[1]
+                )
+            }
         })?;
     fs::create_dir_all(log_dir).map_err(|e| e.to_string())?;
     let log_file = log_dir.join("engine.log");
@@ -343,7 +411,7 @@ fn main() {
     let app = tauri::Builder::default()
         .manage(Backend::default())
         .invoke_handler(tauri::generate_handler![
-            backend_url,
+            engine_connection,
             reveal_download,
             show_extension
         ])
@@ -359,4 +427,25 @@ fn main() {
             app.state::<Backend>().stop();
         }
     });
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    // The widely published HMAC-SHA256 example, and a proof computed with the engine's Node code.
+    #[test]
+    fn proof_matches_the_engine() {
+        assert_eq!(
+            hex(&hmac_sha256(
+                b"key",
+                b"The quick brown fox jumps over the lazy dog"
+            )),
+            "f7bc83f430538424b13298e6aa6fb143ef4d59a14946175997479dbc2d1a3cd8"
+        );
+        assert_eq!(
+            expected_proof(&"a".repeat(64), 3001, "00112233445566778899aabbccddeeff"),
+            "83c983ba5d2c0601e13f5b399f80aead750275b8e1f19dee6f5ea206ab8fc761"
+        );
+    }
 }

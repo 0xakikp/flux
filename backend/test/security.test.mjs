@@ -1,6 +1,8 @@
 // Run after npm run build. Checks the engine's local-only boundary and file-safety rules, using
 // a temporary HOME and download folder per engine, so no real user data is read or written.
 import { test } from 'node:test';
+import { TOKEN, authEnv, rawFetch } from './auth-env.mjs';
+import { createHash, createHmac, randomBytes } from 'node:crypto';
 import assert from 'node:assert/strict';
 import http from 'node:http';
 import { spawn, execFileSync } from 'node:child_process';
@@ -34,7 +36,7 @@ async function scratch(t, label) {
 async function startEngine(t, vars) {
   const port = await freePort();
   const engine = spawn(process.execPath, [new URL('../dist/index.js', import.meta.url).pathname], {
-    env: { PATH: process.env.PATH, PORT: String(port), HOST: '127.0.0.1', NODE_ENV: 'production', ...vars },
+    env: { PATH: process.env.PATH, PORT: String(port), HOST: '127.0.0.1', NODE_ENV: 'production', ...authEnv, ...vars },
     stdio: 'ignore',
   });
   t.after(async () => {
@@ -56,6 +58,7 @@ async function startEngine(t, vars) {
 // fetch() will not let a caller set Host, so raw requests are used for the boundary checks.
 function raw(port, path, headers, method = 'GET') {
   return new Promise((resolve, reject) => {
+    headers = { Authorization: 'Bearer ' + TOKEN, ...headers };
     const req = http.request({ host: '127.0.0.1', port, path, method, headers }, (res) => {
       let body = '';
       res.on('data', (chunk) => (body += chunk));
@@ -294,4 +297,130 @@ test('a downloaded archive is not unpacked unless extraction is turned on', asyn
   await delay(1500);
   const everything = execFileSync('find', [downloads, '-not', '-path', '*/.flux*'], { encoding: 'utf8' });
   assert.doesNotMatch(everything, /_extracted|note\.txt/);
+});
+
+const sha256 = (value) => createHash('sha256').update(value).digest();
+const expectedProof = (token, port, challenge) =>
+  createHmac('sha256', sha256(token)).update('flux-proof:' + port + ':' + challenge).digest('hex');
+
+test('every API request needs a token; health proves the engine knows it', async (t) => {
+  const { home, downloads } = await scratch(t, 'token');
+  await writeFile(join(downloads, 'clip.mp4'), 'frames');
+  const { root, port } = await startEngine(t, { HOME: home, DOWNLOAD_DIR: downloads });
+
+  assert.equal((await rawFetch(root + '/api/v1/downloads')).status, 401);
+  assert.equal((await rawFetch(root + '/api/v1/downloads', { headers: { Authorization: 'Bearer ' + 'f'.repeat(64) } })).status, 401);
+  assert.equal((await rawFetch(root + '/api/v1/settings/credentials')).status, 401);
+  assert.equal((await rawFetch(root + '/api/v1/files/stream/clip.mp4')).status, 401);
+  assert.equal((await fetch(root + '/api/v1/downloads')).status, 200);
+  const health = await (await rawFetch(root + '/health')).json();
+  assert.equal(health.auth, 'token');
+  assert.equal(health.proof, undefined);
+
+  const challenge = randomBytes(16).toString('hex');
+  const answered = await (await rawFetch(root + '/api/v1/health?challenge=' + challenge)).json();
+  assert.equal(answered.proof, expectedProof(TOKEN, port, challenge));
+  // Bound to the port: a proof relayed from an engine on another port does not verify.
+  assert.notEqual(answered.proof, expectedProof(TOKEN, port + 1, challenge));
+  assert.equal((await (await rawFetch(root + '/health?challenge=not-hex')).json()).proof, null);
+
+  // Tickets open media and the progress socket, and nothing else.
+  const { ticket } = await (await fetch(root + '/api/v1/auth/ticket')).json();
+  assert.equal((await rawFetch(root + '/api/v1/auth/ticket')).status, 401);
+  const media = await rawFetch(root + '/api/v1/files/stream/clip.mp4?t=' + ticket);
+  assert.equal(media.status, 200);
+  assert.equal(await media.text(), 'frames');
+  assert.equal((await rawFetch(root + '/api/v1/downloads?t=' + ticket)).status, 401);
+  assert.equal((await rawFetch(root + '/api/v1/files?t=' + ticket)).status, 401);
+  assert.equal((await rawFetch(root + '/api/v1/files/clip.mp4?t=' + ticket, { method: 'DELETE' })).status, 401);
+  const forged = ticket.replace(/^\d+/, String(Date.now() + 1e9));
+  assert.equal((await rawFetch(root + '/api/v1/files/stream/clip.mp4?t=' + forged)).status, 401);
+
+  const ws = 'ws://127.0.0.1:' + port + '/ws/progress';
+  const refused = new WebSocket(ws);
+  const [failure] = await Promise.race([once(refused, 'error'), once(refused, 'open').then(() => ['opened'])]);
+  assert.notEqual(failure, 'opened');
+  const socket = new WebSocket(ws + '?t=' + ticket);
+  await once(socket, 'open');
+  socket.close();
+});
+
+test('the engine token is created owner-only on first start and kept', async (t) => {
+  const { dir, home, downloads } = await scratch(t, 'token-file');
+  const vars = { HOME: home, DOWNLOAD_DIR: downloads, FLUX_TOKEN: '' };
+  const first = await startEngine(t, vars);
+  const file = join(home, '.flux', 'engine-token');
+  const token = (await readFile(file, 'utf8')).trim();
+  assert.match(token, /^[0-9a-f]{64}$/);
+  if (process.platform !== 'win32') assert.equal((await stat(file)).mode & 0o777, 0o600);
+  assert.equal((await rawFetch(first.root + '/api/v1/downloads', { headers: { Authorization: 'Bearer ' + token } })).status, 200);
+  first.engine.kill();
+  await once(first.engine, 'exit');
+  const second = await startEngine(t, vars);
+  assert.equal((await readFile(file, 'utf8')).trim(), token);
+  assert.equal((await rawFetch(second.root + '/api/v1/downloads', { headers: { Authorization: 'Bearer ' + token } })).status, 200);
+
+  // An installation from before the rename keeps its ~/.kelex folder.
+  const legacyHome = join(dir, 'legacy-home');
+  await mkdir(join(legacyHome, '.kelex'), { recursive: true });
+  await startEngine(t, { HOME: legacyHome, DOWNLOAD_DIR: downloads, FLUX_TOKEN: '' });
+  assert.match((await readFile(join(legacyHome, '.kelex', 'engine-token'), 'utf8')).trim(), /^[0-9a-f]{64}$/);
+  assert.equal(existsSync(join(legacyHome, '.flux')), false);
+});
+
+test('a browser extension pairs with a code, gets a limited token and can be disconnected', async (t) => {
+  const { home, downloads } = await scratch(t, 'pairing');
+  const { root, port } = await startEngine(t, { HOME: home, DOWNLOAD_DIR: downloads });
+  const origin = 'chrome-extension://abcdefghijklmnopabcdefghijklmnop';
+  const json = { 'Content-Type': 'application/json' };
+
+  assert.equal((await rawFetch(root + '/api/v1/pair', { method: 'POST', headers: json, body: '{}' })).status, 400);
+  const asked = await rawFetch(root + '/api/v1/pair', {
+    method: 'POST', headers: { ...json, Origin: origin }, body: JSON.stringify({ name: 'FLUX Capture (Chrome)' }),
+  });
+  assert.equal(asked.status, 201);
+  const request = await asked.json();
+  assert.match(request.code, /^[A-Z2-9]{3}-[A-Z2-9]{3}$/);
+  const poll = (from = origin) => rawFetch(root + '/api/v1/pair/' + request.id, { headers: { Origin: from } }).then((r) => r.json());
+  assert.equal((await poll()).status, 'pending');
+  assert.equal((await poll('chrome-extension://someoneelseentirelyxxxxxxxxxxxx')).status, 'expired');
+
+  const { pending } = await (await fetch(root + '/api/v1/clients')).json();
+  assert.deepEqual(pending.map((p) => [p.code, p.name, p.origin]), [[request.code, 'FLUX Capture (Chrome)', origin]]);
+  assert.equal((await fetch(root + '/api/v1/clients/pending/' + request.id + '/approve', { method: 'POST' })).status, 200);
+  const granted = await poll();
+  assert.equal(granted.status, 'approved');
+  assert.match(granted.token, /^[0-9a-f]{64}$/);
+  assert.equal((await poll()).status, 'expired', 'the token is handed over once');
+
+  const as = (path, init = {}, from = origin) =>
+    rawFetch(root + path, { ...init, headers: { ...init.headers, Origin: from, Authorization: 'Bearer ' + granted.token } });
+  assert.equal((await as('/api/v1/downloads')).status, 200);
+  assert.equal((await as('/api/v1/downloads/stats')).status, 200);
+  assert.equal((await as('/api/v1/files')).status, 403);
+  assert.equal((await as('/api/v1/settings/credentials')).status, 403);
+  assert.equal((await as('/api/v1/clients')).status, 403);
+  assert.equal((await as('/api/v1/system/config')).status, 403);
+  assert.equal((await as('/api/v1/downloads', {}, 'chrome-extension://someoneelseentirelyxxxxxxxxxxxx')).status, 401);
+
+  const challenge = randomBytes(16).toString('hex');
+  const health = await (await rawFetch(root + '/health?challenge=' + challenge + '&client=' + granted.clientId)).json();
+  assert.equal(health.proof, expectedProof(granted.token, port, challenge));
+
+  const saved = await readFile(join(home, '.flux', 'clients.json'), 'utf8');
+  assert.doesNotMatch(saved, new RegExp(granted.token), 'only a hash of the token is stored');
+  if (process.platform !== 'win32') assert.equal((await stat(join(home, '.flux', 'clients.json'))).mode & 0o777, 0o600);
+
+  const { clients } = await (await fetch(root + '/api/v1/clients')).json();
+  assert.deepEqual(clients.map((c) => [c.name, c.scope, c.key]), [['FLUX Capture (Chrome)', 'capture', undefined]]);
+  assert.equal((await fetch(root + '/api/v1/clients/' + granted.clientId, { method: 'DELETE' })).status, 200);
+  assert.equal((await as('/api/v1/downloads')).status, 401);
+
+  // Denied requests hand out nothing, and only a few may wait at once.
+  const ask = () => rawFetch(root + '/api/v1/pair', { method: 'POST', headers: { ...json, Origin: origin }, body: '{}' });
+  const denied = await (await ask()).json();
+  await fetch(root + '/api/v1/clients/pending/' + denied.id + '/deny', { method: 'POST' });
+  assert.equal((await rawFetch(root + '/api/v1/pair/' + denied.id, { headers: { Origin: origin } }).then((r) => r.json())).status, 'denied');
+  for (let i = 0; i < 3; i++) assert.equal((await ask()).status, 201);
+  assert.equal((await ask()).status, 429);
 });

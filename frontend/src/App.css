@@ -2018,3 +2018,39 @@ select {
 .modal footer .about-link {
   margin-right: auto;
 }
+
+/* Pairing a browser extension: the code the user compares with the extension's. */
+.pair-code {
+  margin: var(--space-3) 0;
+  padding: var(--space-3) var(--space-4);
+  border: 1px solid var(--line);
+  border-radius: var(--radius);
+  background: var(--raised);
+  font: 600 22px/1.2 var(--mono);
+  letter-spacing: 0.12em;
+  text-align: center;
+  color: var(--text);
+}
+.pair-origin {
+  font-family: var(--mono);
+  font-size: var(--text-xs);
+  overflow-wrap: anywhere;
+}
+.connected {
+  margin-top: var(--space-4);
+  padding-top: var(--space-3);
+  border-top: 1px solid var(--line-soft);
+}
+.connected .option-line {
+  justify-content: space-between;
+  gap: var(--space-3);
+}
+.connected .option-line .btn {
+  flex: none;
+}
+.connected h3 {
+  margin: 0 0 var(--space-2);
+  font-size: var(--text-sm);
+  font-weight: 600;
+  color: var(--text-2);
+}

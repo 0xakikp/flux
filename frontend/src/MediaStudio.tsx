@@ -11,7 +11,7 @@ import {
   SlidersHorizontal,
   Upload,
 } from 'lucide-react';
-import { apiUrl, request } from './api';
+import { apiUrl, authHeaders, mediaUrl as ticketedUrl, request } from './api';
 import { kind, type Job } from './downloads';
 import { defaults, useTracks } from './layout';
 import { ResizeHandle } from './ResizeHandle';
@@ -147,7 +147,7 @@ export function MediaStudio({ jobs, folder, seed, shortLink, showJob, active, sh
           apiUrl('/api/v1/convert/source?name=' + encodeURIComponent(input.name)),
           {
             method: 'POST',
-            headers: { 'Content-Type': 'application/octet-stream' },
+            headers: { ...authHeaders(), 'Content-Type': 'application/octet-stream' },
             body: input,
             signal: ctl.signal,
           },
@@ -161,7 +161,7 @@ export function MediaStudio({ jobs, folder, seed, shortLink, showJob, active, sh
       } else {
         data = await request<Source>('/convert/source/download', 'POST', { id: input.id }, ctl.signal);
         if (folder && input.outputPath?.startsWith(folder + '/'))
-          playback = apiUrl(
+          playback = ticketedUrl(
             '/api/v1/files/stream/' +
               input.outputPath
                 .slice(folder.length + 1)
@@ -263,7 +263,7 @@ export function MediaStudio({ jobs, folder, seed, shortLink, showJob, active, sh
     }
   }
   const frameUrl = source?.video
-    ? apiUrl(
+    ? ticketedUrl(
         '/api/v1/convert/source/' +
           source.id +
           '/frame?at=' +

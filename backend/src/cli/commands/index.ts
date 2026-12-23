@@ -17,3 +17,4 @@ export * from './logs.js';
 export * from './system.js';
 export * from './rss.js';
 export * from './creds.js';
+export * from './clients.js';

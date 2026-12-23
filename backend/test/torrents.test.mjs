@@ -3,6 +3,7 @@ import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { createHash } from 'node:crypto';
 import { spawn } from 'node:child_process';
+import { authEnv } from './auth-env.mjs';
 import { once } from 'node:events';
 import { mkdtemp, mkdir, readFile, rm, writeFile } from 'node:fs/promises';
 import http from 'node:http';
@@ -71,6 +72,7 @@ test(
     const seed = join(root, 'seed');
     const env = {
       ...process.env,
+      ...authEnv,
       DOWNLOAD_DIR: join(root, 'queue'),
       PORT: String(apiPort),
       HOST: '127.0.0.1',

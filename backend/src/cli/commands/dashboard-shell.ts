@@ -1,7 +1,7 @@
 import WebSocket from 'ws';
 import chalk from 'chalk';
 import boxen from 'boxen';
-import { API_BASE, api, ensureBackend } from '../client.js';
+import { API_BASE, api, ensureBackend, authHeaders, verifyEngine } from '../client.js';
 import { brand, formatSpeed } from '../styles.js';
 import { executeLine } from '../repl.js';
 import type { Download } from '../types.js';
@@ -371,8 +371,9 @@ export async function startDashboardShell(): Promise<void> {
   }, 1000);
 
   // WebSocket for instant download progress updates.
+  await verifyEngine(); // before the token goes out on the socket
   const wsUrl = API_BASE.replace(/^http/, 'ws') + '/ws/progress';
-  const ws = new WebSocket(wsUrl);
+  const ws = new WebSocket(wsUrl, { headers: authHeaders() });
 
   ws.on('message', (data: Buffer) => {
     try {

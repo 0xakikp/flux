@@ -1,6 +1,7 @@
 // Run after npm run build. Upgrades from Kelex to FLUX, using synthetic fixtures only: every
 // engine gets a temporary HOME and download folder, so no real user data is read or written.
 import { test } from 'node:test';
+import { authEnv } from './auth-env.mjs';
 import assert from 'node:assert/strict';
 import http from 'node:http';
 import { spawn } from 'node:child_process';
@@ -25,7 +26,7 @@ async function freePort() {
 async function startEngine(t, vars) {
   const port = await freePort();
   const engine = spawn(process.execPath, [new URL('../dist/index.js', import.meta.url).pathname], {
-    env: { PATH: process.env.PATH, PORT: String(port), HOST: '127.0.0.1', NODE_ENV: 'production', ...vars },
+    env: { PATH: process.env.PATH, PORT: String(port), HOST: '127.0.0.1', NODE_ENV: 'production', ...authEnv, ...vars },
     stdio: 'ignore',
   });
   t.after(async () => {

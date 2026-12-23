@@ -38,6 +38,10 @@ import {
   clearDownloads,
   showTorStatus,
   showStorageBreakdown,
+  listClients,
+  approveClient,
+  denyClient,
+  removeClient,
   listRssFeeds,
   addRssFeed,
   removeRssFeed,
@@ -433,6 +437,41 @@ creds
   .action(async (domain) => {
     await ensureBackend();
     await removeCredential(domain);
+  });
+
+const clientsCmd = program.command('clients').description('Browser extensions connected to FLUX');
+
+clientsCmd
+  .command('list', { isDefault: true })
+  .description('List connected browsers and requests waiting for approval')
+  .action(async () => {
+    await ensureBackend();
+    await listClients();
+  });
+
+clientsCmd
+  .command('approve <code>')
+  .description('Approve the connection request showing this code in your extension')
+  .action(async (code) => {
+    await ensureBackend();
+    await approveClient(code);
+  });
+
+clientsCmd
+  .command('deny <code>')
+  .description('Decline a connection request')
+  .action(async (code) => {
+    await ensureBackend();
+    await denyClient(code);
+  });
+
+clientsCmd
+  .command('remove <id>')
+  .alias('rm')
+  .description('Disconnect a browser; it must pair again')
+  .action(async (id) => {
+    await ensureBackend();
+    await removeClient(id);
   });
 
 const server = program.command('server').description('Backend server management');

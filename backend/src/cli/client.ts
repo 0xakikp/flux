@@ -4,7 +4,9 @@ import { resolve, dirname } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import ora from 'ora';
 import { debug, isDebug } from './debug.js';
+import { createHash, createHmac, randomBytes } from 'node:crypto';
 import { env } from '../utils/brand.js';
+import { tokenFile } from '../utils/auth.js';
 
 const __filename = fileURLToPath(import.meta.url);
 const __dirname = dirname(__filename);
@@ -105,6 +107,57 @@ export function stopBackend(): void {
   }
 }
 
+let token: string | undefined;
+/** The engine token: FLUX_TOKEN, else the owner-only file the engine writes on first start. */
+export function engineToken(): string {
+  if (token) return token;
+  const configured = env('TOKEN');
+  if (configured) return (token = configured);
+  try {
+    return (token = readFileSync(tokenFile(), 'utf8').trim());
+  } catch {
+    throw new Error(`Cannot read the FLUX Engine token at ${tokenFile()}. Start the engine with "flx server start" or open FLUX.`);
+  }
+}
+
+export const authHeaders = (): Record<string, string> => ({ Authorization: 'Bearer ' + engineToken() });
+
+let verified: Promise<void> | undefined;
+/**
+ * Confirms that the engine on API_PORT knows the token before the token is sent: it must answer a
+ * random challenge with an HMAC bound to this port. Something else listening there learns nothing.
+ */
+export function verifyEngine(): Promise<void> {
+  verified ??= (async () => {
+    const challenge = randomBytes(16).toString('hex');
+    let health: { auth?: string; proof?: string | null };
+    let res: Response;
+    try {
+      res = await fetch(`${API_BASE}/health?challenge=${challenge}`, { signal: AbortSignal.timeout(3000) });
+    } catch (err) {
+      throw new Error(`Cannot reach backend at ${API_BASE}: ${extractErrorMessage(err)}`);
+    }
+    try {
+      health = (await res.json()) as typeof health;
+    } catch {
+      throw new Error(`Port ${API_PORT} is used by another program, not the FLUX Engine. Set FLUX_PORT to the engine's port.`);
+    }
+    if (health.auth !== 'token')
+      throw new Error(`The FLUX Engine on port ${API_PORT} is older than this CLI. Restart it: flx server stop, then flx server start.`);
+    const key = createHash('sha256').update(engineToken()).digest();
+    const expected = createHmac('sha256', key).update(`flux-proof:${API_PORT}:${challenge}`).digest('hex');
+    if (health.proof !== expected)
+      throw new Error(
+        `Port ${API_PORT} is answered by a program that could not prove it is your FLUX Engine, so nothing was sent. ` +
+          'If you restarted FLUX with a new token, run the command again.',
+      );
+  })().catch((err) => {
+    verified = undefined;
+    throw err;
+  });
+  return verified;
+}
+
 function extractErrorMessage(err: unknown): string {
   if (err instanceof Error) return err.message;
   if (typeof err === 'string') return err;
@@ -116,9 +169,10 @@ export async function api(path: string, options: RequestInit = {}): Promise<any>
   debug(`${options.method || 'GET'} ${url}`);
   if (options.body) debug('body:', options.body);
 
+  await verifyEngine();
   let res: Response;
   try {
-    res = await fetch(url, options);
+    res = await fetch(url, { ...options, headers: { ...authHeaders(), ...(options.headers as Record<string, string>) } });
   } catch (err) {
     debug('fetch error:', err);
     throw new Error(`Cannot reach backend at ${API_BASE}: ${extractErrorMessage(err)}`);

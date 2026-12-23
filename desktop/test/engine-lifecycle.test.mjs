@@ -5,7 +5,7 @@ import assert from 'node:assert/strict';
 import { spawn } from 'node:child_process';
 import { once } from 'node:events';
 import { existsSync } from 'node:fs';
-import { mkdtemp, rm } from 'node:fs/promises';
+import { mkdtemp, readFile, rm } from 'node:fs/promises';
 import http from 'node:http';
 import { createRequire } from 'node:module';
 import { tmpdir } from 'node:os';
@@ -35,63 +35,51 @@ async function waitFor(check, description) {
 }
 
 test(
-  'desktop reuses a 2.0 queue, takes over on disconnect and shuts down its own engine on exit',
+  'desktop ignores an engine that cannot prove itself, starts its own and stops it on exit',
   {
     skip: !existsSync(executable) && 'Build the desktop app first',
   },
   async () => {
     const dir = await mkdtemp(join(tmpdir(), 'flux-lifecycle-'));
+    const home = join(dir, 'home');
+    // Answers like a current engine but cannot produce the proof, as a squatter on the port would.
     const requests = new Set();
-    const legacy = http.createServer((req, res) => {
-      requests.add(req.url);
-      const routes = {
-        '/api/v1/health': { version: '2.0.0', status: 'ok' },
-        '/api/v1/system/config': { downloadDir: dir, defaultBrowser: null },
-        '/api/v1/downloads': { downloads: [] },
-        '/api/v1/system/info': { disk: null },
-        '/api/v1/system/tor/status': { running: false },
-      };
-      res.writeHead(routes[req.url] ? 200 : 404, {
-        'Content-Type': 'application/json',
-        'Access-Control-Allow-Origin': '*',
-      });
-      res.end(JSON.stringify(routes[req.url] || {}));
+    const impostor = http.createServer((req, res) => {
+      requests.add(req.url.split('?')[0]);
+      const health = { status: 'ok', service: 'flux', auth: 'token', proof: '0'.repeat(64) };
+      const body = req.url.startsWith('/api/v1/health') ? health : { downloads: [] };
+      res.writeHead(200, { 'Content-Type': 'application/json', 'Access-Control-Allow-Origin': '*' });
+      res.end(JSON.stringify(body));
     });
-    const ws = new WebSocketServer({ server: legacy, path: '/ws/progress' });
-    const closeLegacy = async () => {
-      if (!legacy.listening) return;
-      for (const client of ws.clients) client.terminate();
-      ws.close();
-      const closed = once(legacy, 'close');
-      legacy.close();
-      legacy.closeAllConnections();
-      await closed;
-    };
+    const ws = new WebSocketServer({ server: impostor, path: '/ws/progress' });
     let app;
     try {
-      legacy.listen(0, '127.0.0.1');
-      await once(legacy, 'listening');
-      const port = legacy.address().port;
-      const api = 'http://127.0.0.1:' + port + '/api/v1';
+      impostor.listen(0, '127.0.0.1');
+      await once(impostor, 'listening');
+      const port = impostor.address().port;
+      const api = 'http://127.0.0.1:' + (port + 1) + '/api/v1';
       app = spawn(executable, [], {
         stdio: 'ignore',
-        env: { ...process.env, PORT: String(port), DOWNLOAD_DIR: dir },
+        // A temporary HOME: the engine writes its token there, never to the real ~/.flux.
+        env: { ...process.env, HOME: home, PORT: String(port), DOWNLOAD_DIR: join(dir, 'downloads') },
       });
-      await waitFor(
-        () => ws.clients.size > 0 && requests.has('/api/v1/downloads'),
-        'The native transfer center did not open the existing queue',
-      );
-      await closeLegacy();
       await waitFor(
         () =>
           fetch(api + '/health')
             .then((r) => r.json())
-            .then((h) => ['flux', 'kelex'].includes(h.service))
+            .then((h) => h.auth === 'token')
             .catch(() => false),
-        'The desktop did not start its bundled engine after the earlier engine exited',
+        'The desktop did not start its bundled engine on the next port',
       );
-      const config = await fetch(api + '/system/config').then((r) => r.json());
-      assert.equal(config.downloadDir, dir);
+      const token = (await readFile(join(home, '.flux', 'engine-token'), 'utf8')).trim();
+      const headers = { Authorization: 'Bearer ' + token };
+      await waitFor(
+        () => fetch(api + '/system/config', { headers }).then((r) => r.ok, () => false),
+        'The bundled engine did not accept its token',
+      );
+      assert.equal((await fetch(api + '/system/config', { headers }).then((r) => r.json())).downloadDir, join(dir, 'downloads'));
+      assert.equal(ws.clients.size, 0, 'the window connected to the impostor');
+      assert.deepEqual([...requests].filter((u) => u !== '/api/v1/health'), [], 'the impostor received requests');
 
       const exited = once(app, 'exit');
       app.kill('SIGKILL'); // Only the isolated test app, to exercise OS pipe cleanup.
@@ -104,7 +92,10 @@ test(
         'The sidecar was orphaned when its parent exited',
       );
     } finally {
-      await closeLegacy();
+      for (const client of ws.clients) client.terminate();
+      ws.close();
+      impostor.closeAllConnections();
+      impostor.close();
       if (app?.pid && app.exitCode === null && app.signalCode === null) {
         const exited = once(app, 'exit');
         app.kill();

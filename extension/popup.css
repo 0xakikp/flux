@@ -3,7 +3,7 @@
   --ink: #f4f3f6;
   --muted: #a5a1ac;
   --rule: #2a282e;
-  --accent: #c5b2ff;
+  --accent: #7aa5ff;
   --green: #80d9b3;
   --red: #f59c88;
 }
@@ -323,3 +323,18 @@ body.review { width:100%; }
 .review select { display:block; margin-top:5px; width:100%; padding:8px; background:#141316; border:1px solid var(--rule); border-radius:5px; color:var(--ink); }
 .review-buttons { display:flex; align-items:center; justify-content:flex-end; gap:10px; margin-top:20px; }
 .review-buttons .primary { width:auto; padding-inline:12px; }
+
+.connect-text {
+  margin: 0 0 14px;
+  color: var(--muted);
+  line-height: 1.5;
+}
+.pair-code {
+  margin: 0 0 14px;
+  padding: 12px;
+  border: 1px solid var(--rule);
+  border-radius: 8px;
+  font: 600 22px/1.2 ui-monospace, 'SF Mono', Menlo, Consolas, monospace;
+  letter-spacing: 0.12em;
+  text-align: center;
+}

@@ -182,13 +182,17 @@ function renderJobs(jobs) {
 async function refresh() {
   const current = ++generation;
   try {
+    if (view === 'connect') {
+      if (!pairing) await locateEngine(); // throws until paired
+      else return;
+      changeView('page');
+      return;
+    }
     const data = await engineRequest(view === 'transfers' ? 'downloads' : 'downloads/stats');
     if (current !== generation) return;
     $('status-pill').className = 'online';
-    $('status-text').textContent = engineVersion ? 'Engine ' + engineVersion : 'Connected';
-    $('status-pill').title = engineVersion
-      ? 'Close the older engine after transfers finish and reopen the updated FLUX app.'
-      : 'Connected to the desktop engine';
+    $('status-text').textContent = 'Connected';
+    $('status-pill').title = 'Connected to the desktop engine';
     const stats = data.stats || data;
     $('queue-summary').textContent =
       stats.active + ' active · ' + bytes(stats.totalSpeed * 1048576) + '/s';
@@ -196,6 +200,12 @@ async function refresh() {
   } catch (err) {
     if (current !== generation) return;
     $('status-pill').className = 'offline';
+    if (err.name === 'PairingRequired') {
+      $('status-text').textContent = 'Not connected';
+      $('queue-summary').textContent = '';
+      if (view !== 'connect' && view !== 'settings') changeView('connect');
+      return;
+    }
     $('status-text').textContent = 'Open FLUX';
     $('queue-summary').textContent = '';
     $('jobs-empty').hidden = false;
@@ -212,7 +222,41 @@ async function refresh() {
     }
   }
 }
+let pairing = null;
+async function connect() {
+  const button = $('btn-connect');
+  button.disabled = true;
+  try {
+    const request = await requestPairing();
+    if (request.paired) return changeView('page');
+    pairing = request;
+    $('connect-code').textContent = request.code;
+    $('connect-code').hidden = false;
+    $('connect-text').textContent = 'Allow this request in FLUX if it shows the same code.';
+    while (pairing === request) {
+      await new Promise((resolve) => setTimeout(resolve, 1000));
+      const status = await pairingProgress(request.base, request.id);
+      if (status === 'pending') continue;
+      pairing = null;
+      $('connect-code').hidden = true;
+      if (status === 'approved') {
+        message('Connected to FLUX.');
+        changeView('page');
+      } else {
+        $('connect-text').textContent =
+          status === 'denied' ? 'FLUX did not allow this connection.' : 'The request expired. Try again.';
+      }
+    }
+  } catch (err) {
+    pairing = null;
+    $('connect-code').hidden = true;
+    message(err.message, true);
+  } finally {
+    button.disabled = false;
+  }
+}
 async function start() {
+  $('btn-connect').addEventListener('click', () => void connect());
   for (const btn of document.querySelectorAll('[data-view]'))
     btn.addEventListener('click', () => changeView(btn.dataset.view));
   $('btn-download-tab').addEventListener('click', (e) => {
