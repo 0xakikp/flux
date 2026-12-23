@@ -535,10 +535,10 @@ export function Integration({ close }: { close: () => void }) {
           Open your browser’s Extensions page and turn on <b>Developer mode</b>.
         </li>
         <li>
-          Choose <b>Load unpacked</b> and select the Kelex <b>extension</b> folder.
+          Choose <b>Load unpacked</b> and select the FLUX <b>extension</b> folder.
         </li>
         <li>
-          Hover over a playing video and click <b>Download with Kelex</b>, or open the extension to choose a detected source. In extension settings, enable <b>Capture file links</b> to send file clicks to the desktop queue.
+          Hover over a playing video and click <b>Download with FLUX</b>, or open the extension to choose a detected source. In extension settings, enable <b>Capture file links</b> to send file clicks to the desktop queue.
         </li>
       </ol>
       {error && <p className="form-error">{error}</p>}

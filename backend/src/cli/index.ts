@@ -51,8 +51,8 @@ import {
 const program = new Command();
 
 program
-  .name('kelex')
-  .description('Kelex Download Engine - terminal-first download manager')
+  .name('flux')
+  .description('FLUX: downloads, torrents, media processing and local automation from the terminal')
   .version('2.3.0')
   .option('-p, --port <port>', 'backend port', '3001')
   .option('-h, --host <host>', 'backend host', '127.0.0.1')
@@ -248,7 +248,7 @@ program
   .alias('shell')
   .alias('repl')
   .alias('dashboard')
-  .description('Open interactive Kelex CLI workspace')
+  .description('Open the interactive FLUX workspace')
   .action(async () => {
     await printAnimatedBanner();
     await ensureBackend();
@@ -268,14 +268,14 @@ const extCmd = program.command('extension').description('Browser extension manag
 extCmd
   .command('install [browser]')
   .alias('open')
-  .description('Auto-load Kelex extension in Brave/Chrome/Edge (e.g. kelex extension install brave)')
+  .description('Load the FLUX Capture extension in Brave/Chrome/Edge (e.g. flux extension install brave)')
   .action(async (browser) => {
     await installExtension(browser);
   });
 
 program
   .command('limit <speed>')
-  .description('Set global download speed limit (e.g. kelex limit 5M, 500K, or off)')
+  .description('Set global download speed limit (e.g. flux limit 5M, 500K, or off)')
   .action(async (speed) => {
     await ensureBackend();
     await setSpeedLimit(speed);
@@ -432,7 +432,7 @@ server
   .description('Start the backend server')
   .action(async () => {
     await ensureBackend();
-    console.log(chalk.gray('Backend is running. Use "kelex server stop" to stop it.'));
+    console.log(chalk.gray('Backend is running. Use "flux server stop" to stop it.'));
   });
 
 server
@@ -449,8 +449,8 @@ async function main() {
     if (opts.debug) {
       setDebug(true);
     }
-    if (opts.port) process.env.KELEX_PORT = opts.port;
-    if (opts.host) process.env.KELEX_HOST = opts.host;
+    if (opts.port) process.env.FLUX_PORT = opts.port;
+    if (opts.host) process.env.FLUX_HOST = opts.host;
   });
 
   const args = process.argv.slice(2);

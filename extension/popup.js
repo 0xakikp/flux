@@ -76,7 +76,7 @@ async function send(url, currentTab, button, media = false, page = false) {
       media,
       page,
     });
-    if (!result?.success) throw new Error(result?.error || 'Open Kelex and try again.');
+    if (!result?.success) throw new Error(result?.error || 'Open FLUX and try again.');
     if (result.review) return true;
     message(result.duplicate ? 'Already in your queue' : 'Added to your queue');
     changeView('transfers');
@@ -187,7 +187,7 @@ async function refresh() {
     $('status-pill').className = 'online';
     $('status-text').textContent = engineVersion ? 'Engine ' + engineVersion : 'Connected';
     $('status-pill').title = engineVersion
-      ? 'Close the older Kelex engine after transfers finish and reopen the updated app.'
+      ? 'Close the older engine after transfers finish and reopen the updated FLUX app.'
       : 'Connected to the desktop engine';
     const stats = data.stats || data;
     $('queue-summary').textContent =
@@ -196,7 +196,7 @@ async function refresh() {
   } catch (err) {
     if (current !== generation) return;
     $('status-pill').className = 'offline';
-    $('status-text').textContent = 'Open Kelex';
+    $('status-text').textContent = 'Open FLUX';
     $('queue-summary').textContent = '';
     $('jobs-empty').hidden = false;
     $('jobs-empty').textContent = err.message;

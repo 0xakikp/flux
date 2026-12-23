@@ -26,7 +26,7 @@ async function until(read, accept, message, ms = 35000) {
   throw new Error(message + ': ' + JSON.stringify(value));
 }
 test('file and media transfers through the real queue', async (t) => {
-  const dir = await mkdtemp(join(tmpdir(), 'kelex-integration-'));
+  const dir = await mkdtemp(join(tmpdir(), 'flux-integration-'));
   t.after(() => rm(dir, { recursive: true, force: true }));
   const buffer = Buffer.alloc(8 * 1024 * 1024);
   for (let i = 0; i < buffer.length; i++) buffer[i] = i % 251;
@@ -56,7 +56,7 @@ test('file and media transfers through the real queue', async (t) => {
     if (path === '/private.pdf') {
       lastCookie = req.headers.cookie;
       if (lastCookie !== 'fixture=yes' || req.headers.referer !== 'https://fixture.example/' ||
-          req.headers['user-agent'] !== 'Kelex integration fixture') {
+          req.headers['user-agent'] !== 'FLUX integration fixture') {
         res.writeHead(403).end();
         return;
       }
@@ -75,7 +75,7 @@ test('file and media transfers through the real queue', async (t) => {
       return;
     }
     if (!['/slow.bin','/parallel.bin'].includes(path)) {
-      res.end('kelex test file');
+      res.end('flux test file');
       return;
     }
     const range = /bytes=(\d+)-(\d*)/.exec(req.headers.range || '');
@@ -115,6 +115,7 @@ test('file and media transfers through the real queue', async (t) => {
       HOST: '127.0.0.1',
       DOWNLOAD_DIR: join(dir, 'downloads'),
       NODE_ENV: 'production',
+      // Legacy KELEX_ names on purpose: they must keep working after the FLUX rename.
       KELEX_MAX_RETRIES: '0',
       KELEX_TOR_DEFAULT: 'false',
       KELEX_DEFAULT_BROWSER: '',
@@ -166,7 +167,7 @@ test('file and media transfers through the real queue', async (t) => {
     assert.equal((await add('/guide.pdf?token=fixture')).duplicate, true);
     assert.equal((await api('/' + job.id)).status, 'paused');
     await api('/' + job.id + '/resume', 'POST');
-    assert.equal(await readFile((await finish(job.id)).outputPath, 'utf8'), 'kelex test file');
+    assert.equal(await readFile((await finish(job.id)).outputPath, 'utf8'), 'flux test file');
     const other = await finish((await add('/guide.pdf?token=different')).id);
     assert.notEqual(other.outputPath, (await api('/' + job.id)).outputPath);
   });
@@ -205,7 +206,7 @@ test('file and media transfers through the real queue', async (t) => {
     async () => {
       const job = await add('/private.pdf', {
         referer: 'https://fixture.example/',
-        userAgent: 'Kelex integration fixture',
+        userAgent: 'FLUX integration fixture',
         browserCookies: [{ name: 'fixture', value: 'yes', secure: false, path: '/private.pdf' }],
       });
       await finish(job.id);
@@ -213,14 +214,14 @@ test('file and media transfers through the real queue', async (t) => {
       assert.doesNotMatch(JSON.stringify(await api('')), /"value":"yes"|fixture=yes/);
       assert.equal(
         await readFile((await finish((await add('/redirect')).id)).outputPath, 'utf8'),
-        'kelex test file',
+        'flux test file',
       );
     },
   );
   await t.test('fall back to a single connection when segmented transport is refused', async () => {
     const done = await finish((await add('/single.pdf')).id);
     assert.equal(done.connections, 1);
-    assert.equal(await readFile(done.outputPath, 'utf8'), 'kelex test file');
+    assert.equal(await readFile(done.outputPath, 'utf8'), 'flux test file');
   });
   await t.test('retry a failed link after the source recovers', async () => {
     const job = await add('/repair.pdf');

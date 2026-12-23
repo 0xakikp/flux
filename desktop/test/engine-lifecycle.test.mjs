@@ -1,5 +1,6 @@
 // Run after building the Mac app, or pass the path to a packaged desktop
-// executable as KELEX_DESKTOP_EXECUTABLE. Uses an isolated loopback queue.
+// executable as FLUX_DESKTOP_EXECUTABLE (KELEX_DESKTOP_EXECUTABLE still works).
+// Uses an isolated loopback queue.
 import assert from 'node:assert/strict';
 import { spawn } from 'node:child_process';
 import { once } from 'node:events';
@@ -14,10 +15,11 @@ import { setTimeout as delay } from 'node:timers/promises';
 import { fileURLToPath } from 'node:url';
 
 const executable =
+  process.env.FLUX_DESKTOP_EXECUTABLE ||
   process.env.KELEX_DESKTOP_EXECUTABLE ||
   fileURLToPath(
     new URL(
-      '../src-tauri/target/release/bundle/macos/Kelex.app/Contents/MacOS/kelex-desktop',
+      '../src-tauri/target/release/bundle/macos/FLUX.app/Contents/MacOS/flux-desktop',
       import.meta.url,
     ),
   );
@@ -38,7 +40,7 @@ test(
     skip: !existsSync(executable) && 'Build the desktop app first',
   },
   async () => {
-    const dir = await mkdtemp(join(tmpdir(), 'kelex-lifecycle-'));
+    const dir = await mkdtemp(join(tmpdir(), 'flux-lifecycle-'));
     const requests = new Set();
     const legacy = http.createServer((req, res) => {
       requests.add(req.url);
@@ -84,7 +86,7 @@ test(
         () =>
           fetch(api + '/health')
             .then((r) => r.json())
-            .then((h) => h.service === 'kelex')
+            .then((h) => ['flux', 'kelex'].includes(h.service))
             .catch(() => false),
         'The desktop did not start its bundled engine after the earlier engine exited',
       );

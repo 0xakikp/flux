@@ -5,14 +5,14 @@ import { createInterface } from 'node:readline';
 import { constants } from 'node:fs';
 import { copyFile, link, mkdir, mkdtemp, rm, stat } from 'node:fs/promises';
 import { basename, extname, join } from 'node:path';
-import os from 'node:os';
 import { z } from 'zod';
 import { resolveBinary } from '../utils/dependencies.js';
+import { downloadRoot } from '../utils/brand.js';
 import { downloadManager } from './download-manager.js';
 import type { Download } from '../models/download.js';
 
 const exec = promisify(execFile);
-const outputDir = join(process.env.DOWNLOAD_DIR || join(os.homedir(), 'kelex-downloads'), 'converted');
+const outputDir = join(downloadRoot(), 'converted');
 // Only self-contained local media containers are accepted as editor inputs.
 const inputOptions = [
   '-protocol_whitelist',
@@ -254,7 +254,7 @@ export async function startExport(
   const { args, start, duration } = encodingArgs(info, options);
   const bin = await resolveBinary('ffmpeg');
   await mkdir(outputDir, { recursive: true });
-  const work = await mkdtemp(join(outputDir, '.kelex-export-'));
+  const work = await mkdtemp(join(outputDir, '.flux-export-'));
   const stem =
     basename(info.name, extname(info.name)) +
     (options.crop

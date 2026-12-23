@@ -1,8 +1,8 @@
-// Kelex desktop app.
+// FLUX desktop app.
 //
-// The UI (frontend/) is bundled into the app. The download engine is the existing Node
+// The UI (frontend/) is bundled into the app. The download engine (FLUX Engine) is the Node
 // backend, shipped as a sidecar executable (built by desktop/scripts/build-sidecar.mjs).
-// On launch we start the sidecar (or reuse a Kelex backend that is already running, e.g.
+// On launch we start the sidecar (or reuse an engine that is already running, e.g.
 // one started from the CLI), wait until it answers its health check, and hand its URL to
 // the UI through the `backend_url` command. The sidecar is stopped when the app exits.
 #![cfg_attr(not(debug_assertions), windows_subsystem = "windows")]
@@ -99,10 +99,11 @@ fn engine_status(port: u16) -> EngineStatus {
     if health["status"] != "ok" {
         return EngineStatus::Occupied;
     }
-    if health["service"] == "kelex" {
+    // Engines report "kelex" until extensions installed before the FLUX rename have updated.
+    if health["service"] == "flux" || health["service"] == "kelex" {
         return EngineStatus::Ready;
     }
-    // 2.0 didn't identify itself in /health. Confirm its Kelex config API
+    // 2.0 didn't identify itself in /health. Confirm its config API
     // before connecting the UI to a service with this generic version string.
     if health.get("service").is_none() && health["version"] == "2.0.0" {
         if let Some(config) = connect()
@@ -120,7 +121,7 @@ fn engine_status(port: u16) -> EngineStatus {
 fn sidecar_path() -> Result<PathBuf, String> {
     let exe = std::env::current_exe().map_err(|e| e.to_string())?;
     let dir = exe.parent().ok_or("cannot locate app directory")?;
-    Ok(dir.join(format!("kelex-backend{}", std::env::consts::EXE_SUFFIX)))
+    Ok(dir.join(format!("flux-engine{}", std::env::consts::EXE_SUFFIX)))
 }
 
 /// GUI apps (especially on macOS) start with a minimal PATH; make sure the tools the engine
@@ -135,6 +136,8 @@ fn engine_path() -> String {
         "/opt/homebrew/bin".to_string(),
         "/usr/local/bin".to_string(),
         format!("{home}/.local/bin"),
+        format!("{home}/.flux/bin"),
+        // Tools updated by versions before the FLUX rename.
         format!("{home}/.kelex/bin"),
     ];
     let mut parts: Vec<String> = extra.into_iter().collect();
@@ -175,8 +178,7 @@ fn connect_backend(backend: &Backend, log_dir: &Path) -> Result<String, String> 
     if let Some(child) = owned.as_mut() {
         if child.try_wait().map_err(|e| e.to_string())?.is_none() {
             return Err(
-                "The Kelex engine is running but has not answered yet. Try again in a moment."
-                    .into(),
+                "FLUX Engine is running but has not answered yet. Try again in a moment.".into(),
             );
         }
         *owned = None;
@@ -187,7 +189,7 @@ fn connect_backend(backend: &Backend, log_dir: &Path) -> Result<String, String> 
         .map(|i| ports[i])
         .ok_or_else(|| {
             format!(
-                "Ports {} and {} are in use. Kelex could not find an available port.",
+                "Ports {} and {} are in use. FLUX could not find an available port.",
                 ports[0], ports[1]
             )
         })?;
@@ -208,7 +210,7 @@ fn connect_backend(backend: &Backend, log_dir: &Path) -> Result<String, String> 
             .env("NODE_ENV", "production")
             .env("PATH", engine_path())
             .env("HOST", "127.0.0.1")
-            .env("KELEX_DESKTOP_PIPE", "1")
+            .env("FLUX_DESKTOP_PIPE", "1")
             .stdin(Stdio::piped())
             .stdout(Stdio::piped())
             .stderr(Stdio::piped());
@@ -268,18 +270,28 @@ fn show_in_folder(path: &Path) -> Result<(), String> {
     result.map(|_| ()).map_err(|err| err.to_string())
 }
 
+/// Mirrors the engine's downloadRoot(): FLUX_DOWNLOAD_DIR, DOWNLOAD_DIR, an existing
+/// ~/kelex-downloads from before the FLUX rename, else ~/flux-downloads.
+fn download_root(home: &Path) -> PathBuf {
+    for name in ["FLUX_DOWNLOAD_DIR", "DOWNLOAD_DIR"] {
+        if let Some(dir) = std::env::var_os(name).filter(|d| !d.is_empty()) {
+            return PathBuf::from(dir);
+        }
+    }
+    let current = home.join("flux-downloads");
+    let legacy = home.join("kelex-downloads");
+    if legacy.exists() && !current.exists() {
+        legacy
+    } else {
+        current
+    }
+}
+
 #[tauri::command]
 fn reveal_download(app: tauri::AppHandle, path: Option<PathBuf>) -> Result<(), String> {
-    let root = match std::env::var_os("DOWNLOAD_DIR") {
-        Some(dir) => PathBuf::from(dir),
-        None => app
-            .path()
-            .home_dir()
-            .map_err(|e| e.to_string())?
-            .join("kelex-downloads"),
-    }
-    .canonicalize()
-    .map_err(|e| e.to_string())?;
+    let root = download_root(&app.path().home_dir().map_err(|e| e.to_string())?)
+        .canonicalize()
+        .map_err(|e| e.to_string())?;
     let target = path
         .unwrap_or_else(|| root.clone())
         .canonicalize()
@@ -320,7 +332,9 @@ fn set_dock_icon() {
         let data = NSData::with_bytes(include_bytes!("../icons/icon.icns"));
         if let Some(icon) = NSImage::initWithData(NSImage::alloc(), &data) {
             // Supplying the image directly preserves its padding in the running Dock tile.
-            unsafe { NSApplication::sharedApplication(main_thread).setApplicationIconImage(Some(&icon)) };
+            unsafe {
+                NSApplication::sharedApplication(main_thread).setApplicationIconImage(Some(&icon))
+            };
         }
     }
 }
@@ -334,7 +348,7 @@ fn main() {
             show_extension
         ])
         .build(tauri::generate_context!())
-        .expect("error while building Kelex");
+        .expect("error while building FLUX");
 
     app.run(|app, event| {
         #[cfg(target_os = "macos")]

@@ -1,11 +1,11 @@
 import type { FastifyInstance } from 'fastify';
 import { downloadManager } from '../services/download-manager.js';
+import { downloadRoot, stateDirNames } from '../utils/brand.js';
 import { readdir, lstat, stat, unlink, access } from 'fs/promises';
 import { createReadStream } from 'fs';
-import os from 'os';
 import { join, extname, resolve, sep } from 'path';
 
-const DOWNLOAD_DIR = process.env.DOWNLOAD_DIR || join(os.homedir(), 'kelex-downloads');
+const DOWNLOAD_DIR = downloadRoot();
 
 const mimeByExt: Record<string, string> = {
   '.mp4': 'video/mp4', '.mkv': 'video/x-matroska', '.webm': 'video/webm', '.avi': 'video/x-msvideo', '.mov': 'video/quicktime', '.m4v': 'video/mp4',
@@ -46,7 +46,7 @@ export async function fileRoutes(fastify: FastifyInstance) {
         return;
       }
       for (const entry of entries) {
-        if (!prefix && entry === '.kelex') continue; // internal state dir
+        if (!prefix && (stateDirNames as readonly string[]).includes(entry)) continue; // internal state dir
         const path = join(dir, entry);
         try {
           const s = await lstat(path);

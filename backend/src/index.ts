@@ -3,8 +3,6 @@ import cors from '@fastify/cors';
 import websocket from '@fastify/websocket';
 import sensible from '@fastify/sensible';
 import staticPlugin from '@fastify/static';
-import os from 'os';
-import { join } from 'path';
 import { downloadRoutes } from './routes/downloads.js';
 import { youtubeRoutes } from './routes/youtube.js';
 import { torrentRoutes } from './routes/torrents.js';
@@ -16,6 +14,7 @@ import { settingsRoutes } from './routes/settings.js';
 import { downloadManager } from './services/download-manager.js';
 import { stopExports } from './services/media-studio.js';
 import { wsHandler } from './websocket/progress.js';
+import { downloadRoot, env } from './utils/brand.js';
 
 const PORT = Number(process.env.PORT) || 3001;
 const HOST = process.env.HOST || '127.0.0.1';
@@ -36,7 +35,7 @@ function localClient(origin: string) {
 
 app.addHook('onRequest', async (request, reply) => {
   if (request.headers.origin && !localClient(request.headers.origin)) {
-    return reply.code(403).send({ error: 'Open Kelex or use the browser extension.' });
+    return reply.code(403).send({ error: 'Open FLUX or use the browser extension.' });
   }
 });
 await app.register(cors, {
@@ -51,7 +50,7 @@ await app.register(websocket);
 // No UI is served here (the UI lives in the Tauri desktop app); this only enables
 // reply.sendFile() for the files API.
 await app.register(staticPlugin, {
-  root: process.env.DOWNLOAD_DIR || join(os.homedir(), 'kelex-downloads'),
+  root: downloadRoot(),
   serve: false,
 });
 
@@ -71,22 +70,24 @@ await app.register(rssRoutes, { prefix: '/api/v1/rss' });
 await app.register(settingsRoutes, { prefix: '/api/v1/settings' });
 
 // Health check
-const health = { status: 'ok', service: 'kelex', version: '2.3.0', queueBatch: true, torrentImport: true, browserHandoff: true, sourceInspection: true };
+// `service` stays 'kelex' for one release: browser extensions installed before the FLUX rename
+// only trust an engine that answers with that name. New clients accept 'flux' or 'kelex'.
+const health = { status: 'ok', service: 'kelex', product: 'flux', version: '2.3.0', queueBatch: true, torrentImport: true, browserHandoff: true, sourceInspection: true };
 app.get('/health', async () => health);
 app.get('/api/v1/health', async () => health);
 
 try {
   await app.listen({ port: PORT, host: HOST });
-  console.log(`🚀 Kelex Backend running on http://${HOST}:${PORT}`);
+  console.log(`FLUX Engine running on http://${HOST}:${PORT}`);
 } catch (err: any) {
-  if (process.env.KELEX_DESKTOP_PIPE !== '1' && (err.code === 'EPERM' || err.code === 'EADDRINUSE')) {
+  if (env('DESKTOP_PIPE') !== '1' && (err.code === 'EPERM' || err.code === 'EADDRINUSE')) {
     try {
       await app.listen({ port: PORT, host: '127.0.0.1' });
-      console.log(`🚀 Kelex Backend running on http://127.0.0.1:${PORT}`);
+      console.log(`FLUX Engine running on http://127.0.0.1:${PORT}`);
     } catch (err2) {
       const fallbackPort = PORT + 1;
       await app.listen({ port: fallbackPort, host: '127.0.0.1' });
-      console.log(`🚀 Kelex Backend running on http://127.0.0.1:${fallbackPort}`);
+      console.log(`FLUX Engine running on http://127.0.0.1:${fallbackPort}`);
     }
   } else {
     app.log.error(err);
@@ -98,7 +99,7 @@ let stopping = false;
 async function shutdown(reason: string) {
   if (stopping) return;
   stopping = true;
-  app.log.info({ reason }, 'Shutting down Kelex');
+  app.log.info({ reason }, 'Shutting down FLUX Engine');
   try {
     await stopExports();
     await downloadManager.shutdown();
@@ -111,7 +112,7 @@ async function shutdown(reason: string) {
 for (const signal of ['SIGINT', 'SIGTERM']) {
   process.on(signal, () => void shutdown(signal));
 }
-if (process.env.KELEX_DESKTOP_PIPE === '1') {
+if (env('DESKTOP_PIPE') === '1') {
   process.stdin.once('end', () => void shutdown('desktop closed'));
   process.stdin.resume();
 }

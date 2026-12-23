@@ -1,7 +1,7 @@
 [package]
-name = "kelex-desktop"
+name = "flux-desktop"
 version = "2.3.5"
-description = "Kelex Download Engine desktop app"
+description = "FLUX desktop app"
 edition = "2021"
 
 [build-dependencies]

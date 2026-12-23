@@ -1,4 +1,4 @@
-// Build the backend first. Uses actual FFmpeg, ffprobe and a disposable Kelex engine.
+// Build the backend first. Uses actual FFmpeg, ffprobe and a disposable FLUX engine.
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { spawn, execFileSync } from 'node:child_process';
@@ -13,7 +13,7 @@ test(
   'Media Studio exports, trims, frames, preserves names and sources',
   { timeout: 100000 },
   async (t) => {
-    const dir = await mkdtemp(join(tmpdir(), 'kelex-media-test-'));
+    const dir = await mkdtemp(join(tmpdir(), 'flux-media-test-'));
     t.after(() => rm(dir, { recursive: true, force: true }));
     const source = join(dir, 'Field study.mp4');
     const ff = (args) => execFileSync('ffmpeg', ['-v', 'error', '-nostdin', ...args]);

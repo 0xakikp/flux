@@ -5,13 +5,13 @@ SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 cd "$SCRIPT_DIR"
 
 echo ""
-echo "██╗  ██╗███████╗██╗     ███████╗██╗  ██╗"
-echo "██║ ██╔╝██╔════╝██║     ██╔════╝╚██╗██╔╝"
-echo "█████╔╝ █████╗  ██║     █████╗   ╚███╔╝ "
-echo "██╔═██╗ ██╔══╝  ██║     ██╔══╝  ██╔██╗ "
-echo "██║  ██╗███████╗███████╗███████╗██╔╝ ██╗"
-echo "╚═╝  ╚═╝╚══════╝╚══════╝╚══════╝╚═╝  ╚═╝"
-echo "        Kelex Uninstaller"
+echo "  ███████╗██╗     ██╗   ██╗██╗  ██╗"
+echo "  ██╔════╝██║     ██║   ██║╚██╗██╔╝"
+echo "  █████╗  ██║     ██║   ██║ ╚███╔╝"
+echo "  ██╔══╝  ██║     ██║   ██║ ██╔██╗"
+echo "  ██║     ███████╗╚██████╔╝██╔╝ ██╗"
+echo "  ╚═╝     ╚══════╝ ╚═════╝ ╚═╝  ╚═╝"
+echo "  Uninstaller"
 echo ""
 
 confirm() {
@@ -21,16 +21,18 @@ confirm() {
   [[ "$reply" =~ ^[Yy]([Ee][Ss])?$ ]]
 }
 
-echo "🛑 1/5 Stopping Kelex backend server..."
-PID_FILE="$SCRIPT_DIR/backend/.kelex-backend.pid"
-if [[ -f "$PID_FILE" ]]; then
-  PID="$(cat "$PID_FILE")"
-  if [[ -n "$PID" ]] && kill -0 "$PID" 2>/dev/null; then
-    kill "$PID" 2>/dev/null || true
-    echo "   Stopped backend (PID $PID)"
+echo "🛑 1/5 Stopping FLUX Engine..."
+# .kelex-backend.pid was written before the FLUX rename.
+for PID_FILE in "$SCRIPT_DIR/backend/.flux-backend.pid" "$SCRIPT_DIR/backend/.kelex-backend.pid"; do
+  if [[ -f "$PID_FILE" ]]; then
+    PID="$(cat "$PID_FILE")"
+    if [[ -n "$PID" ]] && kill -0 "$PID" 2>/dev/null; then
+      kill "$PID" 2>/dev/null || true
+      echo "   Stopped the engine (PID $PID)"
+    fi
+    rm -f "$PID_FILE"
   fi
-  rm -f "$PID_FILE"
-fi
+done
 # Fall back: stop anything still listening on the default port
 if command -v lsof >/dev/null 2>&1; then
   PIDS="$(lsof -t -iTCP:3001 -sTCP:LISTEN 2>/dev/null || true)"
@@ -41,9 +43,16 @@ if command -v lsof >/dev/null 2>&1; then
 fi
 
 echo "🔗 2/5 Removing global CLI links..."
-rm -f "$HOME/.local/bin/kelex" "$HOME/.local/bin/kelexd-cli" "$HOME/.local/bin/kelex-cli"
+CLI="$SCRIPT_DIR/backend/dist/cli/index.js"
+for name in flux kelex kelexd-cli kelex-cli; do
+  LINK="$HOME/.local/bin/$name"
+  # Only remove links that point into this folder; another tool may own the name.
+  if [[ -L "$LINK" && "$(readlink "$LINK")" == "$CLI" ]]; then
+    rm -f "$LINK"
+    echo "   Removed $name"
+  fi
+done
 npm unlink -g 2>/dev/null || true
-echo "   Removed kelex, kelexd-cli, kelex-cli links"
 
 echo "🌐 3/5 Browser extension..."
 echo "   The extension is loaded 'unpacked' directly from this folder —"
@@ -63,7 +72,15 @@ else
 fi
 
 echo "📁 5/5 Downloaded files & state..."
-DOWNLOAD_DIR="${DOWNLOAD_DIR:-$HOME/kelex-downloads}"
+# Same rule as the engine: FLUX_DOWNLOAD_DIR, DOWNLOAD_DIR, an existing ~/kelex-downloads, else ~/flux-downloads.
+DOWNLOAD_DIR="${FLUX_DOWNLOAD_DIR:-${DOWNLOAD_DIR:-}}"
+if [[ -z "$DOWNLOAD_DIR" ]]; then
+  if [[ -d "$HOME/kelex-downloads" && ! -d "$HOME/flux-downloads" ]]; then
+    DOWNLOAD_DIR="$HOME/kelex-downloads"
+  else
+    DOWNLOAD_DIR="$HOME/flux-downloads"
+  fi
+fi
 if [[ -d "$DOWNLOAD_DIR" ]]; then
   if confirm "   Delete $DOWNLOAD_DIR (ALL downloaded files will be lost)?"; then
     rm -rf "$DOWNLOAD_DIR"
@@ -82,6 +99,6 @@ if confirm "🗑️  Delete build artifacts and node_modules in this folder?"; t
 fi
 
 echo ""
-echo "✅ Kelex uninstalled. To finish, delete this folder:"
+echo "✅ FLUX uninstalled. To finish, delete this folder:"
 echo "   rm -rf \"$SCRIPT_DIR\""
 echo ""

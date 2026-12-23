@@ -7,6 +7,7 @@ import {
   densityOf,
   legacyStorageKey,
   loadLayout,
+  renamedStorageKey,
   storageKey,
 } from '../src/layout-model.ts';
 
@@ -113,4 +114,24 @@ test('pre-v1 column shares and collapsed pane are honoured', () => {
   assert.equal(layout.paneOpen, false);
   assert.equal(layout.columnWeights.name, 0.4);
   assert.equal(layout.columnWeights.eta, defaults.columnWeights.eta);
+});
+
+test('layouts saved before the FLUX rename are read, and the FLUX key wins', () => {
+  assert.equal(storageKey, 'flux.workspace.v2');
+  assert.equal(renamedStorageKey, 'kelex.workspace.v2');
+  assert.equal(legacyStorageKey, 'kelex.workspace.v1');
+  const renamed = loadLayout(store({ [renamedStorageKey]: { rowHeight: 46, listFont: 13.5 } }));
+  assert.equal(densityOf(renamed), 'relaxed');
+  const both = loadLayout(
+    store({
+      [storageKey]: { rowHeight: 30, listFont: 12.5 },
+      [renamedStorageKey]: { rowHeight: 46, listFont: 13.5 },
+      [legacyStorageKey]: { rowHeight: 60 },
+    }),
+  );
+  assert.equal(densityOf(both), 'compact');
+  const corruptCurrent = loadLayout(
+    store({ [storageKey]: 'not json', [renamedStorageKey]: { rowHeight: 46, listFont: 13.5 } }),
+  );
+  assert.equal(densityOf(corruptCurrent), 'relaxed');
 });

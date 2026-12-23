@@ -46,13 +46,13 @@ test(
   'local torrent file, torrent URL and magnet with a real seed and restart',
   { timeout: 200000 },
   async () => {
-    const root = await mkdtemp(join(tmpdir(), 'kelex-torrent-'));
+    const root = await mkdtemp(join(tmpdir(), 'flux-torrent-'));
     const peers = [],
       workers = [];
     const seedPort = await port(),
       apiPort = await port(),
       clientPort = await port();
-    const name = 'kelex-fixture.bin';
+    const name = 'flux-fixture.bin';
     let metadata;
     const tracker = http.createServer((req, res) => {
       if (req.url === '/fixture.torrent')
@@ -76,8 +76,8 @@ test(
       HOST: '127.0.0.1',
       HOME: root,
       XDG_CONFIG_HOME: join(root, 'config'),
-      KELEX_MAX_RETRIES: '0',
-      KELEX_TOR_DEFAULT: 'false',
+      FLUX_MAX_RETRIES: '0',
+      FLUX_TOR_DEFAULT: 'false',
       NODE_ENV: 'production',
     };
     function run(cmd, args) {

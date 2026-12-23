@@ -1,12 +1,14 @@
 importScripts('engine.js', 'links.js');
 
-chrome.runtime.onInstalled.addListener(() => {
+chrome.runtime.onInstalled.addListener(async () => {
+  // Updates from the Kelex-named extension still have its menu items; replace them.
+  await chrome.contextMenus.removeAll();
   chrome.contextMenus.create({
-    id: 'kelex-link',
-    title: 'Download with Kelex',
+    id: 'flux-link',
+    title: 'Download with FLUX',
     contexts: ['link', 'image', 'video', 'audio', 'selection'],
   });
-  chrome.contextMenus.create({ id: 'kelex-page', title: 'Send page to Kelex', contexts: ['page'] });
+  chrome.contextMenus.create({ id: 'flux-page', title: 'Send page to FLUX', contexts: ['page'] });
 });
 
 async function downloadBody(url, tab, media) {
@@ -101,7 +103,7 @@ async function sendPlayerSource(url, frameUrl, tab, frameId) {
   }
   const streams = entries.filter((entry) => entry.kind === 'STREAM' && entry.frameId === frameId);
   if (streams.length === 1) return sendDownload(streams[0].url, context, streams[0]);
-  if (streams.length > 1) throw new Error('Choose a detected stream in the Kelex popup.');
+  if (streams.length > 1) throw new Error('Choose a detected stream in the FLUX popup.');
   return sendDownload(frameUrl, context, { kind: 'PAGE' });
 }
 
@@ -120,7 +122,7 @@ chrome.contextMenus.onClicked.addListener(async (info, tab) => {
         : await sendDownload(
             info.linkUrl || info.srcUrl || info.selectionText || frameUrl,
             { ...tab, url: frameUrl },
-            info.menuItemId === 'kelex-page' ? { kind: 'PAGE' } : undefined,
+            info.menuItemId === 'flux-page' ? { kind: 'PAGE' } : undefined,
           );
     if (result.review) return;
     notify(
@@ -136,7 +138,7 @@ function notify(title, message) {
     type: 'basic',
     iconUrl: 'icons/icon128.png',
     title,
-    message: message || 'Kelex',
+    message: message || 'FLUX',
   });
 }
 // ── Media Sniffer ──
@@ -247,7 +249,7 @@ function updateTabBadge(tabId) {
 function handleSniffedResponse(details) {
   const { tabId, url, responseHeaders } = details;
 
-  // Skip extension-internal requests and the Kelex backend itself
+  // Skip extension-internal requests and the FLUX engine itself
   if (tabId < 0 || details.statusCode < 200 || details.statusCode >= 300) return;
   if (url.startsWith('chrome-extension://')) return;
   if ((details.initiator || '').startsWith('chrome-extension://')) return;

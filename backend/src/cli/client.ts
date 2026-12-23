@@ -4,15 +4,18 @@ import { resolve, dirname } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import ora from 'ora';
 import { debug, isDebug } from './debug.js';
+import { env } from '../utils/brand.js';
 
 const __filename = fileURLToPath(import.meta.url);
 const __dirname = dirname(__filename);
 const BACKEND_ROOT = resolve(__dirname, '..', '..');
 
-const API_PORT = Number(process.env.KELEX_PORT) || 3001;
-const API_HOST = process.env.KELEX_HOST || '127.0.0.1';
+const API_PORT = Number(env('PORT')) || 3001;
+const API_HOST = env('HOST') || '127.0.0.1';
 export const API_BASE = `http://${API_HOST}:${API_PORT}`;
-const PID_FILE = resolve(BACKEND_ROOT, '.kelex-backend.pid');
+const PID_FILE = resolve(BACKEND_ROOT, '.flux-backend.pid');
+// Written by the CLI before the FLUX rename; still honoured by `flux server stop`.
+const LEGACY_PID_FILE = resolve(BACKEND_ROOT, '.kelex-backend.pid');
 
 let backendProcess: ChildProcess | null = null;
 
@@ -56,7 +59,7 @@ export async function ensureBackend(): Promise<void> {
     throw new Error('Could not find backend entry point. Run from the backend directory.');
   }
 
-  const spinner = ora('Starting Kelex backend...').start();
+  const spinner = ora('Starting FLUX Engine...').start();
   const [cmd, args] = entry;
   debug('spawning backend:', cmd, args.join(' '));
 
@@ -88,15 +91,16 @@ export function stopBackend(): void {
     } catch { /* ignore */ }
   }
 
-  if (existsSync(PID_FILE)) {
+  for (const file of [PID_FILE, LEGACY_PID_FILE]) {
+    if (!existsSync(file)) continue;
     try {
-      const pid = Number(readFileSync(PID_FILE, 'utf8').trim());
+      const pid = Number(readFileSync(file, 'utf8').trim());
       if (pid) {
         process.kill(pid, 'SIGTERM');
       }
     } catch { /* ignore */ }
     try {
-      unlinkSync(PID_FILE);
+      unlinkSync(file);
     } catch { /* ignore */ }
   }
 }

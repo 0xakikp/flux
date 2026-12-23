@@ -780,6 +780,18 @@ dependencies = [
 ]
 
 [[package]]
+name = "flux-desktop"
+version = "2.3.5"
+dependencies = [
+ "objc2",
+ "objc2-app-kit",
+ "objc2-foundation",
+ "serde_json",
+ "tauri",
+ "tauri-build",
+]
+
+[[package]]
 name = "fnv"
 version = "1.0.7"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -1677,18 +1689,6 @@ checksum = "72c22d99362c7aac7d77efab6b49c2181674b165d7e6e7c755b3432ded64bf51"
 dependencies = [
  "serde",
  "serde_json",
-]
-
-[[package]]
-name = "kelex-desktop"
-version = "2.3.5"
-dependencies = [
- "objc2",
- "objc2-app-kit",
- "objc2-foundation",
- "serde_json",
- "tauri",
- "tauri-build",
 ]
 
 [[package]]

@@ -1,5 +1,5 @@
 /* One neutral ramp, one accent and four status hues. Components use these tokens only. */
-/* KELEX design tokens. Components read only these variables.
+/* FLUX design tokens. Components read only these variables.
    Themes: obsidian (true black), graphite (neutral dark), light. "System" picks
    obsidian or light from the OS setting (see theme.ts). */
 :root {

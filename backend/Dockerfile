@@ -1,5 +1,5 @@
 # ============================================================
-# Kelex Backend Dockerfile
+# FLUX Engine Dockerfile
 # Node.js 22 + yt-dlp + aria2 + ffmpeg
 # ============================================================
 
@@ -38,7 +38,8 @@ COPY backend/src ./src
 # Build TypeScript
 RUN ./node_modules/.bin/tsc
 
-# Create download directory
+# Create download directory. The path predates the FLUX name and is kept so that
+# existing volume mounts keep pointing at the same data.
 RUN mkdir -p /opt/kelex-downloads
 
 # Environment

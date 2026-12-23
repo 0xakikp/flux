@@ -12,7 +12,8 @@ async function discover() {
       });
       if (!response.ok) continue;
       const health = await response.json();
-      if (health.service !== 'kelex') continue;
+      // Engines answer 'kelex' until extensions from before the FLUX rename have updated.
+      if (health.service !== 'flux' && health.service !== 'kelex') continue;
       if (health.browserHandoff) {
         engineVersion = null;
         return base;
@@ -26,7 +27,7 @@ async function discover() {
     engineVersion = compatible.version;
     return compatible.base;
   }
-  throw new Error('Open the Kelex desktop app, then try again.');
+  throw new Error('Open the FLUX desktop app, then try again.');
 }
 function locateEngine() {
   discovery ??= discover().finally(() => {

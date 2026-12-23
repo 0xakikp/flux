@@ -5,9 +5,9 @@ import { safeName, browserName, fileInfo, sessionJar } from './source-info.js';
 import { promisify, stripVTControlCharacters } from 'node:util';
 import { dirname, join, basename, extname, resolve, sep } from 'node:path';
 import net from 'node:net';
-import os from 'node:os';
 import { v4 as uuidv4 } from 'uuid';
 import { logger } from '../utils/logger.js';
+import { downloadRoot, env, partialPrefix, stateDir, stateDirNames } from '../utils/brand.js';
 import type { BrowserCookie, Download, DownloadCreateInput } from '../models/download.js';
 import { broadcastProgress, broadcastRemoved } from '../websocket/progress.js';
 import { resolveBinary } from '../utils/dependencies.js';
@@ -59,10 +59,10 @@ export function probeTcp(proxyUrl: string, timeoutMs = 3000): Promise<boolean> {
   });
 }
 
-const DEFAULT_DOWNLOAD_DIR = process.env.DOWNLOAD_DIR || join(os.homedir(), 'kelex-downloads');
+const DEFAULT_DOWNLOAD_DIR = downloadRoot();
 const DOWNLOAD_DIR = DEFAULT_DOWNLOAD_DIR;
 const MAX_CONCURRENT = Number(process.env.MAX_CONCURRENT) || 5;
-const STATE_DIR = join(DOWNLOAD_DIR, '.kelex');
+const STATE_DIR = stateDir(DOWNLOAD_DIR);
 const THUMB_DIR = join(STATE_DIR, 'thumbnails');
 const torrentFile = (id: string) => join(STATE_DIR, 'torrents', basename(id) + '.torrent');
 const previewVideo = /\.(mp4|m4v|mkv|avi|mov|webm|flv)$/i;
@@ -147,11 +147,11 @@ class DownloadManager {
   private loaded = false;
   private dirty = false;
   private highThroughput = true;
-  private uploadLimit: string = process.env.KELEX_MAX_UPLOAD || '1K';
+  private uploadLimit: string = env('MAX_UPLOAD') || '1K';
   private speedLimitBps = 0; // 0 = unlimited
-  private maxRetries = Math.max(0, Number(process.env.KELEX_MAX_RETRIES ?? 3));
-  private torProxy = process.env.KELEX_TOR_PROXY || 'socks5://127.0.0.1:9050';
-  private torDefault = /^(1|true|yes)$/i.test(process.env.KELEX_TOR_DEFAULT || '');
+  private maxRetries = Math.max(0, Number(env('MAX_RETRIES') ?? 3));
+  private torProxy = env('TOR_PROXY') || 'socks5://127.0.0.1:9050';
+  private torDefault = /^(1|true|yes)$/i.test(env('TOR_DEFAULT') || '');
 
   getTorProxy(): string {
     return this.torProxy;
@@ -402,7 +402,7 @@ class DownloadManager {
       ),
       quality: input.quality,
       format: input.format,
-      cookiesFromBrowser: [input.cookiesFromBrowser, process.env.KELEX_DEFAULT_BROWSER].find(
+      cookiesFromBrowser: [input.cookiesFromBrowser, env('DEFAULT_BROWSER')].find(
         (v) => v && browserName.test(v),
       ),
       referer: input.referer,
@@ -483,7 +483,7 @@ class DownloadManager {
         !download.outputPath &&
         ((download.type === 'youtube' && download.mediaTemplate === 3) || download.discoverFilename)
       )
-        download.outputPath = join(dir, '.kelex-' + download.id);
+        download.outputPath = join(dir, partialPrefix + download.id);
       if (!download.outputPath) {
         const names = await directoryNames(dir);
         for (const other of this.downloads.values()) {
@@ -527,7 +527,7 @@ class DownloadManager {
         await mkdir(videoDir, { recursive: true });
         download.outputPath = join(
           videoDir,
-          download.mediaTemplate === 3 ? '.kelex-' + download.id : download.filename,
+          download.mediaTemplate === 3 ? partialPrefix + download.id : download.filename,
         );
         download.progress = download.downloaded = download.size = 0;
         this.appendLog(download.id, 'Found a media page or manifest. Starting the video extractor.');
@@ -847,8 +847,11 @@ class DownloadManager {
       throw err;
     }
     const target = join(parent, basename(path));
-    const state = join(root, '.kelex');
-    if (!target.startsWith(root + sep) || target === state || target.startsWith(state + sep))
+    const inState = stateDirNames.some((name) => {
+      const state = join(root, name);
+      return target === state || target.startsWith(state + sep);
+    });
+    if (!target.startsWith(root + sep) || inState)
       throw new Error('File is outside the download folders.');
     if (
       partials &&
@@ -856,7 +859,7 @@ class DownloadManager {
       download.mediaTemplate === 3 &&
       /^[\w-]+$/.test(download.id)
     ) {
-      const stem = '.kelex-' + download.id + '.';
+      const stem = partialPrefix + download.id + '.';
       for (const entry of await readdir(parent, { withFileTypes: true })) {
         if (entry.isFile() && entry.name.startsWith(stem)) await unlink(join(parent, entry.name));
       }

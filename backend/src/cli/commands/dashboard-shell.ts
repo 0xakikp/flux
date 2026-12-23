@@ -2,13 +2,13 @@ import WebSocket from 'ws';
 import chalk from 'chalk';
 import boxen from 'boxen';
 import { API_BASE, api, ensureBackend } from '../client.js';
-import { gradientText, formatSpeed } from '../styles.js';
+import { brand, formatSpeed } from '../styles.js';
 import { executeLine } from '../repl.js';
 import type { Download } from '../types.js';
 
 const GRAPH_BARS = 30;
 const graphHistory: number[] = [];
-const PROMPT_VISIBLE_LEN = 8; // 'kelex ❯ '
+const PROMPT_VISIBLE_LEN = 7; // 'flux ❯ '
 
 // ── ANSI-aware line truncation ──────────────────────────────────────────────
 
@@ -67,7 +67,7 @@ export async function startDashboardShell(): Promise<void> {
   const history: string[] = [];
   let historyIndex = -1;
   let savedInput = '';
-  const promptText = gradientText('kelex') + chalk.cyan(' ❯ ');
+  const promptText = brand('flux') + chalk.gray(' ❯ ');
   let processing = false;
   let buffered = '';
   let bottomDrawn = false;
@@ -112,7 +112,7 @@ export async function startDashboardShell(): Promise<void> {
       chalk.red(`\u2717${failed.length}`),
     ].join(' ');
 
-    return gradientText('KELEX') +
+    return brand('FLUX') +
       chalk.gray(' \u00b7 ') + chalk.cyan(`:${config.port}`) +
       chalk.gray(' \u00b7 \ud83d\udcc1 ') + chalk.cyan(config.downloadDir) +
       chalk.gray('  ') + counts +
@@ -162,7 +162,7 @@ export async function startDashboardShell(): Promise<void> {
     // Restore original write functions before final output.
     process.stdout.write = _origStdoutWrite;
     process.stderr.write = _origStderrWrite;
-    console.log(chalk.gray('Goodbye. Backend keeps running \u2014 `kelex list` anytime.'));
+    console.log(chalk.gray('Goodbye. Backend keeps running \u2014 `flux list` anytime.'));
     process.stdin.setRawMode(false);
     process.stdin.pause();
     process.exit(0);
@@ -326,7 +326,7 @@ export async function startDashboardShell(): Promise<void> {
   // Welcome Card (Kimi CLI / Claude Code / Gemini CLI style)
   const welcomeCard = boxen(
     [
-      chalk.bold.cyan('Welcome to Kelex Download Engine!'),
+      chalk.bold('Welcome to ') + brand('FLUX') + chalk.gray('  Control the flow.'),
       `${chalk.gray('Directory:')} ${chalk.cyan(config.downloadDir)}`,
       `${chalk.gray('Backend:')}   ${chalk.cyan(`http://${config.host}:${config.port}`)}`,
       '',

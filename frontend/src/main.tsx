@@ -21,7 +21,7 @@ async function start() {
           <div className="topbar-inner" data-tauri-drag-region aria-hidden="true" />
         )}
         <div className="boot-error">
-          <h2>Kelex engine failed to start</h2>
+          <h2>FLUX Engine failed to start</h2>
           <pre>{String(err)}</pre>
           <button className="btn primary" onClick={start}>Try again</button>
         </div>

@@ -27,6 +27,6 @@ export async function searchTorrentsCLI(query: string): Promise<void> {
     console.log(`${num} ${seeds}  ${leech}  ${size} ${chalk.white(title)}`);
   });
   console.log();
-  console.log(chalk.gray('To download a result, copy its magnet link or run: kelex torrent <magnet>'));
+  console.log(chalk.gray('To download a result, copy its magnet link or run: flux torrent <magnet>'));
   console.log();
 }

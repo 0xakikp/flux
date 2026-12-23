@@ -1,12 +1,11 @@
 import { mkdir, readFile, writeFile, rename } from 'fs/promises';
 import { join } from 'path';
-import os from 'os';
 import { v4 as uuidv4 } from 'uuid';
 import { logger } from '../utils/logger.js';
 import { downloadManager } from './download-manager.js';
+import { stateDir } from '../utils/brand.js';
 
-const DOWNLOAD_DIR = process.env.DOWNLOAD_DIR || join(os.homedir(), 'kelex-downloads');
-const STATE_DIR = join(DOWNLOAD_DIR, '.kelex');
+const STATE_DIR = stateDir();
 const RSS_FILE = join(STATE_DIR, 'rss.json');
 
 export interface RssFeed {
@@ -261,7 +260,7 @@ class RssManager {
   private async fetchFeed(url: string): Promise<string> {
     const res = await fetch(url, {
       signal: AbortSignal.timeout(10_000),
-      headers: { 'user-agent': 'Kelex RSS/2.0' },
+      headers: { 'user-agent': 'FLUX RSS/2.0' },
     });
     if (!res.ok) throw new Error(`HTTP ${res.status}`);
     return res.text();
