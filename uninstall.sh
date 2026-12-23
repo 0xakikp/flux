@@ -33,18 +33,19 @@ for PID_FILE in "$SCRIPT_DIR/backend/.flux-backend.pid" "$SCRIPT_DIR/backend/.ke
     rm -f "$PID_FILE"
   fi
 done
-# Fall back: stop anything still listening on the default port
-if command -v lsof >/dev/null 2>&1; then
+# Fall back to whatever listens on the default port, but only if it identifies as the FLUX Engine:
+# port 3001 is a common development port and may belong to something else.
+if command -v lsof >/dev/null 2>&1 && curl -s --max-time 2 http://127.0.0.1:3001/health | grep -Eq '"service":"(flux|kelex)"'; then
   PIDS="$(lsof -t -iTCP:3001 -sTCP:LISTEN 2>/dev/null || true)"
   if [[ -n "$PIDS" ]]; then
     kill $PIDS 2>/dev/null || true
-    echo "   Stopped process(es) on port 3001: $PIDS"
+    echo "   Stopped the FLUX Engine on port 3001: $PIDS"
   fi
 fi
 
 echo "🔗 2/5 Removing global CLI links..."
 CLI="$SCRIPT_DIR/backend/dist/cli/index.js"
-for name in flux kelex kelexd-cli kelex-cli; do
+for name in flx fluxctrl flux kelex kelexd-cli kelex-cli; do
   LINK="$HOME/.local/bin/$name"
   # Only remove links that point into this folder; another tool may own the name.
   if [[ -L "$LINK" && "$(readlink "$LINK")" == "$CLI" ]]; then

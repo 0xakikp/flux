@@ -19,7 +19,7 @@ const executable =
   process.env.KELEX_DESKTOP_EXECUTABLE ||
   fileURLToPath(
     new URL(
-      '../src-tauri/target/release/bundle/macos/FLUX.app/Contents/MacOS/flux-desktop',
+      '../src-tauri/target/release/bundle/macos/FLUX Desktop.app/Contents/MacOS/flux-desktop',
       import.meta.url,
     ),
   );

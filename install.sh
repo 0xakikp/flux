@@ -38,26 +38,23 @@ cd desktop && npm install --quiet && cd ..
 echo "🔨 2/4 Building FLUX Engine and CLI..."
 npm run build
 
-echo "🔗 3/4 Linking the flux command (kelex, kelex-cli and kelexd-cli keep working)..."
+echo "🔗 3/4 Linking the flx command (fluxctrl, kelex, kelex-cli and kelexd-cli also work)..."
 CLI="$SCRIPT_DIR/backend/dist/cli/index.js"
 mkdir -p "$HOME/.local/bin"
-# Other tools ship a `flux` command too (for example the Flux CD CLI). Never shadow one.
-EXISTING_FLUX="$(command -v flux 2>/dev/null || true)"
-if [[ -z "$EXISTING_FLUX" || "$EXISTING_FLUX" == "$HOME/.local/bin/flux" && "$(readlink "$EXISTING_FLUX")" == "$CLI" ]]; then
-  ln -sf "$CLI" "$HOME/.local/bin/flux" || true
-  FLUX_COMMAND="flux"
-else
-  echo "   ⚠️  Another 'flux' command is installed at $EXISTING_FLUX, so it was left alone."
-  echo "      Use 'kelex' for this app, or add an alias such as: alias fluxdl=\"$CLI\""
-  FLUX_COMMAND="kelex"
-fi
-for name in kelex kelexd-cli kelex-cli; do
-  ln -sf "$CLI" "$HOME/.local/bin/$name" || true
-done
-# npm link also publishes `flux` to npm's global bin folder, so skip it when another flux exists.
-if [[ "$FLUX_COMMAND" == "flux" ]]; then
-  npm link || true
-fi
+# Never shadow a command from another tool. A plain `flux` is not linked by default because Flux CD's
+# `flux` manages Kubernetes clusters; set FLUX_LINK_FLUX=1 to add it when no other `flux` exists.
+link() {
+  local existing
+  existing="$(command -v "$1" 2>/dev/null || true)"
+  if [[ -z "$existing" || "$(readlink "$existing" 2>/dev/null)" == "$CLI" ]]; then
+    ln -sf "$CLI" "$HOME/.local/bin/$1" || true
+  else
+    echo "   ⚠️  '$1' already belongs to $existing, so it was left alone."
+  fi
+}
+for name in flx fluxctrl kelex kelexd-cli kelex-cli; do link "$name"; done
+if [[ "${FLUX_LINK_FLUX:-0}" == "1" ]]; then link flux; fi
+npm link || true
 
 echo "🌐 4/4 Opening the browser with the FLUX Capture extension..."
 node backend/dist/cli/index.js extension install
@@ -65,5 +62,5 @@ node backend/dist/cli/index.js extension install
 echo ""
 echo "🖥️  Optional: build the desktop app with 'npm run app:build' (needs Rust + cargo)."
 echo ""
-echo "✅ FLUX is set up. Run '$FLUX_COMMAND' anywhere in your terminal."
+echo "✅ FLUX is set up. Run 'flx' anywhere in your terminal."
 echo ""

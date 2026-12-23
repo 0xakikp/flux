@@ -1,6 +1,7 @@
 {
   "name": "flux-engine",
   "version": "3.0.0",
+  "private": true,
   "description": "FLUX Engine — the download, torrent and media service behind FLUX.",
   "author": {
     "name": "0xakikp",
@@ -12,7 +13,8 @@
   },
   "type": "module",
   "bin": {
-    "flux": "./dist/cli/index.js",
+    "flx": "./dist/cli/index.js",
+    "fluxctrl": "./dist/cli/index.js",
     "kelex": "./dist/cli/index.js",
     "kelexd-cli": "./dist/cli/index.js",
     "kelex-cli": "./dist/cli/index.js"
