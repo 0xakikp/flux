@@ -5,6 +5,7 @@ import { fileInfo, sessionJar, videoInfo } from '../services/source-info.js';
 import { inferType } from '../services/transfer.js';
 import { z } from 'zod';
 import { downloadManager } from '../services/download-manager.js';
+import { env } from '../utils/brand.js';
 import { convertMedia } from '../services/converter.js';
 
 const createSchema = z.object({
@@ -63,10 +64,10 @@ export async function downloadRoutes(fastify: FastifyInstance) {
     });
     const context = {
       ...input,
-      cookiesFromBrowser: input.cookiesFromBrowser || process.env.KELEX_DEFAULT_BROWSER,
+      cookiesFromBrowser: input.cookiesFromBrowser || env('DEFAULT_BROWSER'),
       proxy:
         input.proxy ||
-        (input.useTor || /^(1|true|yes)$/i.test(process.env.KELEX_TOR_DEFAULT || '')
+        (input.useTor || /^(1|true|yes)$/i.test(env('TOR_DEFAULT') || '')
           ? downloadManager.getTorProxy()
           : undefined),
     };

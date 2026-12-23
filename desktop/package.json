@@ -1,8 +1,8 @@
 {
-  "name": "kelex-desktop",
+  "name": "flux-desktop",
   "version": "2.3.5",
   "private": true,
-  "description": "Kelex Download Engine as a native desktop app (Tauri)",
+  "description": "FLUX desktop app (Tauri)",
   "type": "module",
   "scripts": {
     "build:ui": "npm --prefix ../frontend run build",

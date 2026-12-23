@@ -6,9 +6,10 @@ import { join } from 'node:path';
 import os from 'node:os';
 import { promisify } from 'node:util';
 import { logger } from './logger.js';
+import { toolsHome } from './brand.js';
 
 const exec = promisify(execFile);
-const BIN_DIR = join(os.homedir(), '.kelex', 'bin');
+const BIN_DIR = join(toolsHome(), 'bin');
 const managedExtractor = join(BIN_DIR, process.platform === 'win32' ? 'yt-dlp.exe' : 'yt-dlp');
 const dateVersion = /^\d{4}\.\d{1,2}\.\d{1,2}(?:\.\d+)*$/;
 let extractor: Promise<string> | undefined;
@@ -103,7 +104,7 @@ async function installRelease(current?: string) {
     await writeFile(file, binary, { mode: 0o755 });
     if ((await version(file)) !== tag_name) throw new Error('The downloaded extractor could not start.');
     await rename(file, managedExtractor);
-    logger.info({ version: tag_name }, 'Updated Kelex video extractor');
+    logger.info({ version: tag_name }, 'Updated the FLUX video extractor');
     return { path: managedExtractor, installed: true };
   } finally {
     await rm(stage, { recursive: true, force: true });

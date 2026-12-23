@@ -33,7 +33,7 @@
       'button{background:#111015;color:#fff;border:1px solid #79717f;border-radius:6px;padding:6px 10px;font:600 12px/16px system-ui;cursor:pointer;box-shadow:0 2px 8px #0006}button:focus-visible{outline:2px solid #c1acff}button:disabled{cursor:wait}';
     button = document.createElement('button');
     button.type = 'button';
-    button.textContent = '↓ Download with Kelex';
+    button.textContent = '↓ Download with FLUX';
     root.append(style, button);
     document.documentElement.append(host);
     button.addEventListener('click', async (e) => {
@@ -47,15 +47,15 @@
           action: 'playerDownload',
           url: current.currentSrc || current.src,
         });
-        if (!response?.success) throw new Error(response?.error || 'Open Kelex and try again.');
-        button.textContent = response.review ? 'Choose quality in Kelex' : response.duplicate ? 'Already queued' : 'Queued in Kelex';
+        if (!response?.success) throw new Error(response?.error || 'Open FLUX and try again.');
+        button.textContent = response.review ? 'Choose quality in FLUX' : response.duplicate ? 'Already queued' : 'Queued in FLUX';
       } catch (err) {
         button.textContent = 'Could not add · Retry';
         button.title = err.message;
       } finally {
         pending = button.disabled = false;
         reset = setTimeout(() => {
-          button.textContent = '↓ Download with Kelex';
+          button.textContent = '↓ Download with FLUX';
           button.title = '';
         }, 3000);
       }

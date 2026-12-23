@@ -1,7 +1,7 @@
 import WebSocket from 'ws';
 import chalk from 'chalk';
 import { API_BASE, api, apiPost } from '../client.js';
-import { box, statusColors, statusEmojis, formatSize, formatSpeed, progressBar, gradientText } from '../styles.js';
+import { box, statusColors, statusEmojis, formatSize, formatSpeed, progressBar, brand } from '../styles.js';
 import type { Download } from '../types.js';
 
 const GRAPH_BARS = 40;
@@ -47,7 +47,7 @@ export async function showStatusLive(): Promise<void> {
 
     // ── Header ──
     lines.push('');
-    lines.push(gradientText('  KELEX LIVE STATUS DASHBOARD') + chalk.gray(`  ·  ${new Date().toLocaleTimeString()}`));
+    lines.push('  ' + brand('FLUX') + chalk.bold(' live status') + chalk.gray(`  ·  ${new Date().toLocaleTimeString()}`));
     lines.push(chalk.gray(`  📁 ${config.downloadDir}  ·  Backend: http://${config.host}:${config.port}`));
 
     // ── System & Storage ──
@@ -438,7 +438,7 @@ export async function showStatusLive(): Promise<void> {
 }
 
 /**
- * showStatus — standalone CLI `kelex status` command (WebSocket live view).
+ * showStatus — standalone CLI `flux status` command (WebSocket live view).
  */
 export async function showStatus(): Promise<void> {
   return showStatusLive();
@@ -474,7 +474,7 @@ export async function showStatusInline(): Promise<void> {
 
   if (downloads.length === 0) {
     console.log();
-    console.log(chalk.gray('No downloads in queue. Add one with: kelex download <url>'));
+    console.log(chalk.gray('No downloads in queue. Add one with: flux download <url>'));
     return;
   }
 

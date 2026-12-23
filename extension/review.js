@@ -2,7 +2,7 @@ const el = (id) => document.getElementById(id);
 let source;
 async function request(action, options = {}) {
   const response = await chrome.runtime.sendMessage({ action, ...options });
-  if (!response || response.error) throw new Error(response?.error || 'Open Kelex and try again.');
+  if (!response || response.error) throw new Error(response?.error || 'Open FLUX and try again.');
   return response.data;
 }
 async function inspect() {

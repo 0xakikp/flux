@@ -1,18 +1,19 @@
 {
-  "name": "kelex-downloader",
+  "name": "flux-app",
   "version": "2.3.0",
-  "description": "Kelex Download Engine - desktop app + terminal download manager",
+  "description": "FLUX — Control the flow. Downloads, torrents, media processing and local automation.",
   "type": "module",
   "author": {
     "name": "0xakikp",
     "url": "https://github.com/0xakikp"
   },
-  "homepage": "https://kelex.app",
+  "homepage": "https://github.com/0xakikp/flux",
   "repository": {
     "type": "git",
-    "url": "https://github.com/0xakikp/kelex-download-engine.git"
+    "url": "https://github.com/0xakikp/flux.git"
   },
   "bin": {
+    "flux": "./backend/dist/cli/index.js",
     "kelex": "./backend/dist/cli/index.js"
   },
   "scripts": {

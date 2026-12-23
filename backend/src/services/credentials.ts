@@ -1,10 +1,9 @@
 import { mkdir, readFile, writeFile, rename } from 'fs/promises';
 import { join } from 'path';
-import os from 'os';
 import { logger } from '../utils/logger.js';
+import { stateDir } from '../utils/brand.js';
 
-const DOWNLOAD_DIR = process.env.DOWNLOAD_DIR || join(os.homedir(), 'kelex-downloads');
-const STATE_DIR = join(DOWNLOAD_DIR, '.kelex');
+const STATE_DIR = stateDir();
 const CREDENTIALS_FILE = join(STATE_DIR, 'credentials.json');
 
 interface StoredCredential {

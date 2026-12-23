@@ -79,7 +79,7 @@ function copyToClipboard(text: string): boolean {
 
 export async function installExtension(targetBrowserName?: string): Promise<void> {
   console.log();
-  console.log(header('Kelex Extension Auto-Installer'));
+  console.log(header('FLUX Capture extension installer'));
   console.log();
 
   const EXTENSION_DIR = getExtensionDir();

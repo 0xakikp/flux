@@ -8,6 +8,19 @@ import { pipeline } from 'node:stream/promises';
 import { findSystemBinary, resolveBinary, updateExtractor } from '../utils/dependencies.js';
 import { extractorContext, responseFilename, safeName } from './source-info.js';
 import type { Download } from '../models/download.js';
+import { env, partialPrefix } from '../utils/brand.js';
+
+// Markers the engine asks yt-dlp and curl to print, so their output can be told apart from tool logs.
+const mark = {
+  progress: 'FLUX ',
+  title: 'FLUX_TITLE ',
+  format: 'FLUX_FORMAT ',
+  process: 'FLUX_PROCESS',
+  file: 'FLUX_FILE ',
+  url: 'FLUX_URL ',
+  name: 'FLUX_NAME ',
+};
+const after = (line: string, marker: string) => line.slice(marker.length);
 
 export function inferType(url: URL): Download['type'] {
   if (url.protocol === 'magnet:') return 'magnet';
@@ -68,7 +81,7 @@ async function run(t: Transfer, bin: string, args: string[], onLine?: (line: str
       const lines = createInterface({ input: stream, crlfDelay: Infinity });
       lines.on('line', (line) => {
         if (!line || t.signal.aborted) return;
-        if (!line.startsWith('KELEX')) t.log(line);
+        if (!line.startsWith('FLUX')) t.log(line);
         if (/^(?:ERROR:|curl: \(\d+\))|errorCode=/.test(line)) diagnostic = line;
         if (/error|exception|failed|timed? ?out|certificate|curl:|status=\d{3}/i.test(line))
           lastError = line;
@@ -122,15 +135,15 @@ async function video(t: Transfer) {
     '--progress-delta',
     '0.4',
     '--progress-template',
-    'download:KELEX %(info.format_id)s %(progress.downloaded_bytes)s %(progress.total_bytes)s %(progress.total_bytes_estimate)s %(progress.speed)s %(progress.eta)s',
+    'download:' + mark.progress + '%(info.format_id)s %(progress.downloaded_bytes)s %(progress.total_bytes)s %(progress.total_bytes_estimate)s %(progress.speed)s %(progress.eta)s',
     '--print',
-    'before_dl:KELEX_TITLE %(title)j',
+    'before_dl:' + mark.title + '%(title)j',
     '--print',
-    'before_dl:KELEX_FORMAT %(format_id)s',
+    'before_dl:' + mark.format + '%(format_id)s',
     '--print',
-    'post_process:KELEX_PROCESS',
+    'post_process:' + mark.process,
     '--print',
-    'after_move:KELEX_FILE %(filepath)j',
+    'after_move:' + mark.file + '%(filepath)j',
     '--continue',
     '--no-overwrites',
     '--socket-timeout',
@@ -145,7 +158,7 @@ async function video(t: Transfer) {
     '-o',
     join(
       dirname(t.path),
-      job.mediaTemplate === 3 ? '.kelex-' + job.id + '.%(ext)s' : job.mediaTemplate ? '%(title).140B [' + job.id.slice(0, 8) + '].%(ext)s' : '%(title)s.%(ext)s',
+      job.mediaTemplate === 3 ? partialPrefix + job.id + '.%(ext)s' : job.mediaTemplate ? '%(title).140B [' + job.id.slice(0, 8) + '].%(ext)s' : '%(title)s.%(ext)s',
     ),
     ...videoOptions(job.quality, job.format, job.sourceFormat),
   ];
@@ -157,25 +170,25 @@ async function video(t: Transfer) {
   let finalPath: string | undefined;
   const tracks = new Map<string, {received:number; total:number}>();
   const consume = (line: string) => {
-    if (line.startsWith('KELEX_TITLE ')) {
+    if (line.startsWith(mark.title)) {
       try {
-        job.mediaTitle = safeName(JSON.parse(line.slice(12)));
+        job.mediaTitle = safeName(JSON.parse(after(line, mark.title)));
         job.filename = job.mediaTitle;
         t.log('Downloading ' + job.mediaTitle);
         t.update();
       } catch { /* No title supplied */ }
     }
-    if (line.startsWith('KELEX_FORMAT ')) t.log('Selected stream: ' + line.slice(13));
-    if (line === 'KELEX_PROCESS') t.log('Finishing the media file.');
-    if (line.startsWith('KELEX_FILE ')) {
+    if (line.startsWith(mark.format)) t.log('Selected stream: ' + after(line, mark.format));
+    if (line === mark.process) t.log('Finishing the media file.');
+    if (line.startsWith(mark.file)) {
       try {
-        finalPath = JSON.parse(line.slice(11));
+        finalPath = JSON.parse(after(line, mark.file));
       } catch {
         /* Incomplete tool output */
       }
     }
-    if (!line.startsWith('KELEX ')) return;
-    const [id,...fields] = line.slice(6).split(/\s+/);
+    if (!line.startsWith(mark.progress)) return;
+    const [id,...fields] = after(line, mark.progress).split(/\s+/);
     const [received, total, estimate, speed, eta] = fields.map(Number);
     tracks.set(id,{received:received || 0,total:total || estimate || 0});
     job.size = 0;
@@ -259,8 +272,8 @@ async function aria(t: Transfer, torrent: boolean) {
   ];
   if (torrent) {
     args.push(
-      '--seed-time=' + (job.seedTime ?? (Number(process.env.KELEX_SEED_TIME) || 0)),
-      '--max-upload-limit=' + (t.uploadLimit ?? process.env.KELEX_MAX_UPLOAD ?? '1K'),
+      '--seed-time=' + (job.seedTime ?? (Number(env('SEED_TIME')) || 0)),
+      '--max-upload-limit=' + (t.uploadLimit ?? env('MAX_UPLOAD') ?? '1K'),
       '--follow-torrent=mem',
       '--check-integrity=true',
     );
@@ -342,11 +355,11 @@ async function singleConnection(t: Transfer) {
   if (t.job.userAgent) args.push('--user-agent', t.job.userAgent);
   let finalUrl = t.job.url;
   let disposition = '';
-  if (t.job.discoverFilename) args.push('--write-out', 'KELEX_URL %{url_effective}\nKELEX_NAME %header{content-disposition}\n');
+  if (t.job.discoverFilename) args.push('--write-out', mark.url + '%{url_effective}\n' + mark.name + '%header{content-disposition}\n');
   const readName = (line: string) => {
-    if (line.startsWith('KELEX_URL ')) finalUrl = line.slice(10);
-    if (line.startsWith('KELEX_NAME ')) {
-      disposition = line.slice(11);
+    if (line.startsWith(mark.url)) finalUrl = after(line, mark.url);
+    if (line.startsWith(mark.name)) {
+      disposition = after(line, mark.name);
       t.job.filename = responseFilename(finalUrl, disposition);
     }
   };

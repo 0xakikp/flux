@@ -1,17 +1,18 @@
 {
-  "name": "kelex-backend",
+  "name": "flux-engine",
   "version": "2.3.0",
-  "description": "Kelex Download Engine Backend",
+  "description": "FLUX Engine — the download, torrent and media service behind FLUX.",
   "author": {
     "name": "0xakikp",
     "url": "https://github.com/0xakikp"
   },
   "repository": {
     "type": "git",
-    "url": "https://github.com/0xakikp/kelex-download-engine.git"
+    "url": "https://github.com/0xakikp/flux.git"
   },
   "type": "module",
   "bin": {
+    "flux": "./dist/cli/index.js",
     "kelex": "./dist/cli/index.js",
     "kelexd-cli": "./dist/cli/index.js",
     "kelex-cli": "./dist/cli/index.js"

@@ -108,6 +108,11 @@ export function statusColor(status: string): typeof chalk {
   return statusColors[status] || chalk.cyan;
 }
 
+/** The product name in CLI output: one brand colour, never a gradient. */
+export function brand(text: string): string {
+  return chalk.bold.hex('#7AA5FF')(text);
+}
+
 export function gradientText(text: string, colors: string[] = currentTheme.gradient): string {
   return gradient(colors)(text);
 }

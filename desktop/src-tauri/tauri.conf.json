@@ -1,6 +1,6 @@
 {
   "$schema": "https://schema.tauri.app/config/2",
-  "productName": "Kelex",
+  "productName": "FLUX",
   "version": "2.3.5",
   "identifier": "com.kelex.downloadengine",
   "build": {
@@ -13,7 +13,7 @@
     "windows": [
       {
         "label": "main",
-        "title": "Kelex",
+        "title": "FLUX",
         "width": 1280,
         "height": 820,
         "minWidth": 900,
@@ -35,9 +35,9 @@
     "targets": "all",
     "macOS": { "signingIdentity": "-", "entitlements": "Entitlements.plist" },
     "category": "Utility",
-    "shortDescription": "Download manager for HTTP, YouTube and torrents",
+    "shortDescription": "Downloads, torrents, media processing and local automation",
     "resources": { "../../extension/": "extension/" },
-    "externalBin": ["binaries/kelex-backend"],
+    "externalBin": ["binaries/flux-engine"],
     "icon": [
       "icons/32x32.png",
       "icons/128x128.png",

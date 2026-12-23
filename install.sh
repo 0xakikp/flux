@@ -5,13 +5,13 @@ SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 cd "$SCRIPT_DIR"
 
 echo ""
-echo "██╗  ██╗███████╗██╗     ███████╗██╗  ██╗"
-echo "██║ ██╔╝██╔════╝██║     ██╔════╝╚██╗██╔╝"
-echo "█████╔╝ █████╗  ██║     █████╗   ╚███╔╝ "
-echo "██╔═██╗ ██╔══╝  ██║     ██╔══╝  ██╔██╗ "
-echo "██║  ██╗███████╗███████╗███████╗██╔╝ ██╗"
-echo "╚═╝  ╚═╝╚══════╝╚══════╝╚══════╝╚═╝  ╚═╝"
-echo "        Kelex 1-Click Auto-Installer"
+echo "  ███████╗██╗     ██╗   ██╗██╗  ██╗"
+echo "  ██╔════╝██║     ██║   ██║╚██╗██╔╝"
+echo "  █████╗  ██║     ██║   ██║ ╚███╔╝"
+echo "  ██╔══╝  ██║     ██║   ██║ ██╔██╗"
+echo "  ██║     ███████╗╚██████╔╝██╔╝ ██╗"
+echo "  ╚═╝     ╚══════╝ ╚═════╝ ╚═╝  ╚═╝"
+echo "  Control the flow.  ·  Installer"
 echo ""
 
 echo "⚙️ 0/4 Installing Native System Dependencies (yt-dlp, aria2, ffmpeg)..."
@@ -35,22 +35,36 @@ cd backend && npm install --quiet && cd ..
 cd frontend && npm install --quiet && cd ..
 cd desktop && npm install --quiet && cd ..
 
-echo "🔨 2/4 Building Kelex Engine & CLI..."
+echo "🔨 2/4 Building FLUX Engine and CLI..."
 npm run build
 node extension/generate-icons.js
 
-echo "🔗 3/4 Linking kelex, kelexd-cli, and kelex-cli globally..."
+echo "🔗 3/4 Linking the flux command (kelex, kelex-cli and kelexd-cli keep working)..."
+CLI="$SCRIPT_DIR/backend/dist/cli/index.js"
 mkdir -p "$HOME/.local/bin"
-ln -sf "$SCRIPT_DIR/backend/dist/cli/index.js" "$HOME/.local/bin/kelex" || true
-ln -sf "$SCRIPT_DIR/backend/dist/cli/index.js" "$HOME/.local/bin/kelexd-cli" || true
-ln -sf "$SCRIPT_DIR/backend/dist/cli/index.js" "$HOME/.local/bin/kelex-cli" || true
-npm link || true
+# Other tools ship a `flux` command too (for example the Flux CD CLI). Never shadow one.
+EXISTING_FLUX="$(command -v flux 2>/dev/null || true)"
+if [[ -z "$EXISTING_FLUX" || "$EXISTING_FLUX" == "$HOME/.local/bin/flux" && "$(readlink "$EXISTING_FLUX")" == "$CLI" ]]; then
+  ln -sf "$CLI" "$HOME/.local/bin/flux" || true
+  FLUX_COMMAND="flux"
+else
+  echo "   ⚠️  Another 'flux' command is installed at $EXISTING_FLUX, so it was left alone."
+  echo "      Use 'kelex' for this app, or add an alias such as: alias fluxdl=\"$CLI\""
+  FLUX_COMMAND="kelex"
+fi
+for name in kelex kelexd-cli kelex-cli; do
+  ln -sf "$CLI" "$HOME/.local/bin/$name" || true
+done
+# npm link also publishes `flux` to npm's global bin folder, so skip it when another flux exists.
+if [[ "$FLUX_COMMAND" == "flux" ]]; then
+  npm link || true
+fi
 
-echo "🌐 4/4 Auto-Launching Browser with Kelex Extension..."
+echo "🌐 4/4 Opening the browser with the FLUX Capture extension..."
 node backend/dist/cli/index.js extension install
 
 echo ""
 echo "🖥️  Optional: build the desktop app with 'npm run app:build' (needs Rust + cargo)."
 echo ""
-echo "✅ Kelex setup complete! Run 'kelex' or 'kelexd-cli' anywhere in your terminal."
+echo "✅ FLUX is set up. Run '$FLUX_COMMAND' anywhere in your terminal."
 echo ""

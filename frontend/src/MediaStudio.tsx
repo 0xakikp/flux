@@ -101,7 +101,7 @@ export function MediaStudio({ jobs, folder, seed, shortLink, showJob, active, sh
       .then((r) => {
         if (!Array.isArray(r.formats))
           throw new Error(
-            'This engine version has no Media Studio. Close the older engine and reopen Kelex.',
+            'This engine version has no Media Studio. Close the older engine and reopen FLUX.',
           );
         setFormats(r.formats);
         setCatalogError('');
@@ -110,7 +110,7 @@ export function MediaStudio({ jobs, folder, seed, shortLink, showJob, active, sh
         if (!ctl.signal.aborted)
           setCatalogError(
             /route.*not found/i.test(err.message)
-              ? 'This engine version has no Media Studio. Close the older engine and reopen Kelex.'
+              ? 'This engine version has no Media Studio. Close the older engine and reopen FLUX.'
               : err.message,
           );
       });

@@ -1,8 +1,8 @@
 import { demo, demoRequest } from './demo';
-// Resolves where the Kelex backend API lives.
+// Resolves where the FLUX Engine API lives.
 // Inside the Tauri app, the Rust side starts the backend sidecar and reports its URL.
 // Outside Tauri (e.g. `npm run dev` for UI work) it falls back to the default local port.
-let base = import.meta.env.VITE_KELEX_API || 'http://127.0.0.1:3001';
+let base = import.meta.env.VITE_FLUX_API || import.meta.env.VITE_KELEX_API || 'http://127.0.0.1:3001';
 
 export const isTauri = typeof window !== 'undefined' && '__TAURI_INTERNALS__' in window;
 

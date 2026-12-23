@@ -55,3 +55,27 @@ for (const modern of [true, false]) {
     assert.equal(body.userAgent, 'fixture');
   });
 }
+
+test('the extension trusts engines that answer flux or kelex and no other service', async () => {
+  const engineAt = (services) => {
+    const calls = [];
+    const fetch = async (url, options) => {
+      if (url.endsWith('/health')) {
+        const service = services[new URL(url).port];
+        return { ok: true, json: async () => ({ service, version: '2.3.0', browserHandoff: true }) };
+      }
+      calls.push(url);
+      return { ok: true, json: async () => ({ id: 'fixture' }) };
+    };
+    return { calls, request: vm.runInNewContext(engine + '\n;engineRequest', { fetch, AbortSignal }) };
+  };
+  const body = { url: 'https://example.org/asset' };
+  for (const name of ['flux', 'kelex']) {
+    const { calls, request } = engineAt({ 3001: 'something-else', 3002: name });
+    await request('downloads', body);
+    assert.deepEqual(calls, ['http://127.0.0.1:3002/api/v1/downloads']);
+  }
+  const { calls, request } = engineAt({ 3001: 'something-else', 3002: undefined });
+  await assert.rejects(request('downloads', body), /Open the FLUX desktop app/);
+  assert.deepEqual(calls, []);
+});

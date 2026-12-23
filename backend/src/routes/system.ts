@@ -6,8 +6,9 @@ import { join, extname } from 'path';
 import { downloadManager } from '../services/download-manager.js';
 
 import { checkExtractorUpdate } from '../utils/dependencies.js';
+import { downloadRoot, env, stateDirNames } from '../utils/brand.js';
 
-const DOWNLOAD_DIR = process.env.DOWNLOAD_DIR || join(os.homedir(), 'kelex-downloads');
+const DOWNLOAD_DIR = downloadRoot();
 
 const breakdownBuckets: Record<string, string[]> = {
   video: ['.mp4', '.mkv', '.webm', '.avi', '.mov', '.m4v', '.flv'],
@@ -25,7 +26,7 @@ async function walkSizes(dir: string, acc: Record<string, { bytes: number; count
   for (const entry of entries) {
     const path = join(dir, entry.name);
     if (entry.isDirectory()) {
-      if (entry.name === '.kelex') continue; // internal state/thumbnails
+      if ((stateDirNames as readonly string[]).includes(entry.name)) continue; // internal state/thumbnails
       await walkSizes(path, acc);
     } else if (entry.isFile()) {
       const ext = extname(entry.name).toLowerCase();
@@ -89,14 +90,14 @@ export async function systemRoutes(fastify: FastifyInstance) {
 
   fastify.get('/system/config', async () => {
     return {
-      downloadDir: process.env.DOWNLOAD_DIR || join(os.homedir(), 'kelex-downloads'),
+      downloadDir: DOWNLOAD_DIR,
       uploadLimit: downloadManager.getUploadLimit(),
       limitBps: downloadManager.getSpeedLimitBps(),
       highThroughput: downloadManager.getHighThroughput(),
       port: process.env.PORT || '3001',
       host: process.env.HOST || '127.0.0.1',
       nodeEnv: process.env.NODE_ENV || 'development',
-      defaultBrowser: process.env.KELEX_DEFAULT_BROWSER || null,
+      defaultBrowser: env('DEFAULT_BROWSER') || null,
     };
   });
 

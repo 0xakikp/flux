@@ -62,7 +62,7 @@ const COMMANDS = [
 
 function printHelp(): void {
   console.log();
-  console.log(header('Available Kelex Commands'));
+  console.log(header('Available FLUX commands'));
   console.log();
   const cmds = [
     ['download <url>', 'Add new HTTP, video, or magnet download'],
@@ -368,7 +368,7 @@ function startFallbackRepl(): void {
   const rl = readline.createInterface({
     input: process.stdin,
     output: process.stdout,
-    prompt: chalk.cyan('kelex ') + chalk.gray('❯ '),
+    prompt: chalk.bold.hex('#7AA5FF')('flux ') + chalk.gray('❯ '),
     completer: (line: string) => {
       const hits = COMMANDS.filter(c => c.startsWith(line.toLowerCase()));
       return [hits.length ? hits : COMMANDS, line];

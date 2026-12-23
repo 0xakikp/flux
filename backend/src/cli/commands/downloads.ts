@@ -16,7 +16,7 @@ export async function listDownloads(activeOnly = false): Promise<void> {
   console.log();
 
   if (downloads.length === 0) {
-    box('Status', chalk.gray('No downloads in queue.\nAdd one with: kelex download <url>'));
+    box('Status', chalk.gray('No downloads in queue.\nAdd one with: flux download <url>'));
     return;
   }
 
@@ -45,7 +45,7 @@ export async function listDownloads(activeOnly = false): Promise<void> {
   }
 
   divider();
-  console.log(chalk.gray(`Use "kelex info <id>" for full details.`));
+  console.log(chalk.gray(`Use "flux info <id>" for full details.`));
   console.log();
 }
 

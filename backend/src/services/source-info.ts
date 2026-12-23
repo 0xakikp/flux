@@ -35,7 +35,7 @@ export async function sessionJar(url: string, cookies: BrowserCookie[] | undefin
     .map((c) =>
       [host, 'FALSE', c.path || '/', c.secure ? 'TRUE' : 'FALSE', '0', c.name, c.value].join('\t'),
     );
-  const dir = await mkdtemp(join(tmpdir(), 'kelex-session-'));
+  const dir = await mkdtemp(join(tmpdir(), 'flux-session-'));
   const file = join(dir, 'cookies.txt');
   try {
     await writeFile(file, ['# Netscape HTTP Cookie File', ...lines, ''].join('\n'), { mode: 0o600 });
@@ -105,7 +105,7 @@ export async function fileInfo(job: Context, jar?: string, signal?: AbortSignal)
     '--proto-redir',
     '=http,https',
     '--write-out',
-    '\nKELEX_URL %{url_effective}',
+    '\nFLUX_URL %{url_effective}',
   ];
   if (job.proxy) args.push('--noproxy', '', '--proxy', job.proxy);
   if (job.referer) args.push('--referer', job.referer);
@@ -113,7 +113,7 @@ export async function fileInfo(job: Context, jar?: string, signal?: AbortSignal)
   if (jar) args.push('--cookie', jar);
   const { stdout } = await exec('curl', [...args, '--', job.url], { signal, maxBuffer: 128 * 1024 });
   const last = stdout.slice(stdout.lastIndexOf('\nHTTP/') + 1);
-  const finalUrl = /\nKELEX_URL (https?:\/\/[^\r\n]+)/i.exec(last)?.[1] || job.url;
+  const finalUrl = /\nFLUX_URL (https?:\/\/[^\r\n]+)/i.exec(last)?.[1] || job.url;
   const disposition = /^content-disposition:\s*(.*)$/im.exec(last)?.[1] || '';
   const filename = responseFilename(finalUrl, disposition, job.filename);
   return {

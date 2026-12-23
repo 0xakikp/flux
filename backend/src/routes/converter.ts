@@ -70,7 +70,7 @@ export async function convertRoutes(app: FastifyInstance) {
     const name = (req.query as { name?: string }).name;
     if (typeof name !== 'string' || !name.trim() || name.length > 512)
       throw app.httpErrors.badRequest('A filename is required.');
-    const work = await mkdtemp(join(tmpdir(), 'kelex-media-'));
+    const work = await mkdtemp(join(tmpdir(), 'flux-media-'));
     const path = join(work, 'input');
     try {
       await pipeline(req.body as Readable, createWriteStream(path, { flags: 'wx', mode: 0o600 }));

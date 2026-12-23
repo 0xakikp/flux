@@ -75,7 +75,9 @@ export const defaults = {
 export type Layout = typeof defaults;
 export type ChangeLayout = (patch: Partial<Layout>) => void;
 
-export const storageKey = 'kelex.workspace.v2';
+export const storageKey = 'flux.workspace.v2';
+// Development builds before the FLUX rename stored the same v2 layout under this key.
+export const renamedStorageKey = 'kelex.workspace.v2';
 export const legacyStorageKey = 'kelex.workspace.v1';
 
 // Values the v1 release shipped as defaults. A v1 value equal to these was never customized,
@@ -185,7 +187,7 @@ function parse(raw: string | null): Record<string, unknown> | null {
 // Reads the newest stored layout, migrating older releases. Never throws.
 export function loadLayout(read: (key: string) => string | null): Layout {
   try {
-    const current = parse(read(storageKey));
+    const current = parse(read(storageKey)) ?? parse(read(renamedStorageKey));
     if (current) return fromStored(current);
     const legacy = parse(read(legacyStorageKey));
     if (legacy) return fromStored(migrateV1(legacy));

@@ -298,7 +298,7 @@ function App() {
       const message =
         (updated.length ? updated.length + ' ' + actionLabels[verb] + '. ' : '') +
         (/route .*batch.*not found/i.test(reason)
-          ? 'Reopen Kelex with the updated engine to use bulk actions.'
+          ? 'Reopen FLUX with the updated engine to use bulk actions.'
           : reason);
       if (verb === 'remove') return message;
       notify(message);
@@ -538,7 +538,7 @@ function App() {
         <div className="topbar-inner" data-tauri-drag-region={isMacDesktop || undefined}>
           <div className="app-identity" data-tauri-drag-region={isMacDesktop || undefined}>
             <img src="/favicon.svg" alt="" draggable={false} />
-            <strong>Kelex</strong>
+            <strong>FLUX</strong>
           </div>
           <nav className="workspace-switch" aria-label="Workspaces">
             <button
@@ -626,7 +626,7 @@ function App() {
           <h1 className="sr">Downloads</h1>
           {legacyVersion && online && (
             <p className="engine-notice" role="status">
-              This queue is running on Kelex {legacyVersion}. When your transfers finish, close the older
+              This queue is running on engine version {legacyVersion}. When your transfers finish, close the older
               app or stop its CLI engine. This window will connect to the updated engine automatically.
             </p>
           )}

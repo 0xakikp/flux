@@ -1,5 +1,5 @@
-// Builds the Kelex backend into a standalone executable (Node Single Executable Application)
-// and places it where Tauri expects its sidecar: src-tauri/binaries/kelex-backend-<target-triple>[.exe]
+// Builds FLUX Engine (the backend) into a standalone executable (Node Single Executable Application)
+// and places it where Tauri expects its sidecar: src-tauri/binaries/flux-engine-<target-triple>[.exe]
 import { build } from 'esbuild';
 import { execFileSync } from 'node:child_process';
 import { copyFileSync, mkdirSync, writeFileSync, chmodSync } from 'node:fs';
@@ -27,8 +27,8 @@ await build({
   target: 'node22',
   // Optional native accelerators of `ws`, and pino's pretty transport (not used in production).
   external: ['bufferutil', 'utf-8-validate', 'pino-pretty'],
-  define: { 'import.meta.url': '__kelexImportMetaUrl' },
-  banner: { js: "const __kelexImportMetaUrl = require('url').pathToFileURL(__filename).href;" },
+  define: { 'import.meta.url': '__fluxImportMetaUrl' },
+  banner: { js: "const __fluxImportMetaUrl = require('url').pathToFileURL(__filename).href;" },
   logLevel: 'warning',
 });
 
@@ -46,7 +46,7 @@ run(process.execPath, ['--experimental-sea-config', seaConfig]);
 // 3. Copy the running node binary and inject the blob.
 const triple = execFileSync('rustc', ['-vV']).toString().match(/host: (\S+)/)[1];
 const ext = process.platform === 'win32' ? '.exe' : '';
-const out = join(binDir, `kelex-backend-${triple}${ext}`);
+const out = join(binDir, `flux-engine-${triple}${ext}`);
 copyFileSync(process.execPath, out);
 chmodSync(out, 0o755);
 

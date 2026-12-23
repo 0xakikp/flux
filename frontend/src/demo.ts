@@ -1,12 +1,15 @@
 // Demo mode: a synthetic, in-memory queue for design review, screenshots and
 // performance tests. Enabled only in development builds (or when built with
-// VITE_KELEX_DEMO=1) by opening the app with ?demo, ?demo=1000, ?demo=empty or
-// ?demo=offline. Add &live=0 to freeze progress. Nothing here talks to an engine.
+// VITE_FLUX_DEMO=1, or the older VITE_KELEX_DEMO=1) by opening the app with ?demo,
+// ?demo=1000, ?demo=empty or ?demo=offline. Add &live=0 to freeze progress.
+// Nothing here talks to an engine.
 import type { Config, Job, SystemInfo } from './downloads';
 
 const params = typeof location === 'undefined' ? new URLSearchParams() : new URLSearchParams(location.search);
 export const demo: string | null =
-  import.meta.env.DEV || import.meta.env.VITE_KELEX_DEMO ? params.get('demo') : null;
+  import.meta.env.DEV || import.meta.env.VITE_FLUX_DEMO || import.meta.env.VITE_KELEX_DEMO
+    ? params.get('demo')
+    : null;
 const live = params.get('live') !== '0';
 const MB = 1048576;
 const minute = 60000;
@@ -39,7 +42,7 @@ function job(id: number, seed: Seed): Job {
     eta: '—',
     createdAt: iso(id * 7 * minute),
     category: 'General',
-    outputPath: '/Users/demo/Downloads/Kelex/' + seed.filename,
+    outputPath: '/Users/demo/Downloads/FLUX/' + seed.filename,
     ...seed,
   };
   if (base.status === 'completed') {
@@ -268,7 +271,7 @@ export function subscribeDemo(fn: (list: Job[]) => void) {
 }
 
 export const demoSystem: SystemInfo = { disk: { total: 994.7e9, free: 312.4e9 } };
-export const demoConfig: Config = { downloadDir: '/Users/demo/Downloads/Kelex' };
+export const demoConfig: Config = { downloadDir: '/Users/demo/Downloads/FLUX' };
 export const demoOnline = demo !== 'offline';
 
 function update(ids: string[], patch: (j: Job) => Partial<Job> | null) {
