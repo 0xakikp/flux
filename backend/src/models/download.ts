@@ -43,6 +43,20 @@ export interface Download {
   mediaTemplate?: number;
   discoverFilename?: boolean;
   mediaTitle?: string;
+  /**
+   * Set while the transfer waits for its network to come back (docs/design/NETWORK_RECOVERY.md).
+   * Its status stays 'queued' between checks and is 'downloading' while a check runs, so clients
+   * that do not know this field still show it sensibly. Cleared once data arrives again.
+   */
+  waiting?: 'network';
+  /** When the current wait began (ISO time). */
+  waitingSince?: string;
+  /** When FLUX stops waiting and fails the transfer, if the network is still down (ISO time). */
+  waitingUntil?: string;
+  /** When the next check is due (ISO time). Absent while a check is running. */
+  nextAttemptAt?: string;
+  /** A sentence for the person about how the transfer ended, e.g. why a torrent file was saved but not started. */
+  note?: string;
 }
 
 export interface BrowserCookie {
