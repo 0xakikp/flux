@@ -139,19 +139,7 @@ export function kind(job: Job) {
   if (/\.(zip|rar|gz|tar|7z|dmg|iso)$/i.test(job.filename)) return 'Archives';
   return job.category === 'Documents' ? 'Documents' : 'Files';
 }
-export function diagnosis(error = '') {
-  if (/timed?\s*out|timeout|curl:\s*\(28\)/i.test(error))
-    return 'Connection timed out. Check whether the source opens in your browser, then retry.';
-  if (/certificate|SSL|TLS/i.test(error))
-    return 'The secure connection failed. Check the site certificate and your system clock.';
-  if (/403|401|sign in|forbidden/i.test(error))
-    return 'The source denied access. For a signed-in download, send it from the browser extension with session sharing enabled.';
-  if (/404|410|not found/i.test(error))
-    return 'The source could not be found. Check that the download link is still valid.';
-  if (/ENOTFOUND|resolve host|name resolution/i.test(error))
-    return 'The hostname could not be resolved. Check the address and your network connection.';
-  return error || 'Open the transfer details to inspect the engine log.';
-}
+export { diagnosis } from './diagnosis';
 
 export interface SystemInfo {
   disk: { total: number; free: number } | null;
