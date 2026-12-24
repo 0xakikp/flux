@@ -57,13 +57,43 @@ function tell(line: string) {
   watchdog.stdin!.write(line + '\n');
 }
 
-/** Starts a tool, with output piped and no input, in a process group that ends when the engine ends. */
+export interface ToolOptions extends Omit<SpawnOptions, 'stdio' | 'detached'> {
+  /**
+   * Text written to the tool's standard input, which is then closed. Proxy and site logins travel
+   * this way (curl --config -, yt-dlp --config-locations -, aria2c --input-file=-): unlike the
+   * command line, which any account can read with `ps`, a pipe is visible to no other process, and
+   * unlike an option file it leaves nothing behind if the engine is killed.
+   */
+  input?: string;
+}
+
+// The engine's own secrets, which no tool needs: its API token and the app's login channel. A
+// tool's environment is readable by every process of the account (ps -E), so they stay out of it.
+const ENGINE_ONLY = /^(FLUX|KELEX)_(TOKEN|VAULT_SOCKET)$/i;
+
+/** `env` without the engine's own secrets, for a tool. */
+export function toolEnv(env: NodeJS.ProcessEnv = process.env): NodeJS.ProcessEnv {
+  return Object.fromEntries(Object.entries(env).filter(([name]) => !ENGINE_ONLY.test(name)));
+}
+
+/** Starts a tool, with output piped, in a process group that ends when the engine ends. */
 export function spawnTool(
   command: string,
   args: readonly string[],
-  options: Omit<SpawnOptions, 'stdio' | 'detached'> = {},
+  { input, ...options }: ToolOptions = {},
 ): ChildProcessByStdio<null, Readable, Readable> {
-  const child = spawn(command, args, { ...options, stdio: ['ignore', 'pipe', 'pipe'], detached: groups });
+  const child = spawn(command, args, {
+    ...options,
+    env: toolEnv(options.env ?? process.env),
+    stdio: [input === undefined ? 'ignore' : 'pipe', 'pipe', 'pipe'],
+    detached: groups,
+  }) as unknown as ChildProcessByStdio<null, Readable, Readable>;
+  if (input !== undefined) {
+    const stdin = (child as unknown as ChildProcess).stdin!;
+    // A tool that exits before reading everything must not take the engine down with EPIPE.
+    stdin.on('error', () => undefined);
+    stdin.end(input);
+  }
   const id = child.pid;
   if (groups && id) {
     live.add(id);
