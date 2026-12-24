@@ -1,0 +1,92 @@
+// Design review: three alternative directions for the FLUX interface, shown on the real app with
+// real engine data. Nothing here changes the shipped design. Review builds only (the dev server,
+// or a build with VITE_FLUX_REVIEW=1); everywhere else the current design is fixed.
+// The choice lives under its own storage key and never touches workspace layout preferences.
+import { useEffect, useState } from 'react';
+import { densityOf, type Layout } from '../layout-model';
+
+export type Direction = 'baseline' | 'a' | 'b' | 'c';
+export const directions: Direction[] = ['baseline', 'a', 'b', 'c'];
+export const directionNames: Record<Direction, string> = {
+  baseline: 'Current',
+  a: 'A · Refined Precision',
+  b: 'B · Adaptive Workspace',
+  c: 'C · FLUX Flow',
+};
+
+export const reviewEnabled = import.meta.env.DEV || import.meta.env.VITE_FLUX_REVIEW === '1';
+const storageKey = 'flux.review.direction';
+const params = new URLSearchParams(location.search);
+/** `?shots`: screenshots and recordings hide the review switcher. */
+export const shooting = params.has('shots');
+
+function initial(): Direction {
+  if (!reviewEnabled) return 'baseline';
+  const asked = params.get('direction');
+  if (asked && (directions as string[]).includes(asked)) return asked as Direction;
+  try {
+    const saved = localStorage.getItem(storageKey);
+    if (saved && (directions as string[]).includes(saved)) return saved as Direction;
+  } catch {
+    /* private window */
+  }
+  return 'baseline';
+}
+
+export function useDirection(): [Direction, (next: Direction) => void] {
+  const [direction, setDirection] = useState<Direction>(initial);
+  useEffect(() => {
+    const root = document.documentElement;
+    if (direction === 'baseline') delete root.dataset.direction;
+    else root.dataset.direction = direction;
+    if (!reviewEnabled || params.has('direction')) return;
+    try {
+      localStorage.setItem(storageKey, direction);
+    } catch {
+      /* session only */
+    }
+  }, [direction]);
+  return [direction, setDirection];
+}
+
+/** Review-only state (dock position, sidebar width) per direction, apart from the real layout. */
+export function useReviewSetting<T>(direction: Direction, name: string, fallback: T): [T, (next: T) => void] {
+  const key = storageKey + '.' + direction + '.' + name;
+  const read = () => {
+    try {
+      const raw = localStorage.getItem(key);
+      return raw === null ? fallback : (JSON.parse(raw) as T);
+    } catch {
+      return fallback;
+    }
+  };
+  const [value, setValue] = useState<T>(read);
+  const [shown, setShown] = useState(key);
+  if (shown !== key) {
+    setShown(key);
+    setValue(read());
+  }
+  return [
+    value,
+    (next: T) => {
+      setValue(next);
+      try {
+        localStorage.setItem(key, JSON.stringify(next));
+      } catch {
+        /* session only */
+      }
+    },
+  ];
+}
+
+/**
+ * Row height in a direction. The person's density choice stays theirs: each direction maps
+ * compact, balanced and relaxed onto its own proportions, and a custom height keeps its offset.
+ */
+export function rowHeightFor(direction: Direction, layout: Pick<Layout, 'rowHeight' | 'listFont'>): number {
+  if (direction === 'baseline' || direction === 'c') return layout.rowHeight;
+  const preset = densityOf(layout);
+  const table = direction === 'a' ? { compact: 34, balanced: 44, relaxed: 52 } : { compact: 36, balanced: 48, relaxed: 54 };
+  if (preset !== 'custom') return table[preset];
+  return layout.rowHeight + (direction === 'a' ? 6 : 10);
+}

@@ -3,6 +3,7 @@ import { Fragment, memo, type MouseEvent as ReactMouseEvent, type ReactNode } fr
 import { ArrowUp, FolderOpen, MoreHorizontal, Pause, Play, RotateCw } from 'lucide-react';
 import { isTauri } from './api';
 import { diagnosis, host, isActive, labels, remaining, size, speed, type Job } from './downloads';
+import { count } from './diagnosis';
 import FilePreview, { FileIcon } from './FilePreview';
 import type { Column } from './layout';
 import { transferAction } from './queueSelection';
@@ -15,6 +16,7 @@ export interface RowEvents {
   menu(job: Job, x: number, y: number): void;
   action(id: string, verb: string): void;
   reveal(job: Job): void;
+  open(job: Job): void;
   toggle(id: string, checked: boolean, shift: boolean): void;
 }
 
@@ -25,12 +27,28 @@ function sizePair(done: number, total: number) {
   const whole = size(total);
   return unitA === whole.split(' ')[1] ? a + ' / ' + whole : size(done) + ' / ' + whole;
 }
+const finishedAt = (iso?: string) => {
+  const date = iso ? new Date(iso) : null;
+  if (!date || !Number.isFinite(date.getTime())) return '';
+  return new Date().toDateString() === date.toDateString()
+    ? date.toLocaleTimeString(undefined, { hour: 'numeric', minute: '2-digit' })
+    : date.toLocaleDateString(undefined, { month: 'short', day: 'numeric' });
+};
+/** Design review (contextual rows): the quieter second line under the file name. */
+function rowSubline(job: Job) {
+  if (job.status === 'error') return diagnosis(job.error).split('. ')[0];
+  const source = job.importedTorrent ? 'Imported torrent' : host(job.url);
+  if (isTorrent(job) && isActive(job))
+    return count(job.seeds, 'seed') + ' · ' + count(job.peers, 'peer') + ' · ' + source;
+  if (job.type === 'convert') return 'Media Studio';
+  return source;
+}
 function rowNote(job: Job) {
   if (job.status === 'error' && job.error) return diagnosis(job.error).split('. ')[0];
   if (isTorrent(job) && isActive(job))
     return (
-      (job.seeds ?? '—') + ' seeds · ' + (job.leechers ?? '—') + ' est. leechers · ' +
-      (job.peers ?? '—') + ' connections'
+      count(job.seeds, 'seed') + ' · ' + count(job.leechers, 'est. leecher') + ' · ' +
+      count(job.peers, 'connection')
     );
   if (job.type === 'convert') return 'Media Studio';
   return '';
@@ -40,6 +58,7 @@ export const QueueRow = memo(function QueueRow({
   job,
   columns,
   thumbnails,
+  contextual = false,
   hidden,
   selecting,
   selected,
@@ -56,6 +75,8 @@ export const QueueRow = memo(function QueueRow({
   job: Job;
   columns: Column[];
   thumbnails: boolean;
+  /** Design review: cells show only what matters in the transfer's state. */
+  contextual?: boolean;
   hidden: Column[];
   selecting: boolean;
   selected: boolean;
@@ -114,7 +135,7 @@ export const QueueRow = memo(function QueueRow({
               <strong title={job.filename + '\n' + (job.importedTorrent ? 'Imported torrent' : host(job.url))}>
                 {job.filename}
               </strong>
-              {note && (
+              {!contextual && note && (
                 <small
                   className={job.status === 'error' ? 'note-error' : undefined}
                   title={job.error ? diagnosis(job.error) : note}
@@ -123,6 +144,11 @@ export const QueueRow = memo(function QueueRow({
                 </small>
               )}
             </span>
+            {contextual && (
+              <small className={'file-sub' + (job.status === 'error' ? ' note-error' : '')} title={job.error ? diagnosis(job.error) : undefined}>
+                {rowSubline(job)}
+              </small>
+            )}
             <span className="row-compact-stats">
               {[
                 !hidden.includes('received') &&
@@ -165,10 +191,26 @@ export const QueueRow = memo(function QueueRow({
           (job.size ? ' of ' + size(job.size) : '')
         }
       >
-        {total ? sizePair(job.downloaded, job.size) : size(job.downloaded || job.size)}
+        {total
+          ? sizePair(job.downloaded, job.size)
+          : contextual && !job.downloaded && !job.size
+            ? null
+            : size(job.downloaded || job.size)}
       </span>
     ),
-    progress: (
+    progress: contextual && (job.status === 'completed' || job.status === 'error' || job.status === 'seeding' || (job.status === 'queued' && !pct)) ? (
+      <div role="gridcell" className={'progress-context ' + job.status}>
+        {job.status === 'completed' && <span>Finished {finishedAt(job.completedAt)}</span>}
+        {job.status === 'seeding' && <span>Complete · sharing</span>}
+        {job.status === 'queued' && <span>{job.eta === 'Retrying' ? 'Retrying shortly' : 'Waiting for a slot'}</span>}
+        {job.status === 'error' && verb === 'retry' && (
+          <button className="context-retry" tabIndex={tab} disabled={pendingRow || batchBusy} onClick={() => events.action(job.id, 'retry')}>
+            <RotateCw size={12} aria-hidden="true" />
+            Retry
+          </button>
+        )}
+      </div>
+    ) : (
       <div role="gridcell" className={'progress ' + job.status} title={pct.toFixed(1) + '%'}>
         <div className="bar" aria-hidden="true">
           <i style={{ width: pct + '%' }} />
@@ -190,14 +232,14 @@ export const QueueRow = memo(function QueueRow({
           </span>
         ) : job.status === 'downloading' || job.status === 'converting' ? (
           speed(job.speed)
-        ) : (
+        ) : contextual ? null : (
           <span className="cell-empty">—</span>
         )}
       </span>
     ),
     eta: (
       <span role="gridcell" className="cell-num">
-        {left || <span className="cell-empty">—</span>}
+        {left || (contextual ? null : <span className="cell-empty">—</span>)}
       </span>
     ),
   };
@@ -240,7 +282,8 @@ export const QueueRow = memo(function QueueRow({
         <Fragment key={k}>{cells[k]}</Fragment>
       ))}
       <div className="row-actions" role="gridcell">
-        {verb && (
+        {/* A contextual row already offers Retry in its progress cell; one button is enough. */}
+        {verb && !(contextual && verb === 'retry' && columns.includes('progress')) && (
           <button
             className="icon-btn"
             tabIndex={tab}

@@ -22,6 +22,7 @@ import {
   Command,
   PanelBottom,
   PanelsTopLeft,
+  PanelLeft,
   FolderDown,
   FolderOpen,
   HardDrive,
@@ -79,6 +80,16 @@ import { useNativeMenu } from './nativeMenu';
 import { canOpen } from './openable';
 import { droppedLinks, isTorrentFile, offersCapture } from './capture';
 import './App.css';
+import { reviewEnabled, rowHeightFor, useDirection, useReviewSetting } from './explore/direction';
+import { DirectionSwitcher } from './explore/DirectionSwitcher';
+import { Inspector, type Dock } from './explore/Inspector';
+import { Sidebar } from './explore/Sidebar';
+import { Flow, type FlowDensity } from './explore/Flow';
+import { byGroup, type Group } from './explore/groups';
+import { PulseInline, PulseStrip } from './explore/Pulse';
+
+// Design review only: the directions' styles and fonts load in review builds and never ship in a release.
+if (import.meta.env.DEV || import.meta.env.VITE_FLUX_REVIEW === '1') void import('./explore/explore.css');
 
 const mac = /Mac|iPhone|iPad/.test(navigator.platform);
 
@@ -102,6 +113,14 @@ function App() {
   }
   const [detail, setDetail] = useState('');
   const { layout, change, reset } = useWorkspaceLayout();
+  // Design review only (explore/): the shipped design is 'baseline' and nothing below changes it.
+  const [direction, setDirection] = useDirection();
+  const explore = direction !== 'baseline';
+  const rowHeight = rowHeightFor(direction, layout);
+  const [dock, setDock] = useReviewSetting<Dock>(direction, 'dock', 'right');
+  const [sideCollapsed, setSideCollapsed] = useReviewSetting(direction, 'sidebar', false);
+  const [folded, setFolded] = useReviewSetting<Group[]>(direction, 'folded', []);
+  const flowReveal = useRef<((index: number) => void) | null>(null);
   const [theme, setTheme] = useTheme();
   const viewport = useViewport();
   const narrow = viewport.width <= 640;
@@ -366,7 +385,7 @@ function App() {
             (status === 'any' || j.status === status) &&
             (j.filename + ' ' + j.url).toLowerCase().includes(query.toLowerCase()),
         )
-        .sort((a, b) =>
+        .sort((direction === 'c' ? byGroup : (order: (a: Job, b: Job) => number) => order)((a: Job, b: Job) =>
           sort === 'name'
             ? a.filename.localeCompare(b.filename)
             : sort === 'size'
@@ -374,8 +393,8 @@ function App() {
               : sort === 'oldest'
                 ? a.createdAt.localeCompare(b.createdAt)
                 : b.createdAt.localeCompare(a.createdAt),
-        ),
-    [jobs, view, fileType, status, query, sort],
+        )),
+    [jobs, view, fileType, status, query, sort, direction],
   );
   // With nothing picked, the inspector shows the first active transfer, and then stays
   // on it when it finishes instead of jumping to whichever transfer is active next.
@@ -390,6 +409,13 @@ function App() {
     if (fallbackId) setFollowed(fallbackId);
   }, [fallbackId]);
   const inspecting = paneOpen && !!detailJob;
+  // Direction B adapts: in a window under 1360 px the inspector borrows the sidebar's room (it becomes
+  // a rail) until the person opens the sidebar again or closes the inspector.
+  const [sidePinned, setSidePinned] = useState(false);
+  if (sidePinned && !inspecting) setSidePinned(false);
+  const sideAuto = direction === 'b' && inspecting && viewport.width < 1360 && !sidePinned && !sideCollapsed;
+  const railed = sideCollapsed || sideAuto;
+  const toggleSide = () => (sideAuto ? setSidePinned(true) : setSideCollapsed(!sideCollapsed));
   const selection = useQueueSelection(items, jobs);
   const { selected } = selection;
   const removable = selected.filter((j) => j.status !== 'converting');
@@ -554,7 +580,7 @@ function App() {
     if (
       inspecting &&
       event.key === 'Escape' &&
-      ((event.target instanceof Element && event.target.closest('.transfer-pane')) ||
+      ((event.target instanceof Element && event.target.closest('.transfer-pane, .xi')) ||
         (!selection.selecting && event.target !== search.current))
     ) {
       closePane();
@@ -563,7 +589,7 @@ function App() {
     if (
       event.target instanceof Element &&
       event.target.closest(
-        'input:not([type="checkbox"]), textarea, select, .transfer-pane, [contenteditable="true"]',
+        'input:not([type="checkbox"]), textarea, select, .transfer-pane, .xi, [contenteditable="true"]',
       )
     )
       return;
@@ -584,7 +610,8 @@ function App() {
       if (event.shiftKey) selection.extend(at >= 0 ? items[at].id : next.id, next.id);
       setDetail(next.id);
       // In a long queue the row may not be rendered yet: scroll to it, then focus it.
-      rows.reveal(index);
+      if (direction === 'c') flowReveal.current?.(index);
+      else rows.reveal(index);
       requestAnimationFrame(() =>
         requestAnimationFrame(() => {
           const cell = document.querySelector<HTMLButtonElement>(
@@ -695,6 +722,7 @@ function App() {
       menu: openMenu,
       action: (id, verb) => void action(id, verb),
       reveal: (job) => void reveal(job.outputPath).catch((err) => notify(String(err))),
+      open: (job) => openJob(job),
       toggle: (id, checked, shift) => selection.toggle(id, checked, shift),
     };
   });
@@ -706,11 +734,12 @@ function App() {
       menu: (job, x, y) => rowHandlers.current!.menu(job, x, y),
       action: (id, verb) => rowHandlers.current!.action(id, verb),
       reveal: (job) => rowHandlers.current!.reveal(job),
+      open: (job) => rowHandlers.current!.open(job),
       toggle: (id, checked, shift) => rowHandlers.current!.toggle(id, checked, shift),
     }),
     [],
   );
-  const rows = useVirtualRows(queueViewport, items.length, layout.rowHeight);
+  const rows = useVirtualRows(queueViewport, direction === 'c' ? 0 : items.length, rowHeight);
   // The list has one tab stop: the current row when it is rendered, else the first rendered row.
   const detailIndex = detailJob ? items.indexOf(detailJob) : -1;
   const tabStop =
@@ -813,15 +842,62 @@ function App() {
       else buildCommands(commandContext()).find((command) => command.id === id)?.run();
     },
   );
+  const emptyState = (
+
+                <div className="empty">
+                  <div className="empty-art">
+                    <FolderDown size={26} strokeWidth={1.6} />
+                  </div>
+                  <h3>
+                    {query || status !== 'any'
+                      ? 'No matching transfers'
+                      : fileType !== 'all'
+                        ? 'No ' + (categoryNames[fileType] || fileType).toLowerCase() + ' yet'
+                        : view === 'All transfers'
+                          ? 'Your queue is ready'
+                          : 'No ' + view.toLowerCase() + ' transfers'}
+                  </h3>
+                  <p>
+                    {query || status !== 'any'
+                      ? 'Try another search or change your filters.'
+                      : view === 'All transfers' && fileType === 'all'
+                        ? 'Add a file, video or magnet link to start downloading.'
+                        : 'Transfers in this view will appear here.'}
+                  </p>
+                  {query || status !== 'any' ? (
+                    <button
+                      className="text-btn"
+                      onClick={() => {
+                        setQuery('');
+                        setStatus('any');
+                      }}
+                    >
+                      Clear filters
+                      <ArrowRight size={14} />
+                    </button>
+                  ) : (
+                    view === 'All transfers' &&
+                    fileType === 'all' && (
+                      <button className="text-btn" onClick={() => setModal('add')}>
+                        Add a download
+                        <ArrowRight size={14} />
+                      </button>
+                    )
+                  )}
+                </div>
+  );
   return (
     <div
       className={
         'shell' + (studio ? ' studio-shell' : '') + (downloadsShown && inspecting ? ' inspecting' : '')
       }
+      data-direction={explore ? direction : undefined}
+      data-dock={explore && downloadsShown && inspecting ? dock : undefined}
+      data-side={direction === 'b' ? (railed ? 'rail' : 'open') : undefined}
       style={
         {
           '--pane-height': paneHeight + 'px',
-          '--queue-row-height': layout.rowHeight + 'px',
+          '--queue-row-height': rowHeight + 'px',
           '--list-font': layout.listFont + 'px',
           '--page-padding': padding + 'px',
           '--page-width': layout.fullWidth ? '100%' : '1450px',
@@ -833,6 +909,17 @@ function App() {
         data-tauri-drag-region={isMacDesktop || undefined}
       >
         <div className="topbar-inner" data-tauri-drag-region={isMacDesktop || undefined}>
+          {direction === 'b' && downloadsShown && (
+            <button
+              className="xb-toggle"
+              aria-label={railed ? 'Show sidebar' : 'Collapse sidebar'}
+              aria-expanded={!railed}
+              title={railed ? 'Show sidebar' : 'Collapse sidebar'}
+              onClick={toggleSide}
+            >
+              <PanelLeft size={16} />
+            </button>
+          )}
           <div className="app-identity" data-tauri-drag-region={isMacDesktop || undefined}>
             <FluxMark size={18} />
             <FluxWordmark height={10} />
@@ -930,7 +1017,31 @@ function App() {
           </div>
         </div>
       </header>
+      {direction === 'c' && downloadsShown && (
+        <PulseStrip
+          jobs={jobs}
+          online={online}
+          expanded={layout.graphsOpen}
+          expand={() => change({ graphsOpen: !layout.graphsOpen })}
+        />
+      )}
       <main className="downloads" hidden={!downloadsShown}>
+        {direction === 'b' && (
+          <Sidebar
+            collapsed={railed}
+            views={navigation}
+            counts={viewCounts}
+            view={view}
+            select={select}
+            types={categories}
+            typeCounts={typeCounts}
+            fileType={fileType}
+            setFileType={setFileType}
+            jobs={jobs}
+            online={online}
+            expand={() => change({ graphsOpen: !layout.graphsOpen })}
+          />
+        )}
         {dropping && (
           <div className="drop-hint" aria-hidden="true">
             <ArrowDownToLine size={20} />
@@ -959,6 +1070,13 @@ function App() {
           />
           <section className="queue-panel" aria-label="Transfer queue">
             <div className="queue-toolbar">
+              {direction === 'b' && (
+                <h2 className="xb-title">
+                  {view === 'All transfers' ? 'All transfers' : view}
+                  {fileType !== 'all' && <span className="xb-title-type"> · {categoryNames[fileType] || fileType}</span>}
+                  <span className="xb-title-count">{items.length}</span>
+                </h2>
+              )}
               <nav className="transfer-nav" aria-label="Transfer views">
                 {navigation.map((name) => (
                   <button
@@ -1127,116 +1245,108 @@ function App() {
                 </label>
               </div>
             )}
-            <QueueTable
-              scrollRef={queueViewport}
-              layout={layout}
-              change={change}
-              visible={visibleColumns}
-              narrow={narrow}
-              compact={compact}
-              rowCount={items.length}
-              selecting={selection.selecting}
-              fileHeading={
-                <>
-                  {selection.selecting ? (
-                    <label>
-                      <input
-                        type="checkbox"
-                        aria-label="Select all visible transfers"
+            {direction === 'c' ? (
+              <div
+                ref={queueViewport}
+                className="queue-scroll xf-scroll"
+                role={items.length ? 'grid' : 'region'}
+                aria-label="Transfers"
+                aria-rowcount={items.length || undefined}
+                aria-multiselectable={items.length && selection.selecting ? true : undefined}
+                tabIndex={-1}
+              >
+                {items.length > 0 && (
+                  <Flow
+                    items={items}
+                    density={(densityOf(layout) === 'custom' ? 'balanced' : densityOf(layout)) as FlowDensity}
+                    scrollRef={queueViewport}
+                    revealRef={flowReveal}
+                    events={rowEvents}
+                    currentId={inspecting ? detailJob?.id : undefined}
+                    tabStop={detailJob && items.includes(detailJob) ? detailJob.id : items[0]?.id}
+                    selecting={selection.selecting}
+                    selectedIds={selection.ids ?? null}
+                    pending={pending}
+                    batchBusy={batchBusy}
+                    menuId={menu?.id}
+                    folded={folded}
+                    fold={(group) => setFolded(folded.includes(group) ? folded.filter((g) => g !== group) : [...folded, group])}
+                    retryAll={(targets) => void batch('retry', targets)}
+                  />
+                )}
+                {!items.length && emptyState}
+              </div>
+            ) : (
+              <QueueTable
+                scrollRef={queueViewport}
+                layout={layout}
+                change={change}
+                visible={visibleColumns}
+                narrow={narrow}
+                compact={compact}
+                rowCount={items.length}
+                selecting={selection.selecting}
+                fileHeading={
+                  <>
+                    {selection.selecting ? (
+                      <label>
+                        <input
+                          type="checkbox"
+                          aria-label="Select all visible transfers"
+                          disabled={batchBusy}
+                          checked={selection.all}
+                          ref={(el) => {
+                            if (el) el.indeterminate = selected.length > 0 && !selection.all;
+                          }}
+                          onChange={(e) => selection.selectAll(e.currentTarget.checked)}
+                        />
+                        Select all
+                      </label>
+                    ) : (
+                      <span>Name</span>
+                    )}
+                    {items.length > 0 && !selection.selecting && (
+                      <button
+                        ref={selectButton}
+                        className="selection-toggle"
+                        title={'Select transfers (or ' + (mac ? '⌘' : 'Ctrl') + '-click rows)'}
                         disabled={batchBusy}
-                        checked={selection.all}
-                        ref={(el) => {
-                          if (el) el.indeterminate = selected.length > 0 && !selection.all;
-                        }}
-                        onChange={(e) => selection.selectAll(e.currentTarget.checked)}
-                      />
-                      Select all
-                    </label>
-                  ) : (
-                    <span>Name</span>
-                  )}
-                  {items.length > 0 && !selection.selecting && (
-                    <button
-                      ref={selectButton}
-                      className="selection-toggle"
-                      title={'Select transfers (or ' + (mac ? '⌘' : 'Ctrl') + '-click rows)'}
-                      disabled={batchBusy}
-                      onClick={() => selection.setSelecting(true)}
-                    >
-                      Select
-                    </button>
-                  )}
-                </>
-              }
-            >
-              {rows.before > 0 && <div className="row-spacer" aria-hidden="true" style={{ height: rows.before }} />}
-              {items.slice(rows.start, rows.end).map((job, i) => (
-                <QueueRow
-                  key={job.id}
-                  index={rows.start + i}
-                  tabbable={job.id === tabStop}
-                  job={job}
-                  columns={visibleColumns}
-                  thumbnails={layout.thumbnails}
-                  hidden={layout.hiddenColumns}
-                  selecting={selection.selecting}
-                  selected={!!selection.ids?.has(job.id)}
-                  current={detailJob?.id === job.id && (inspecting || detail === job.id)}
-                  inspecting={inspecting}
-                  expanded={inspecting && detailJob?.id === job.id}
-                  menuOpen={menu?.id === job.id}
-                  pendingRow={pending.has(job.id)}
-                  batchBusy={batchBusy}
-                  events={rowEvents}
-                />
-              ))}
-              {rows.after > 0 && <div className="row-spacer" aria-hidden="true" style={{ height: rows.after }} />}
-              {!items.length && (
-                <div className="empty">
-                  <div className="empty-art">
-                    <FolderDown size={26} strokeWidth={1.6} />
-                  </div>
-                  <h3>
-                    {query || status !== 'any'
-                      ? 'No matching transfers'
-                      : fileType !== 'all'
-                        ? 'No ' + (categoryNames[fileType] || fileType).toLowerCase() + ' yet'
-                        : view === 'All transfers'
-                          ? 'Your queue is ready'
-                          : 'No ' + view.toLowerCase() + ' transfers'}
-                  </h3>
-                  <p>
-                    {query || status !== 'any'
-                      ? 'Try another search or change your filters.'
-                      : view === 'All transfers' && fileType === 'all'
-                        ? 'Add a file, video or magnet link to start downloading.'
-                        : 'Transfers in this view will appear here.'}
-                  </p>
-                  {query || status !== 'any' ? (
-                    <button
-                      className="text-btn"
-                      onClick={() => {
-                        setQuery('');
-                        setStatus('any');
-                      }}
-                    >
-                      Clear filters
-                      <ArrowRight size={14} />
-                    </button>
-                  ) : (
-                    view === 'All transfers' &&
-                    fileType === 'all' && (
-                      <button className="text-btn" onClick={() => setModal('add')}>
-                        Add a download
-                        <ArrowRight size={14} />
+                        onClick={() => selection.setSelecting(true)}
+                      >
+                        Select
                       </button>
-                    )
-                  )}
-                </div>
-              )}
-            </QueueTable>
+                    )}
+                  </>
+                }
+              >
+                {rows.before > 0 && <div className="row-spacer" aria-hidden="true" style={{ height: rows.before }} />}
+                {items.slice(rows.start, rows.end).map((job, i) => (
+                  <QueueRow
+                    key={job.id}
+                    index={rows.start + i}
+                    tabbable={job.id === tabStop}
+                    job={job}
+                    columns={visibleColumns}
+                    thumbnails={layout.thumbnails}
+                    contextual={direction === 'a' || direction === 'b'}
+                    hidden={layout.hiddenColumns}
+                    selecting={selection.selecting}
+                    selected={!!selection.ids?.has(job.id)}
+                    current={detailJob?.id === job.id && (inspecting || detail === job.id)}
+                    inspecting={inspecting}
+                    expanded={inspecting && detailJob?.id === job.id}
+                    menuOpen={menu?.id === job.id}
+                    pendingRow={pending.has(job.id)}
+                    batchBusy={batchBusy}
+                    events={rowEvents}
+                  />
+                ))}
+                {rows.after > 0 && <div className="row-spacer" aria-hidden="true" style={{ height: rows.after }} />}
+                {!items.length && emptyState}
+              </QueueTable>
+            )}
           </section>
-          {inspecting ? (
+          {explore ? null : inspecting ? (
             <TransferPane
               key={detailJob.id}
               online={online}
@@ -1288,6 +1398,21 @@ function App() {
             </section>
           )}
         </div>
+        {explore && inspecting && (
+          <Inspector
+            key={detailJob.id}
+            job={detailJob}
+            online={online}
+            dock={dock}
+            setDock={setDock}
+            close={closePane}
+            act={(verb) => void action(detailJob.id, verb)}
+            remove={() => setDeletion([detailJob])}
+            studio={(job) => openStudio(job)}
+            added={showAdded}
+            notify={notify}
+          />
+        )}
       </main>
       {studioVisited && (
         <MediaStudio
@@ -1365,6 +1490,7 @@ function App() {
         />
       )}
       <PairingPrompt notify={notify} />
+      {reviewEnabled && <DirectionSwitcher direction={direction} choose={setDirection} />}
       <footer className="statusbar" aria-label="Status bar">
         <span className="engine-state">
           <i className={'engine-dot' + (online ? ' on' : '')} />
@@ -1397,6 +1523,7 @@ function App() {
           </span>
         )}
         <span className="status-spacer" />
+        {direction === 'a' && downloadsShown && <PulseInline jobs={jobs} online={online} />}
         {online && (
           <span className="rate" title="Total download speed">
             <ArrowDown size={12} aria-hidden="true" className={net.down > 0 ? 'live-down' : undefined} />
