@@ -17,6 +17,24 @@ function youtubeWatchUrl(link) {
   }
 }
 
+/** The web, media and magnet links in pasted or selected text, in order and without repeats. */
+function linksIn(text) {
+  const found = [];
+  for (const word of String(text || '').split(/\s+/)) {
+    let candidate = word.replace(/^[<("'[]+/, '').replace(/[>"'\],;.]+$/, '');
+    // A closing bracket belongs to the link only when the link opened one, as in /wiki/Foo_(bar).
+    while (candidate.endsWith(')') && candidate.split(')').length > candidate.split('(').length)
+      candidate = candidate.slice(0, -1).replace(/[>"'\],;.]+$/, '');
+    try {
+      const url = new URL(candidate);
+      if (['http:', 'https:', 'magnet:'].includes(url.protocol) && !found.includes(url.href)) found.push(url.href);
+    } catch {
+      /* Not a link. */
+    }
+  }
+  return found;
+}
+
 function fileLink(link) {
   try {
     return /\.(?:zip|rar|7z|tar|gz|bz2|xz|zst|iso|bin|dmg|pkg|exe|msi|apk|deb|rpm|pdf|epub|docx?|xlsx?|pptx?|csv|txt|jpe?g|png|webp|mp[34]|webm|mkv|m4[av]|wav|flac|mov|ogg|opus|aac|avi|torrent)$/i.test(

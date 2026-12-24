@@ -88,6 +88,22 @@ async function send(url, currentTab, button, media = false, page = false) {
     button.disabled = false;
   }
 }
+// A pasted list arrives as one line (text fields turn line breaks into spaces); queue each link.
+async function sendList(text, button) {
+  button.disabled = true;
+  try {
+    const result = await chrome.runtime.sendMessage({ action: 'sendLinks', text, tab: null });
+    if (!result?.success) throw new Error(result?.summary || result?.error || 'Open FLUX and try again.');
+    message(result.summary, result.outcome.failed.length > 0);
+    changeView('transfers');
+    return true;
+  } catch (err) {
+    message(err.message, true);
+    return false;
+  } finally {
+    button.disabled = false;
+  }
+}
 function renderMedia(entries) {
   const list = $('media-list');
   const data = JSON.stringify(entries);
@@ -266,12 +282,11 @@ async function start() {
   $('link-form').addEventListener('submit', async (e) => {
     e.preventDefault();
     const field = $('url-input');
-    if (
-      field.value.trim() &&
-      !$('btn-add-url').disabled &&
-      (await send(field.value.trim(), null, $('btn-add-url')))
-    )
-      field.value = '';
+    const value = field.value.trim();
+    if (!value || $('btn-add-url').disabled) return;
+    const sent =
+      linksIn(value).length > 1 ? await sendList(value, $('btn-add-url')) : await send(value, null, $('btn-add-url'));
+    if (sent) field.value = '';
   });
   const settings = await chrome.storage.local.get([
     'forwardCookies',
@@ -290,6 +305,8 @@ async function start() {
         if (key === 'forwardCookies' && box.checked)
           box.checked = await chrome.permissions.request({ permissions: ['cookies'] });
         await chrome.storage.local.set({ [key]: box.checked });
+        // Turned off: give the cookies permission back, so the extension holds it only while sharing is on.
+        if (key === 'forwardCookies' && !box.checked) await chrome.permissions.remove({ permissions: ['cookies'] });
       } catch (err) {
         box.checked = !box.checked;
         message(err.message, true);

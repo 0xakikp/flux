@@ -4,6 +4,10 @@
   --muted: #a5a1ac;
   --rule: #2a282e;
   --accent: #7aa5ff;
+  /* The FLUX accent, as in the app's index.css. */
+  --accent-hover: #96b8ff;
+  --accent-ink: #08101f;
+  --accent-soft: rgb(122 165 255 / 0.14);
   --green: #80d9b3;
   --red: #f59c88;
 }
@@ -93,7 +97,7 @@ button:hover:not(:disabled) {
 }
 .settings-icon[aria-current] {
   color: var(--accent);
-  background: #1d1925;
+  background: var(--accent-soft);
 }
 svg {
   width: 17px;
@@ -160,12 +164,12 @@ footer,
   min-height: 32px;
   background: var(--accent);
   border-radius: 6px;
-  color: #140e20;
+  color: var(--accent-ink);
   font-weight: 650;
 }
 .primary:hover:not(:disabled) {
-  color: #140e20;
-  background: #d4c5ff;
+  color: var(--accent-ink);
+  background: var(--accent-hover);
 }
 .sources,
 .link-form {
