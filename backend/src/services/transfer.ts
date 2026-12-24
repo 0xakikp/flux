@@ -443,21 +443,30 @@ async function writeGateFiles(gate: GateLease) {
     await writeFile(
       files.aria2,
       [
-        'http-proxy=' + gate.proxy,
-        'https-proxy=' + gate.proxy,
-        'http-proxy-user=' + gate.user,
-        'http-proxy-passwd=' + gate.pass,
-        'https-proxy-user=' + gate.user,
-        'https-proxy-passwd=' + gate.pass,
-        // CONNECT for plain HTTP too, so every request is a tunnel the gate can count.
-        'proxy-method=tunnel',
+        // all-proxy covers ftp:// too, where a source can redirect a transfer.
+        'all-proxy=' + gate.proxy,
+        'all-proxy-user=' + gate.user,
+        'all-proxy-passwd=' + gate.pass,
+        // CONNECT for plain HTTP too, unless the transfer's own proxy is an HTTP proxy: those often
+        // allow CONNECT only to port 443, so plain HTTP goes to it as a proxy request, as before.
+        'proxy-method=' + (gate.tunnel ? 'tunnel' : 'get'),
+        // A web download stays one download: a torrent or Metalink file it fetches is saved, not
+        // followed into transfers (BitTorrent peers, other mirrors) that would not share the total.
+        'follow-torrent=false',
+        'follow-metalink=false',
         '',
       ].join('\n'),
       { mode: 0o600 },
     );
     await writeFile(
       files.curl,
-      ['proxy = "' + gate.proxy + '"', 'proxy-user = "' + gate.user + ':' + gate.pass + '"', 'proxytunnel', 'noproxy = ""', ''].join('\n'),
+      [
+        'proxy = "' + gate.proxy + '"',
+        'proxy-user = "' + gate.user + ':' + gate.pass + '"',
+        ...(gate.tunnel ? ['proxytunnel'] : []),
+        'noproxy = ""',
+        '',
+      ].join('\n'),
       { mode: 0o600 },
     );
     // The login is hexadecimal, so the URL needs no quoting.
