@@ -164,6 +164,22 @@ test('the gate admits only its own transfers and relays both request forms', asy
   assert.equal(parseUpstream('socks4://127.0.0.1:1080'), undefined);
 });
 
+test('a refused connection that stays open does not keep the gate from stopping', async () => {
+  const g = new BandwidthGate();
+  const port = await g.start();
+  // A local program without a login reads the 407 and never closes its side.
+  const idle = net.connect({ port, host: '127.0.0.1', allowHalfOpen: true });
+  idle.on('error', () => {});
+  await once(idle, 'connect');
+  idle.write('GET http://127.0.0.1:9/x HTTP/1.1\r\nHost: 127.0.0.1:9\r\n\r\n');
+  const [reply] = await once(idle, 'data');
+  assert.match(reply.toString('latin1'), /^HTTP\/1\.1 407 /);
+  const stopped = g.stop().then(() => 'stopped');
+  const outcome = await Promise.race([stopped, delay(3000).then(() => 'still waiting')]);
+  idle.destroy();
+  assert.equal(outcome, 'stopped', 'stop() closed the refused connection instead of waiting for it');
+});
+
 test('transfers share the total fairly, and an unused share goes to the others', async (t) => {
   const { port: origin } = await source(t);
   const { g, port } = await gate(t);
@@ -700,6 +716,62 @@ test('a web download of a torrent file saves the file instead of starting BitTor
   assert.equal(done.status, 'completed', done.error);
   assert.deepEqual(await readFile(done.outputPath), torrentFor(port));
   assert.equal(announces, 0, 'aria2 did not start BitTorrent, whose peers would not share the total');
+});
+
+test('proxy variables in the engine\'s environment do not take aria2 around the gate', async (t) => {
+  // aria2 lets all_proxy, http_proxy and the others override its configuration file, so an engine
+  // started from a shell with a proxy set would send gated transfers there, with the gate's login.
+  // The trap is a proxy that answers nothing useful. The engine's HEAD probe of the link (curl,
+  // outside the gate) honours the shell's proxy as curl does; the transfer itself must not.
+  const trapped = [];
+  const trap = http.createServer((req, res) => {
+    trapped.push({ method: req.method, url: req.url, login: !!req.headers['proxy-authorization'] });
+    // The probe is answered, so the engine goes on to a segmented aria2 transfer; anything else fails.
+    if (req.method !== 'HEAD') return res.writeHead(502, { Connection: 'close' }).end();
+    http
+      .request(req.url, { method: 'HEAD' }, (up) => res.writeHead(up.statusCode, up.headers).end())
+      .on('error', () => res.writeHead(502).end())
+      .end();
+  });
+  trap.on('connect', (req, socket) => {
+    trapped.push({ method: 'CONNECT', url: req.url, login: !!req.headers['proxy-authorization'] });
+    socket.on('error', () => {});
+    socket.destroy();
+  });
+  const trapPort = await listen(trap);
+  t.after(() => {
+    trap.closeAllConnections();
+    return new Promise((resolve) => trap.close(resolve));
+  });
+  const body = Buffer.alloc(64 * 1024, 7);
+  const server = http.createServer((req, res) => {
+    res.writeHead(200, { 'Content-Length': body.length });
+    res.end(req.method === 'HEAD' ? undefined : body);
+  });
+  const port = await listen(server);
+  t.after(() => {
+    server.closeAllConnections();
+    return new Promise((resolve) => server.close(resolve));
+  });
+  const { home, downloads } = await scratch(t);
+  const trapUrl = 'http://127.0.0.1:' + trapPort;
+  const { call } = await startEngine(t, {
+    HOME: home,
+    DOWNLOAD_DIR: downloads,
+    FLUX_TOTAL_LIMIT: '1',
+    FLUX_MAX_RETRIES: '0',
+    all_proxy: trapUrl,
+    http_proxy: trapUrl,
+    ALL_PROXY: trapUrl,
+    HTTP_PROXY: trapUrl,
+  });
+  await call('/system/speed-limit', 'POST', { limit: '20M' });
+  const { body: job } = await call('/downloads', 'POST', { url: `http://127.0.0.1:${port}/files/plain.bin` });
+  const [done] = await jobsDone(call, [job.id], 'The download did not finish', 20000);
+  assert.equal(done.status, 'completed', done.error);
+  assert.deepEqual(await readFile(done.outputPath), body);
+  const transfers = trapped.filter((r) => r.method !== 'HEAD' || r.login);
+  assert.deepEqual(transfers, [], 'the transfer, and the gate login, did not go to the proxy named in the environment');
 });
 
 test('version 3 state loads with the total off; the choice is saved as version 4 and can be fixed', async (t) => {

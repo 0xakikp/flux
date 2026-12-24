@@ -22,13 +22,14 @@ export function protectedFolders(accountHome: string): string[] {
   return ['flux-downloads', 'kelex-downloads', '.flux', '.kelex'].map((name) => join(accountHome, name));
 }
 
-/** Resolves symbolic links in the part of `path` that exists, so /tmp and /private/tmp compare equal. */
+/** Resolves symbolic links in the part of `path` that exists, so /tmp and /private/tmp compare equal.
+ * The native realpath also gives the name's case as stored, which the JavaScript one keeps as typed. */
 function real(path: string): string {
   let head = path;
   const tail: string[] = [];
   for (;;) {
     try {
-      return join(realpathSync(head), ...tail.reverse());
+      return join(realpathSync.native(head), ...tail.reverse());
     } catch {
       const parent = dirname(head);
       if (parent === head) return path;
@@ -38,8 +39,10 @@ function real(path: string): string {
   }
 }
 
+// macOS and Windows volumes ignore case by default: /Users/Owner/Kelex-Downloads is the real folder.
+const fold = (path: string) => (process.platform === 'darwin' || process.platform === 'win32' ? path.toLowerCase() : path);
 const inside = (path: string, folder: string) => {
-  const rel = relative(folder, path);
+  const rel = relative(fold(folder), fold(path));
   return rel === '' || (!rel.startsWith('..') && !isAbsolute(rel));
 };
 
@@ -48,13 +51,19 @@ export function isolationProblem(s: Surroundings): string | undefined {
   if (s.isolated !== '1') return undefined;
   const home = real(s.home);
   const account = real(s.accountHome);
-  if (home === account)
+  if (fold(home) === fold(account))
     return `HOME is your real home folder (${s.home}). Set HOME to a scratch folder for development and test runs.`;
   if (!s.downloadDir) return 'Set DOWNLOAD_DIR (or FLUX_DOWNLOAD_DIR) to a scratch folder for development and test runs.';
   const downloads = real(s.downloadDir);
-  for (const folder of protectedFolders(account).map(real))
+  // The download folder is what the file routes may list and delete in, so it may not be the real
+  // home either, or hold the real FLUX data.
+  if (fold(downloads) === fold(account))
+    return `DOWNLOAD_DIR is your real home folder (${s.downloadDir}). Set it to a scratch folder.`;
+  for (const folder of protectedFolders(account).map(real)) {
     if (inside(downloads, folder) || inside(home, folder))
       return `${inside(home, folder) ? 'HOME' : 'DOWNLOAD_DIR'} is inside your real FLUX data (${folder}).`;
+    if (inside(folder, downloads)) return `DOWNLOAD_DIR (${s.downloadDir}) contains your real FLUX data (${folder}).`;
+  }
   return undefined;
 }
 
