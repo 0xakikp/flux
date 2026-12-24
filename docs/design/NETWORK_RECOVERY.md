@@ -142,7 +142,7 @@ The file is written back as version 5 on the next save. `launch.test.mjs` checks
 - **A media download whose route is not `http://`** (Tor, SOCKS5, HTTPS) goes through the engine's loopback gate, which chains to that route and is an `http://` proxy that FFmpeg uses too. The gate holds nothing back here: the transfer keeps its own speed limit, as without the gate. A web download that turns out to be a media page gets the same when the video extractor takes over.
 - **A route the gate cannot chain** (SOCKS4, for example) stops a media download before anything is sent, with a message that says why and which routes work. It is not retried.
 - **With any route, only streams that a proxy can carry are picked:** HTTP and HTTPS, HLS, DASH, HDS, Smooth Streaming and MHTML. RTMP, RTSP, MMS and kinds yt-dlp may add later are left out. When nothing else matches, the error says so.
-- **yt-dlp is not updated for a transfer with a route.** That update comes from GitHub over a direct connection. A transfer without a route still updates it.
+- **yt-dlp is not updated for a transfer with a route.** That update comes from GitHub over a direct connection. The log says so; Check for updates in Settings › Transfers, or a transfer without a route, still updates it.
 
 **Checked (2026-12-24):** `media-route.test.mjs` runs a live HLS stream through a loopback SOCKS5 proxy standing in for Tor, and checks that every request the source receives, FFmpeg's included, came from a connection the proxy opened. `resume-integrity.test.mjs` cuts a SOCKS route mid-transfer: the source receives nothing while it is down, and the transfer continues its partial file through it afterwards.
 
