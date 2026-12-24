@@ -36,6 +36,7 @@ The engine listens on loopback only, answers only requests addressed to this mac
 
 ## Fixed in 3.0 development
 
+- Every list request carried each transfer's speed history, over half of its bytes, and the whole state file was rewritten every second while anything moved (241.5 MB in 30 s at 10,000 records). Lists now leave the history out, and progress alone is saved every 15 s (16.1 MB in the same test).
 - Killing or crashing the engine left curl, yt-dlp and the FFmpeg they start running, and cancelling a video could leave FFmpeg behind. Each tool now runs in a process group of its own, a cancel stops the whole group, and a watchdog stops every remaining group when the engine ends in any way.
 - With `FLUX_TOR_DEFAULT` on, a download could not opt out of Tor and every torrent was refused. An explicit choice now wins, torrents do not take the default, and the default can be set in Settings.
 - Transfers at once, automatic retries and the Tor default could be set only with environment variables, before the engine started. They are now in Settings, apply at once and are kept across restarts.

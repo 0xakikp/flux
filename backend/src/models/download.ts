@@ -79,3 +79,9 @@ export interface DownloadUpdateInput {
   error?: string;
   outputPath?: string;
 }
+
+/** A transfer as lists show it: everything except the speed histories, which only the inspector draws. */
+export function listed(download: Download): Omit<Download, 'speedHistory' | 'uploadHistory'> {
+  const { speedHistory: _speed, uploadHistory: _upload, ...rest } = download;
+  return rest;
+}
