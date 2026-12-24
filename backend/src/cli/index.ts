@@ -431,8 +431,8 @@ creds
   });
 
 creds
-  .command('set <domain> <username> <password>')
-  .description('Save credentials for a domain')
+  .command('set <domain> <username> [password]')
+  .description('Save credentials for a domain (asks for the password, or reads it from standard input)')
   .action(async (domain, username, password) => {
     await ensureBackend();
     await setCredential(domain, username, password);
