@@ -70,7 +70,7 @@ export async function downloadRoutes(fastify: FastifyInstance) {
       cookiesFromBrowser: input.cookiesFromBrowser || env('DEFAULT_BROWSER'),
       proxy:
         input.proxy ||
-        (input.useTor || /^(1|true|yes)$/i.test(env('TOR_DEFAULT') || '')
+        ((input.useTor ?? downloadManager.settings().torDefault)
           ? downloadManager.getTorProxy()
           : undefined),
     };

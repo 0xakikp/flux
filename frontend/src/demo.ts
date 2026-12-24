@@ -4,6 +4,7 @@
 // ?demo=1000, ?demo=empty or ?demo=offline. Add &live=0 to freeze progress.
 // Nothing here talks to an engine.
 import type { Config, Job, SystemInfo } from './downloads';
+import { formatRate, parseRate } from './rate';
 
 const params = typeof location === 'undefined' ? new URLSearchParams() : new URLSearchParams(location.search);
 export const demo: string | null =
@@ -271,7 +272,18 @@ export function subscribeDemo(fn: (list: Job[]) => void) {
 }
 
 export const demoSystem: SystemInfo = { disk: { total: 994.7e9, free: 312.4e9 } };
-export const demoConfig: Config = { downloadDir: '/Users/demo/Downloads/FLUX' };
+export const demoConfig: Config = {
+  downloadDir: '/Users/demo/Downloads/FLUX',
+  limitBps: 0,
+  uploadLimit: '1K',
+  highThroughput: true,
+  maxConcurrent: 5,
+  maxRetries: 3,
+  torDefault: false,
+  torProxy: 'socks5h://127.0.0.1:9050',
+  fixed: {},
+  ranges: { maxConcurrent: [1, 20], maxRetries: [0, 10] },
+};
 export const demoOnline = demo !== 'offline';
 
 function update(ids: string[], patch: (j: Job) => Partial<Job> | null) {
@@ -298,6 +310,18 @@ export async function demoRequest<T>(path: string, method: string, body?: unknow
   await new Promise((r) => setTimeout(r, 60));
   const route = path.replace(/^\/downloads\/?/, '');
   if (path === '/downloads' && method === 'GET') return { downloads: jobs } as T;
+  if (path === '/system/settings' && method === 'POST') {
+    const { limit, uploadLimit, ...rest } = body as Record<string, unknown>;
+    for (const [key, text] of [['limitBps', limit], ['uploadLimit', uploadLimit]] as const) {
+      if (typeof text !== 'string') continue;
+      const bps = parseRate(text || 'off', 'M');
+      if (bps === null) throw new Error('Use a limit such as 500K, 1.5M or off.');
+      if (key === 'limitBps') demoConfig.limitBps = bps;
+      else demoConfig.uploadLimit = formatRate(bps);
+    }
+    Object.assign(demoConfig, rest);
+    return { ...demoConfig } as T;
+  }
   if (route === 'batch') {
     const { action, ids } = body as { action: keyof typeof verbs; ids: string[] };
     return { updated: update(ids, verbs[action]), skipped: [] } as T;

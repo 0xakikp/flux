@@ -401,6 +401,8 @@ test('a browser extension pairs with a code, gets a limited token and can be dis
   assert.equal((await as('/api/v1/settings/credentials')).status, 403);
   assert.equal((await as('/api/v1/clients')).status, 403);
   assert.equal((await as('/api/v1/system/config')).status, 403);
+  const settingsChange = { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: '{"torDefault":true}' };
+  assert.equal((await as('/api/v1/system/settings', settingsChange)).status, 403, 'an extension cannot change settings');
   assert.equal((await as('/api/v1/downloads', {}, 'chrome-extension://someoneelseentirelyxxxxxxxxxxxx')).status, 401);
 
   const challenge = randomBytes(16).toString('hex');

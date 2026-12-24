@@ -11,6 +11,15 @@ import { downloadRoot, env, partialPrefix, stateDir, stateDirNames } from '../ut
 import { readJsonState, writeJsonDurably } from '../utils/durable.js';
 import { quarantine } from '../utils/quarantine.js';
 import { parseRate } from '../utils/rate.js';
+import {
+  effectiveSettings,
+  fixedSettings,
+  settingDefaults,
+  settingValue,
+  storedSettings,
+  type EngineSettings,
+  type SettingName,
+} from '../utils/settings.js';
 import type { BrowserCookie, Download, DownloadCreateInput } from '../models/download.js';
 import { broadcastProgress, broadcastRemoved } from '../websocket/progress.js';
 import { resolveBinary } from '../utils/dependencies.js';
@@ -64,13 +73,25 @@ export function probeTcp(proxyUrl: string, timeoutMs = 3000): Promise<boolean> {
 
 const DEFAULT_DOWNLOAD_DIR = downloadRoot();
 const DOWNLOAD_DIR = DEFAULT_DOWNLOAD_DIR;
-const MAX_CONCURRENT = Number(process.env.MAX_CONCURRENT) || 5;
 const STATE_DIR = stateDir(DOWNLOAD_DIR);
 const THUMB_DIR = join(STATE_DIR, 'thumbnails');
 const torrentFile = (id: string) => join(STATE_DIR, 'torrents', basename(id) + '.torrent');
 const previewVideo = /\.(mp4|m4v|mkv|avi|mov|webm|flv)$/i;
 const previewImage = /\.(png|jpe?g|gif|webp|avif|bmp|tiff?)$/i;
 const STATE_FILE = join(STATE_DIR, 'state.json');
+// 1: the queue and transfer limits. 2: adds `settings` (concurrency, retries, Tor default).
+// Version 1 files load as they are, with default settings.
+const STATE_VERSION = 2;
+
+/** A setting that cannot be changed, with the HTTP status that says why. */
+export class SettingError extends Error {
+  constructor(
+    message: string,
+    readonly status: 400 | 409,
+  ) {
+    super(message);
+  }
+}
 
 function getCategoryFolder(filename: string, type: string, category?: string): string {
   if (category && category !== 'General') return category;
@@ -163,13 +184,44 @@ class DownloadManager {
   private highThroughput = true;
   private uploadLimit: string = env('MAX_UPLOAD') || '1K';
   private speedLimitBps = 0; // 0 = unlimited
-  private maxRetries = Math.max(0, Number(env('MAX_RETRIES') ?? 3));
   // socks5h: names resolve through Tor, so DNS lookups do not leak outside it.
   private torProxy = env('TOR_PROXY') || 'socks5h://127.0.0.1:9050';
-  private torDefault = /^(1|true|yes)$/i.test(env('TOR_DEFAULT') || '');
+  // Settings chosen in the app and saved with the queue. A variable in `fixed` overrides one.
+  private stored: EngineSettings = { ...settingDefaults };
+  private readonly fixed = fixedSettings();
 
   getTorProxy(): string {
     return this.torProxy;
+  }
+
+  /** The settings in effect. */
+  settings(): EngineSettings {
+    return effectiveSettings(this.stored, this.fixed);
+  }
+
+  /** Settings fixed by an environment variable, with the variable's name. */
+  fixedSettings() {
+    return this.fixed;
+  }
+
+  /**
+   * Stores new settings. Throws, changing nothing, if a value is out of range or the setting is
+   * fixed by an environment variable.
+   */
+  updateSettings(patch: Partial<EngineSettings>) {
+    const next = { ...this.stored };
+    for (const [name, raw] of Object.entries(patch) as [SettingName, unknown][]) {
+      if (raw === undefined) continue;
+      const fixed = this.fixed[name];
+      if (fixed) throw new SettingError(name + ' is set by ' + fixed.variable + '. Remove that variable to change it here.', 409);
+      const value = settingValue(name, raw);
+      if (value === undefined) throw new SettingError('Invalid value for ' + name + '.', 400);
+      (next as Record<SettingName, unknown>)[name] = value;
+    }
+    this.stored = next;
+    this.saveState();
+    // More transfers may start now.
+    this.processQueue();
   }
 
   private appendLog(id: string, chunk: string) {
@@ -229,6 +281,9 @@ class DownloadManager {
     try {
       const parsed = await readJsonState<any>(STATE_FILE, (details, message) => logger.error(details, message));
       if (!parsed) return;
+      if (typeof parsed.version === 'number' && parsed.version > STATE_VERSION)
+        logger.warn({ version: parsed.version }, 'The queue was saved by a newer FLUX; unknown fields are dropped on save');
+      this.stored = storedSettings(parsed.settings);
       if (typeof parsed.highThroughput === 'boolean') this.highThroughput = parsed.highThroughput;
       if (typeof parsed.uploadLimit === 'string') this.uploadLimit = parsed.uploadLimit;
       if (Number.isSafeInteger(parsed.speedLimitBps) && parsed.speedLimitBps >= 0)
@@ -285,6 +340,8 @@ class DownloadManager {
     this.dirty = false;
     try {
       const data = {
+        version: STATE_VERSION,
+        settings: this.stored,
         downloads: this.getAll(),
         speedLimitBps: this.speedLimitBps,
         uploadLimit: this.uploadLimit,
@@ -318,7 +375,7 @@ class DownloadManager {
 
   private processQueue() {
     if (this.stopping || !this.loaded) return;
-    while (this.attempts.size < MAX_CONCURRENT) {
+    while (this.attempts.size < this.settings().maxConcurrent) {
       const index = this.queue.findIndex(
         (id) => !this.attempts.has(id) && (this.retryAt.get(id) || 0) <= Date.now(),
       );
@@ -374,12 +431,14 @@ class DownloadManager {
       url.protocol === 'magnet:' && !importedId
         ? 'magnet'
         : input.type || (customizeMedia ? 'youtube' : inferType(url));
-    const tor = input.useTor || this.torDefault;
-    if ((type === 'torrent' || type === 'magnet') && (tor || /^socks/i.test(input.proxy || '')))
+    const torrentType = type === 'torrent' || type === 'magnet';
+    // An explicit choice wins; the default covers downloads that do not say (the extension, the
+    // CLI). Torrents never take the default: aria2 cannot carry peer traffic through Tor.
+    const tor = input.useTor ?? (!torrentType && this.settings().torDefault);
+    if (torrentType && (tor || /^socks/i.test(input.proxy || '')))
       throw new Error(
         tor
-          ? 'Torrents cannot go through Tor: peer traffic would leave Tor. Turn Tor off for this download' +
-            (this.torDefault ? ' (FLUX_TOR_DEFAULT is on).' : '.')
+          ? 'Torrents cannot go through Tor: peer traffic would leave Tor. Turn Tor off for this download.'
           : 'Torrents cannot use a SOCKS proxy: aria2 does not route peer traffic through one.',
       );
     let name =
@@ -631,7 +690,7 @@ class DownloadManager {
         download.useTor = true;
         this.scheduleRetry(download, reason, 1000);
       } else if (!controller.signal.aborted) {
-        if (!permanent.test(reason) && (download.retries || 0) < this.maxRetries) {
+        if (!permanent.test(reason) && (download.retries || 0) < this.settings().maxRetries) {
           download.retries = (download.retries || 0) + 1;
           this.scheduleRetry(download, reason, Math.min(30000, 2000 * 2 ** (download.retries - 1)));
           if (timeout.test(reason) && download.type === 'youtube' && !download.proxy)

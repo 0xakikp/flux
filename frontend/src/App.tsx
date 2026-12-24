@@ -37,7 +37,9 @@ import {
   Trash2,
   X,
 } from 'lucide-react';
-import { AddDownload, Integration, RemoveTransfers, Settings, TorrentLimits } from './Dialogs';
+import { AddDownload, Integration, RemoveTransfers, TorrentLimits } from './Dialogs';
+import { SettingsPage } from './SettingsPage';
+import type { SettingsSection } from './settingsModel';
 import { TransferMenu, type MenuAction } from './TransferMenu';
 import { TransferPane } from './TransferPane';
 import ActivityCards from './Activity';
@@ -80,8 +82,15 @@ import './App.css';
 const mac = /Mac|iPhone|iPad/.test(navigator.platform);
 
 function App() {
-  const [workspace,setWorkspace]=useState<'Downloads'|'Media Studio'>('Downloads');
+  const [workspace,setWorkspace]=useState<'Downloads'|'Media Studio'|'Settings'>('Downloads');
   const studio=workspace==='Media Studio';
+  // The queue, its toolbar, search and inspector belong to Downloads alone.
+  const downloadsShown = workspace === 'Downloads';
+  const [settingsSection, setSettingsSection] = useState<SettingsSection>('Transfers');
+  function openSettings(section?: SettingsSection) {
+    if (section) setSettingsSection(section);
+    setWorkspace('Settings');
+  }
   const [studioVisited,setStudioVisited]=useState(false);
   const [studioSource,setStudioSource]=useState<Job>();
   const [shortLink,setShortLink]=useState(false);
@@ -136,7 +145,7 @@ function App() {
   const [filters, setFilters] = useState(false);
   const [fileType, setFileType] = useState('all');
   const [reviewSource, setReviewSource] = useState<Job | null>(null);
-  const [modal, setModal] = useState<'add' | 'settings' | 'extension' | 'layout' | 'about' | null>(null);
+  const [modal, setModal] = useState<'add' | 'extension' | 'layout' | 'about' | null>(null);
   const [palette, setPalette] = useState(false);
   // A transfer picked in the palette: scrolled into view and focused once the list shows it.
   const [revealId, setRevealId] = useState('');
@@ -239,7 +248,7 @@ function App() {
         setModal('add');
       } else if (command && key === ',') {
         e.preventDefault();
-        setModal('settings');
+        openSettings();
       } else if (command && key === '1') {
         e.preventDefault();
         setWorkspace('Downloads');
@@ -469,7 +478,7 @@ function App() {
       });
   }
   const queueShortcut = useEffectEvent((event: KeyboardEvent) => {
-    if (studio || menu || event.defaultPrevented || document.querySelector('dialog[open]')) return;
+    if (!downloadsShown || menu || event.defaultPrevented || document.querySelector('dialog[open]')) return;
     if (filters && event.key === 'Escape') return;
     if (
       inspecting &&
@@ -664,6 +673,7 @@ function App() {
       canReveal: isTauri,
       newDownload: () => setModal('add'),
       open: (dialog) => setModal(dialog),
+      openSettings,
       goDownloads: () => setWorkspace('Downloads'),
       goStudio: () => openStudio(),
       focusSearch: () => {
@@ -696,7 +706,7 @@ function App() {
   useNativeMenu(
     () => {
       const actions = queueActions(jobs);
-      const current = !studio && isTauri && detailJob?.status === 'completed' ? detailJob : undefined;
+      const current = downloadsShown && isTauri && detailJob?.status === 'completed' ? detailJob : undefined;
       return {
         blocked: Boolean(modal || palette || deletion || limitJob),
         workspace,
@@ -721,7 +731,7 @@ function App() {
           field.matches('textarea, input:not([type="checkbox"]):not([type="radio"]):not([type="range"])')
         )
           field.select();
-        else if (!studio && !document.querySelector('dialog[open]') && items.length) selection.selectAll(true);
+        else if (downloadsShown && !document.querySelector('dialog[open]') && items.length) selection.selectAll(true);
         return;
       }
       if (document.querySelector('dialog[open]')) return;
@@ -735,7 +745,7 @@ function App() {
   return (
     <div
       className={
-        'shell' + (studio ? ' studio-shell' : '') + (!studio && inspecting ? ' inspecting' : '')
+        'shell' + (studio ? ' studio-shell' : '') + (downloadsShown && inspecting ? ' inspecting' : '')
       }
       style={
         {
@@ -758,7 +768,7 @@ function App() {
           </div>
           <nav className="workspace-switch" aria-label="Workspaces">
             <button
-              aria-current={!studio ? 'page' : undefined}
+              aria-current={downloadsShown ? 'page' : undefined}
               onClick={() => setWorkspace('Downloads')}
             >
               <ArrowDownToLine size={14} />
@@ -770,7 +780,7 @@ function App() {
             </button>
           </nav>
           <div className="topbar-spacer" data-tauri-drag-region={isMacDesktop || undefined} />
-          {!studio && (
+          {downloadsShown && (
             <div className={'search' + (query ? ' has-query' : '')}>
               <Search size={14} />
               <input
@@ -838,13 +848,18 @@ function App() {
             >
               <Puzzle size={16} />
             </button>
-            <button aria-label="Settings" title="Settings" onClick={() => setModal('settings')}>
+            <button
+              aria-label="Settings"
+              title="Settings"
+              aria-current={workspace === 'Settings' ? 'page' : undefined}
+              onClick={() => openSettings()}
+            >
               <Settings2 size={16} />
             </button>
           </div>
         </div>
       </header>
-      <main className="downloads" hidden={studio}>
+      <main className="downloads" hidden={!downloadsShown}>
         <div className="downloads-column">
           <h1 className="sr">Downloads</h1>
           {legacyVersion && online && (
@@ -1211,6 +1226,20 @@ function App() {
           showJob={showAdded}
         />
       )}
+      {workspace === 'Settings' && (
+        <SettingsPage
+          section={settingsSection}
+          setSection={setSettingsSection}
+          config={config}
+          setConfig={setConfig}
+          tor={tor}
+          theme={theme}
+          setTheme={setTheme}
+          layout={layout}
+          change={change}
+          open={setModal}
+        />
+      )}
       {menu && menuJob && <TransferMenu x={menu.x} y={menu.y} close={closeMenu} actions={menuActions} />}
       {modal === 'add' && (
         <AddDownload
@@ -1225,6 +1254,7 @@ function App() {
           }}
           notify={notify}
           tor={tor}
+          torDefault={config?.torDefault ?? false}
           canImport={canImport}
         />
       )}
@@ -1245,18 +1275,6 @@ function App() {
         />
       )}
       {limitJob && <TorrentLimits job={limitJob} close={() => setLimitJob(null)} notify={notify} />}
-      {modal === 'settings' && (
-        <Settings
-          close={() => setModal(null)}
-          about={() => setModal('about')}
-          notify={notify}
-          config={config}
-          tor={tor}
-          saved={(v, highThroughput, uploadLimit) =>
-            config && setConfig({ ...config, limitBps: v, highThroughput, uploadLimit })
-          }
-        />
-      )}
       {modal === 'extension' && <Integration close={() => setModal(null)} />}
       {modal === 'about' && <AboutDialog close={() => setModal(null)} />}
       {palette && (
@@ -1275,7 +1293,7 @@ function App() {
         {layout.showTor && (
           <button
             className="tor-state"
-            onClick={() => setModal('settings')}
+            onClick={() => openSettings('Privacy')}
             title={
               'Configured Tor proxy port: ' +
               torLabel +
@@ -1331,7 +1349,7 @@ function App() {
             )}
           </span>
         )}
-        {!studio && (
+        {downloadsShown && (
           <button
             className="graphs-toggle"
             aria-expanded={layout.graphsOpen}

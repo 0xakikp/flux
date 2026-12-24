@@ -23,7 +23,7 @@ Folder and file listings, disk-usage scans and file deletion skip both `.flux` a
 
 ### Environment
 
-Every `KELEX_*` variable has a `FLUX_*` equivalent. `FLUX_*` wins, and `KELEX_*` still works on its own: `PORT`, `HOST`, `DEFAULT_BROWSER`, `TOR_DEFAULT`, `TOR_PROXY`, `MAX_UPLOAD`, `MAX_RETRIES`, `SEED_TIME`, `DESKTOP_PIPE`. `FLUX_DOWNLOAD_DIR` is preferred over `DOWNLOAD_DIR`, which still works. In the web UI, `VITE_FLUX_API` and `VITE_FLUX_DEMO` are preferred over their `VITE_KELEX_*` forms.
+Every `KELEX_*` variable has a `FLUX_*` equivalent. `FLUX_*` wins, and `KELEX_*` still works on its own: `PORT`, `HOST`, `DEFAULT_BROWSER`, `TOR_DEFAULT`, `TOR_PROXY`, `MAX_UPLOAD`, `MAX_RETRIES`, `MAX_CONCURRENT`, `SEED_TIME`, `DESKTOP_PIPE`. `FLUX_DOWNLOAD_DIR` is preferred over `DOWNLOAD_DIR`, and `FLUX_MAX_CONCURRENT` over the unprefixed `MAX_CONCURRENT`; both older names still work. In the web UI, `VITE_FLUX_API` and `VITE_FLUX_DEMO` are preferred over their `VITE_KELEX_*` forms.
 
 ### Process boundaries
 
@@ -95,7 +95,7 @@ npm packages are `flux-app` (root, private), `flux-engine` (private), `flux-desk
 1. **Desktop app.** Install `FLUX Desktop.app`, then move `Kelex.app` to the Trash. Both share a bundle identifier, so keeping both confuses Launch Services. Your queue, history, layout, theme, credentials and RSS rules carry over: the engine finds `~/kelex-downloads/.kelex`, and the WebView storage is keyed by the unchanged identifier.
 2. **Browser extension.** Loaded unpacked from the repository folder, so it updates with the repository: reload it on `chrome://extensions`, open it once and choose **Connect to FLUX**, then allow the code in FLUX. The 3.0 engine requires a token on every request, so an extension that is not reloaded and paired cannot send links.
 3. **CLI.** Run `./install.sh` again to add `flx`. Existing `kelex` links keep working. An engine started by an older CLI does not use tokens: stop it (`flx server stop`) so FLUX can start the current one. The app refuses to connect to it and says so.
-4. **What the 3.0 engine changes on first start.** Nothing is moved or rewritten. It creates `engine-token` (and `clients.json` once a browser pairs) in `~/.kelex`, or in `~/.flux` on a new install. It makes the state folder and its files owner-only (0700 and 0600), and keeps a `.bak` copy of each state file as the last good version.
+4. **What the 3.0 engine changes on first start.** Nothing is moved or rewritten. It creates `engine-token` (and `clients.json` once a browser pairs) in `~/.kelex`, or in `~/.flux` on a new install. It makes the state folder and its files owner-only (0700 and 0600), and keeps a `.bak` copy of each state file as the last good version. The first save writes `state.json` as version 2, which adds a `settings` entry holding the defaults; the queue, history and limits stay as they were (`settings.test.mjs` checks this on a synthetic version 1 file). An older engine ignores that entry and drops it when it next saves, so after a downgrade the settings return to their defaults.
 5. **Renaming the repository folder.** Not required. If you do rename the local folder (for example to `~/flux`), the unpacked extension gets a new ID (Chrome derives it from the path). Load it again from the new path; its popup settings start fresh. Also re-run `./install.sh`, because the CLI links point to the old path.
 
 ## Verification

@@ -153,25 +153,7 @@ export function LayoutDialog({
       />
       <div {...tabPanel(tabs, tab)} className="layout-options">
         {tab === 'Appearance' && (
-          <div className="theme-grid" role="radiogroup" aria-label="Theme">
-            {themes.map((t) => (
-              <button
-                key={t.id}
-                role="radio"
-                aria-checked={theme === t.id}
-                className="theme-choice"
-                onClick={() => setTheme(t.id)}
-              >
-                <span className={'theme-swatch ' + t.id} aria-hidden="true">
-                  <i />
-                  <i />
-                  <i />
-                </span>
-                <strong>{t.name}</strong>
-                <small>{t.note}</small>
-              </button>
-            ))}
-          </div>
+          <ThemePicker theme={theme} setTheme={setTheme} />
         )}
         {tab === 'Window' && (
           <>
@@ -215,19 +197,7 @@ export function LayoutDialog({
           <>
             <div className="layout-density">
               <span>Density</span>
-              <div className="segmented" role="radiogroup" aria-label="Queue density">
-                {(Object.keys(densities) as Density[]).map((name) => (
-                  <button
-                    key={name}
-                    role="radio"
-                    aria-checked={densityOf(layout) === name}
-                    onClick={() => change({ ...densities[name] })}
-                  >
-                    {name[0].toUpperCase() + name.slice(1)}
-                  </button>
-                ))}
-              </div>
-              {densityOf(layout) === 'custom' && <small>Custom</small>}
+              <DensityPicker layout={layout} change={change} />
             </div>
             <OrderList
               order={layout.columns}
@@ -332,5 +302,51 @@ export function LayoutDialog({
         </button>
       </div>
     </Modal>
+  );
+}
+
+/** The four themes as a radio group. Also on the Settings page. */
+export function ThemePicker({ theme, setTheme }: { theme: Theme; setTheme: (theme: Theme) => void }) {
+  return (
+    <div className="theme-grid" role="radiogroup" aria-label="Theme">
+      {themes.map((t) => (
+        <button
+          key={t.id}
+          role="radio"
+          aria-checked={theme === t.id}
+          className="theme-choice"
+          onClick={() => setTheme(t.id)}
+        >
+          <span className={'theme-swatch ' + t.id} aria-hidden="true">
+            <i />
+            <i />
+            <i />
+          </span>
+          <strong>{t.name}</strong>
+          <small>{t.note}</small>
+        </button>
+      ))}
+    </div>
+  );
+}
+
+/** Density presets as a radio group, with "Custom" when the values match none. */
+export function DensityPicker({ layout, change }: { layout: Layout; change: (patch: Partial<Layout>) => void }) {
+  return (
+    <>
+      <div className="segmented" role="radiogroup" aria-label="Queue density">
+        {(Object.keys(densities) as Density[]).map((name) => (
+          <button
+            key={name}
+            role="radio"
+            aria-checked={densityOf(layout) === name}
+            onClick={() => change({ ...densities[name] })}
+          >
+            {name[0].toUpperCase() + name.slice(1)}
+          </button>
+        ))}
+      </div>
+      {densityOf(layout) === 'custom' && <small>Custom</small>}
+    </>
   );
 }

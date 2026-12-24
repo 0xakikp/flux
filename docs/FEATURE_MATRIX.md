@@ -25,6 +25,8 @@ What FLUX does today, on which surface, and how it is verified. Updated 2026-12-
 | Per-torrent download and upload limits | ✅ | — | — | `torrents.test.mjs` |
 | Global speed and upload limit, bandwidth mode | ✅ | ◐ speed only | — | `rate.test.*`, `torrents.test.mjs` |
 | Tor routing (`socks5h`; refused for torrents) | ✅ | ✅ | — | `security.test.mjs` (torrent refusal); the `socks5h` default is not covered by a test |
+| Tor for new downloads by default (an explicit choice wins; torrents never take it) | ✅ | ✅ (engine default) | ✅ (engine default) | `settings.test.mjs` at the engine; New download checked in the browser |
+| Transfers at once and automatic retries, changed while running | ✅ | — | — | `settings.test.mjs` (a raised limit starts a queued transfer at once) |
 | Engine log per transfer | ✅ | ✅ | — | Manual |
 | Recover after a restart (active transfers come back paused) | ✅ | ✅ | — | `torrents.test.mjs` restarts the engine and checks a paused torrent and its limits survive; recovery of transfers that were active at a crash is not covered by a test |
 
@@ -37,6 +39,7 @@ What FLUX does today, on which surface, and how it is verified. Updated 2026-12-
 | Extension pairing with a code; disconnect browsers | ✅ | `extension-handoff.test.mjs`; UI checked manually |
 | File routes confined to the download folder (links included) | ✅ | `security.test.mjs` |
 | Durable, owner-only state with a backup copy | ✅ | `security.test.mjs` |
+| Settings saved in the engine state (version 2); version 1 files upgrade in place; an environment variable fixes a setting | ✅ | `settings.test.mjs` (synthetic version 1 fixture, restart, 409 for fixed settings) |
 | macOS quarantine attribute on downloaded files | ◐ | Code only (`utils/quarantine.ts`); not covered by a test |
 | Existing KELEX folders, variables and preferences keep working | ✅ | `brand-migration.test.mjs`, `layout-model.test.ts` |
 | Child processes stop with the engine | ◐ aria2 yes; yt-dlp, curl and FFmpeg not yet | `security.test.mjs` (aria2) |
@@ -57,6 +60,7 @@ What FLUX does today, on which surface, and how it is verified. Updated 2026-12-
 | Keyboard: Shift+arrows extend a selection, ⌘O opens a finished file | ✅ | Shift+arrows checked in the browser and `rangeSelection.test.ts`; ⌘O is desktop-only, see below |
 | Screen reader grid semantics, one tab stop, announcements | ✅ | Checked in the DOM (roles, indexes, tab stops, live region), `announce.test.ts`; not yet tried with VoiceOver |
 | Real tabs with arrow keys (inspector, Appearance and layout, Graphs, Media Studio) | ✅ | Checked in the browser, `tabs.test.ts`; not yet tried with VoiceOver |
+| Settings workspace: Transfers, Speed, Privacy, Browser, Appearance; each section in FLUX Command | ✅ | Checked in the browser against the engine and in demo, 2026-12-24; read-only rows for fixed settings; older engines fall back to the speed-limit route |
 
 ## Programme features
 

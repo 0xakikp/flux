@@ -45,7 +45,7 @@ The bundle is named **FLUX Desktop**. A bare `FLUX.app` would collide with f.lux
 - **Details pane:** live speed history, the engine log, the source, the save location and file actions. In the desktop app, **Open** opens a finished file with its default app. FLUX never opens programs, scripts or installers; it offers **Show in folder** for those instead.
 - **Status bar:** engine and Tor state, download folder, total throughput and free disk space. **Graphs** opens resizable charts.
 - **Appearance and layout:** theme, density, columns, charts and pane sizes. Saved on this device.
-- **Engine settings:** speed and upload limits, bandwidth mode, and the video extractor. **About FLUX** shows the version of every installed component.
+- **Settings (⌘,):** a page with Transfers (transfers at once, automatic retries, the video extractor), Speed (download and upload limits, bandwidth mode), Privacy (Tor for new downloads), Browser (FLUX Capture) and Appearance. Changes apply at once and are kept by the engine. A setting fixed by an environment variable is shown read-only with the variable's name. **About FLUX** shows the version of every installed component.
 - **FLUX Command (⌘K):** type to run any action, switch workspace, view or theme, or find a transfer by name. ↵ shows the transfer; ⌘↵ pauses, resumes or retries it.
 
 | Keys | Action |
@@ -53,7 +53,7 @@ The bundle is named **FLUX Desktop**. A bare `FLUX.app` would collide with f.lux
 | ⌘K | Command palette |
 | ⌘N | New download |
 | ⌘F | Search transfers |
-| ⌘, | Engine settings |
+| ⌘, | Settings |
 | ⌘1 / ⌘2 | Downloads / Media Studio |
 | ↑ ↓ | Move through the queue |
 | Shift+↑ ↓ | Extend the selection |
@@ -96,7 +96,7 @@ flx --help                            # every command and option
 
 ## Pause, resume and recovery
 
-The queue is saved under the download folder (`<downloads>/.flux/state.json`, or `.kelex/` for installations from before 3.0).
+The queue and the engine settings are saved under the download folder (`<downloads>/.flux/state.json`, or `.kelex/` for installations from before 3.0).
 
 - Transfers that were running when the engine stopped come back paused and can be resumed.
 - aria2 control files and HTTP ranges resume partial files.
@@ -109,12 +109,12 @@ The queue is saved under the download folder (`<downloads>/.flux/state.json`, or
 | --- | --- | --- |
 | `FLUX_DOWNLOAD_DIR` (or `DOWNLOAD_DIR`) | `~/flux-downloads`; an existing `~/kelex-downloads` is kept | Where files and engine state live |
 | `FLUX_PORT` (or `PORT`) | `3001` | Engine port (loopback only) |
-| `MAX_CONCURRENT` | `5` | Simultaneous transfers |
-| `FLUX_MAX_RETRIES` | `3` | Automatic retries per failed transfer |
+| `FLUX_MAX_CONCURRENT` (or `MAX_CONCURRENT`) | `5` | Transfers at once. Fixes the setting |
+| `FLUX_MAX_RETRIES` | `3` | Automatic retries per failed transfer. Fixes the setting |
 | `FLUX_SEED_TIME` | `0` | Torrent seeding time in minutes |
-| `FLUX_MAX_UPLOAD` | `1K` | Torrent upload limit (aria2 format, e.g. `500K`) |
+| `FLUX_MAX_UPLOAD` | `1K` | Starting torrent upload limit (aria2 format, e.g. `500K`). A limit saved in Settings replaces it |
 | `FLUX_TOR_PROXY` | `socks5h://127.0.0.1:9050` | Tor SOCKS address. `socks5h` resolves names through Tor, so lookups do not leak |
-| `FLUX_TOR_DEFAULT` | off | `true` routes every file and video transfer through Tor. Torrents are refused while it is on, because aria2 cannot send peer traffic through Tor |
+| `FLUX_TOR_DEFAULT` | off | `true` routes new file and video transfers through Tor. Fixes the setting. Torrents do not take this default, because aria2 cannot send peer traffic through Tor |
 | `FLUX_AUTO_EXTRACT` | off | `true` unpacks downloaded archives next to them. Archives that contain links are left packed |
 | `FLUX_ALLOWED_ORIGINS` | none | Extra web origins allowed to call the engine, comma-separated (for example a dev server) |
 | `FLUX_TOKEN` | none | Use this token instead of `~/.flux/engine-token`. For tests and development; the app reads the file |

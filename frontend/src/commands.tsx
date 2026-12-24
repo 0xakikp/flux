@@ -30,20 +30,22 @@ import { densities, densityOf, type Density } from './layout-model';
 import type { Layout } from './layout-model';
 import { transferAction, type TransferAction } from './queueSelection';
 import { themes, type Theme } from './theme';
+import { sectionKeywords, settingsSections, type SettingsSection } from './settingsModel';
 
 const mac = typeof navigator !== 'undefined' && /Mac|iPhone|iPad/.test(navigator.platform);
 export const keys = (combo: string) => (mac ? '⌘' + combo : 'Ctrl ' + combo);
 
 export interface CommandContext {
   jobs: Job[];
-  workspace: 'Downloads' | 'Media Studio';
+  workspace: 'Downloads' | 'Media Studio' | 'Settings';
   theme: Theme;
   layout: Layout;
   views: string[];
   viewCounts: Record<string, number>;
   canReveal: boolean;
   newDownload(): void;
-  open(dialog: 'settings' | 'layout' | 'extension' | 'about'): void;
+  open(dialog: 'layout' | 'extension' | 'about'): void;
+  openSettings(section?: SettingsSection): void;
   goDownloads(): void;
   goStudio(): void;
   focusSearch(): void;
@@ -94,11 +96,20 @@ export function buildCommands(ctx: CommandContext): Command[] {
     { id: 'pane', group: 'Actions', label: layout.paneOpen ? 'Hide inspector' : 'Show inspector', keywords: 'activity details pane log', icon: <PanelBottom size={15} />, run: () => ctx.change({ paneOpen: !layout.paneOpen }) },
     { id: 'go-downloads', group: 'Go to', label: 'Downloads', hint: keys('1'), keywords: 'queue workspace', icon: <FolderDown size={15} />, checked: ctx.workspace === 'Downloads', run: ctx.goDownloads },
     { id: 'go-studio', group: 'Go to', label: 'Media Studio', hint: keys('2'), keywords: 'convert cut trim reframe video audio workspace', icon: <Clapperboard size={15} />, checked: ctx.workspace === 'Media Studio', run: ctx.goStudio },
-    { id: 'settings', group: 'Go to', label: 'Engine settings', hint: keys(','), keywords: 'preferences speed limit upload bandwidth tor folder', icon: <Settings2 size={15} />, run: () => ctx.open('settings') },
+    { id: 'settings', group: 'Go to', label: 'Settings', hint: keys(','), keywords: 'preferences options engine', icon: <Settings2 size={15} />, checked: ctx.workspace === 'Settings', run: () => ctx.openSettings() },
     { id: 'layout', group: 'Go to', label: 'Appearance and layout', keywords: 'columns density theme rows font', icon: <PanelsTopLeft size={15} />, run: () => ctx.open('layout') },
     { id: 'extension', group: 'Go to', label: 'Browser extension', keywords: 'capture chrome brave edge pair connect', icon: <Puzzle size={15} />, run: () => ctx.open('extension') },
     { id: 'about', group: 'Go to', label: 'About FLUX', keywords: 'version', icon: <Info size={15} />, run: () => ctx.open('about') },
   );
+  for (const section of settingsSections)
+    list.push({
+      id: 'settings-' + section.toLowerCase(),
+      group: 'Settings',
+      label: 'Settings: ' + section,
+      keywords: sectionKeywords[section],
+      icon: <Settings2 size={15} />,
+      run: () => ctx.openSettings(section),
+    });
   for (const view of ctx.views)
     list.push({
       id: 'view-' + view,

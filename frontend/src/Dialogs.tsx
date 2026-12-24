@@ -1,7 +1,6 @@
 import { useEffect, useId, useRef, useState, type ReactNode } from 'react';
 import {
   ArrowDownToLine,
-  Check,
   FolderOpen,
   Link2,
   Puzzle,
@@ -10,9 +9,8 @@ import {
   X,
 } from 'lucide-react';
 import { isTauri, jobPath, request, importTorrent } from './api';
-import { size, type Config, type Job } from './downloads';
+import { size, type Job } from './downloads';
 import { ConnectedBrowsers } from './Pairing';
-import { formatRate, parseRate } from './rate';
 
 export function Modal({
   title,
@@ -87,6 +85,7 @@ export function AddDownload({
   close,
   notify,
   tor,
+  torDefault,
   canImport,
   shortLink,
   canInspect,
@@ -94,6 +93,8 @@ export function AddDownload({
   source,
 }: DialogProps & {
   tor: boolean | null;
+  /** The engine's "Use Tor for new downloads" setting: the starting choice here. */
+  torDefault: boolean;
   shortLink?:boolean;
   canImport: boolean;
   canInspect: boolean;
@@ -109,7 +110,7 @@ export function AddDownload({
   const [torrent, setTorrent] = useState<File | null>(null);
   const [quality, setQuality] = useState('best');
   const [format, setFormat] = useState('');
-  const [route, setRoute] = useState(!!source?.useTor);
+  const [route, setRoute] = useState(source ? !!source.useTor : torDefault);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState('');
   const [result, setResult] = useState<{ key: string; info?: SourceInfo; error?: string }>();
@@ -195,7 +196,8 @@ export function AddDownload({
         type: info?.kind === 'video' ? 'youtube' : mode !== 'auto' ? mode : undefined,
         filename: info?.filename,
         sourceFormat: info?.qualities?.some((q) => q.value === quality) ? quality : undefined,
-        useTor: (route && !torrentLink) || undefined,
+        // Explicit either way, so the engine's default never overrides what is shown here.
+        useTor: torrentLink ? undefined : route,
         quality:
           (mode === 'auto' || mode === 'youtube') &&
           (quality === 'audio' || (!info && quality !== 'best'))
@@ -502,107 +504,6 @@ export function RemoveTransfers({
           {busy ? 'Removing…' : deleteFiles ? 'Remove and delete files' : 'Remove from queue'}
         </button>
       </footer>
-    </Modal>
-  );
-}
-
-export function Settings({
-  close,
-  about,
-  notify,
-  config,
-  tor,
-  saved,
-}: DialogProps & { about: () => void; config: Config | null; tor: boolean | null; saved: (limit: number,highThroughput?: boolean, uploadLimit?:string) => void }) {
-  const [updating, setUpdating] = useState(false);
-  const [fast,setFast] = useState(config?.highThroughput ?? true);
-  const storedUpload = parseRate(config?.uploadLimit ?? '1K', '');
-  const [uploadLimit, setUploadLimit] = useState(
-    storedUpload === null ? config?.uploadLimit || '1K' : formatRate(storedUpload),
-  );
-  const [limit, setLimit] = useState(formatRate(config?.limitBps || 0));
-  const [error, setError] = useState('');
-  const [busy, setBusy] = useState(false);
-  return (
-    <Modal title="Engine settings" icon={<SlidersHorizontal size={21} />} onClose={close}>
-      <form
-        onSubmit={async (e) => {
-          e.preventDefault();
-          // A bare number means MB/s in both fields; the engine gets an explicit unit.
-          const down = parseRate(limit || 'off', 'M');
-          const up = config?.uploadLimit === undefined ? 0 : parseRate(uploadLimit || 'off', 'M');
-          if (down === null || up === null) {
-            setError('Use a limit such as 500K, 1.5M or off.');
-            return;
-          }
-          setBusy(true);
-          try {
-            const result = await request<{ limitBps: number; highThroughput?:boolean; uploadLimit?:string }>('/system/speed-limit', 'POST', {
-              uploadLimit: config?.uploadLimit === undefined ? undefined : formatRate(up),
-              limit: formatRate(down),
-              highThroughput: config?.highThroughput === undefined ? undefined : fast,
-            });
-            saved(result.limitBps,result.highThroughput,result.uploadLimit);
-            notify('Transfer settings saved.');
-            close();
-          } catch (err) {
-            setError((err as Error).message);
-          } finally {
-            setBusy(false);
-          }
-        }}
-      >
-        <label>
-          Download folder
-          <input readOnly value={config?.downloadDir || 'Unavailable'} />
-        </label>
-        <label>
-          Speed limit per transfer
-          <input value={limit} onChange={(e) => setLimit(e.target.value)} />
-        </label>
-        {config?.uploadLimit !== undefined && <label>Torrent upload limit per transfer
-          <input value={uploadLimit} onChange={e=>setUploadLimit(e.target.value)} />
-        </label>}
-        <p className="hint">Use 500K, 1.5M, 2G or off; a number alone means MB/s. Applies when a transfer starts or resumes.</p>
-        {config?.highThroughput !== undefined && <label>Bandwidth mode
-          <select value={fast?'fast':'balanced'} onChange={e=>setFast(e.target.value==='fast')}>
-            <option value="fast">Maximize throughput</option><option value="balanced">Balanced</option>
-          </select>
-          <small className="hint">Up to 16 file connections or 8 stream fragments in parallel. Applies when a transfer starts or resumes.</small>
-        </label>}
-        <div className="option-line">
-          <span>Video extractor</span>
-          <button type="button" className="btn small" disabled={updating} onClick={async () => {
-            setUpdating(true); setError('');
-            try {
-              const result = await request<{ version: string }>('/system/extractor/update', 'POST');
-              notify('Video extractor is up to date (' + result.version + ').');
-            } catch (err) { setError((err as Error).message); }
-            finally { setUpdating(false); }
-          }}>{updating ? 'Checking…' : 'Check for updates'}</button>
-        </div>
-        <div className="option-line">
-          <span>Tor proxy</span>
-          <strong>{tor === null ? 'Unknown' : tor ? 'Available' : 'Offline'}</strong>
-        </div>
-        {error && (
-          <p className="form-error" role="alert">
-            {error}
-          </p>
-        )}
-        <footer>
-          <button className="btn about-link" type="button" onClick={about}>
-            About FLUX
-          </button>
-          <button className="btn" type="button" onClick={close}>
-            Cancel
-          </button>
-          <button className="btn primary" disabled={busy}>
-            <Check size={16} />
-            Save settings
-          </button>
-        </footer>
-      </form>
     </Modal>
   );
 }
