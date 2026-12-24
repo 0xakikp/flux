@@ -19,6 +19,8 @@ export default function QueueTable({
   visible,
   compact,
   narrow,
+  rowCount,
+  selecting,
 }: {
   scrollRef: RefObject<HTMLDivElement | null>;
   fileHeading: ReactNode;
@@ -28,7 +30,12 @@ export default function QueueTable({
   visible: Column[];
   compact: boolean;
   narrow: boolean;
+  /** Transfers in the list (not only the rendered window); 0 shows the empty state. */
+  rowCount: number;
+  selecting: boolean;
 }) {
+  // A grid only while there are rows: the empty state is ordinary content.
+  const isGrid = rowCount > 0;
   const minimum = compact ? { ...columnMinimum, name: 90, status: 74, actions: 49 } : columnMinimum;
   const keys: (Column | 'actions')[] = [...visible, 'actions'];
   const grid = useTracks(keys, minimum, layout.columnWeights);
@@ -40,17 +47,24 @@ export default function QueueTable({
     <div
       ref={scrollRef}
       className="queue-scroll"
-      role="region"
-      aria-label="Transfer list"
-      tabIndex={0}
+      role={isGrid ? 'grid' : 'region'}
+      aria-label="Transfers"
+      aria-rowcount={isGrid ? rowCount + 1 : undefined}
+      aria-colcount={isGrid ? visible.length + 1 : undefined}
+      aria-multiselectable={isGrid && selecting ? true : undefined}
+      tabIndex={-1}
       data-compact={compact}
       style={
         { '--queue-tracks': grid.tracks, '--queue-min-width': minimumWidth + 'px' } as CSSProperties
       }
     >
-      <div ref={grid.ref} className="row table-head">
+      <div ref={grid.ref} className="row table-head" role={isGrid ? 'row' : undefined} aria-rowindex={isGrid ? 1 : undefined}>
         {visible.map((key, i) => (
-          <div key={key} className={'column-title' + (key === 'name' ? ' file-heading' : '')}>
+          <div
+            key={key}
+            role={isGrid ? 'columnheader' : undefined}
+            className={'column-title' + (key === 'name' ? ' file-heading' : '')}
+          >
             {key === 'name' ? fileHeading : columnNames[key]}
 
             <ResizeHandle
@@ -63,7 +77,9 @@ export default function QueueTable({
             />
           </div>
         ))}
-        <span className="sr">Actions</span>
+        <span className="sr" role={isGrid ? 'columnheader' : undefined}>
+          Actions
+        </span>
       </div>
       {children}
     </div>

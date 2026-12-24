@@ -10,11 +10,12 @@ Ordered by what most improves FLUX for the person using it, then by risk. Status
 - Queue performance: memoized rows, windowing, batched updates, request deadlines.
 - Interface fixes from the audit: dialogs, selection, "Download again", inspector, limits, contrast.
 - FLUX Command (⌘K palette) and the missing shortcuts: ⌘F, ⌘,, ⌘1/⌘2, Space, ⌘⌫.
+- Accessible queue: grid semantics, one tab stop, focus return, announcements.
 
 ## Next
 
 1. **Native menus and the rest of the keyboard.** A macOS menu bar that lists every shortcut, Shift+arrows to extend a selection, and Enter or ⌘O to open a finished file.
-2. **Accessible queue.** Grid roles, roving focus (one tab stop for the list), live announcements for completions and failures, focus returned to the row after the inspector closes.
+2. **Accessibility follow-up.** Real tabs for the inspector, layout and chart switches (audit A5), and a pass with VoiceOver.
 3. **Settings workspace.** Replace the Engine settings dialog with a full page: transfers, bandwidth, Tor and proxy, browser extension, appearance, advanced (concurrency, retries and the download folder, which are environment-only today).
 4. **Engine control through aria2 RPC.** A real global speed limit that applies to running transfers, ordered restart, and seeding or dead magnets that no longer hold queue slots.
 5. **Process groups** so yt-dlp, curl and FFmpeg stop with the engine.

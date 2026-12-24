@@ -50,6 +50,8 @@ export const QueueRow = memo(function QueueRow({
   pendingRow,
   batchBusy,
   events,
+  index,
+  tabbable,
 }: {
   job: Job;
   columns: Column[];
@@ -64,7 +66,12 @@ export const QueueRow = memo(function QueueRow({
   pendingRow: boolean;
   batchBusy: boolean;
   events: RowEvents;
+  /** Position in the whole list, for aria-rowindex while rows are windowed. */
+  index: number;
+  /** The list's one tab stop (roving focus); other rows are reached with the arrow keys. */
+  tabbable: boolean;
 }) {
+  const tab = tabbable ? 0 : -1;
   const pct = Math.min(100, Math.max(0, job.progress || 0));
   const verb = transferAction(job);
   const Control = verb === 'pause' ? Pause : verb === 'retry' ? RotateCw : Play;
@@ -73,11 +80,12 @@ export const QueueRow = memo(function QueueRow({
   const total = job.size > 0 && job.status !== 'completed';
   const cells: Record<Column, ReactNode> = {
     name: (
-      <div className="selectable-file">
+      <div className="selectable-file" role="gridcell">
         {selecting && (
           <label className="row-check">
             <input
               type="checkbox"
+              tabIndex={tab}
               aria-label={'Select ' + job.filename}
               disabled={batchBusy}
               checked={selected}
@@ -93,6 +101,7 @@ export const QueueRow = memo(function QueueRow({
         )}
         <button
           className="file-cell"
+          tabIndex={tab}
           aria-controls={inspecting ? 'transfer-inspector' : undefined}
           aria-expanded={expanded}
           onClick={(e) => {
@@ -136,10 +145,11 @@ export const QueueRow = memo(function QueueRow({
     ),
     status: (
       <span
+        role="gridcell"
         className={'status ' + job.status}
         title={job.error ? diagnosis(job.error) : job.eta}
       >
-        <i />
+        <i aria-hidden="true" />
         {job.status === 'queued' && job.eta === 'Retrying'
           ? 'Retrying'
           : labels[job.status]}
@@ -147,6 +157,7 @@ export const QueueRow = memo(function QueueRow({
     ),
     received: (
       <span
+        role="gridcell"
         className="cell-num"
         title={
           (job.type === 'convert' ? 'Encoded ' : 'Downloaded ') +
@@ -158,15 +169,15 @@ export const QueueRow = memo(function QueueRow({
       </span>
     ),
     progress: (
-      <div className={'progress ' + job.status} title={pct.toFixed(1) + '%'}>
-        <div className="bar">
+      <div role="gridcell" className={'progress ' + job.status} title={pct.toFixed(1) + '%'}>
+        <div className="bar" aria-hidden="true">
           <i style={{ width: pct + '%' }} />
         </div>
         <span>{Math.round(pct)}%</span>
       </div>
     ),
     speed: (
-      <span className="cell-num queue-speed" aria-label="Transfer speed">
+      <span role="gridcell" className="cell-num queue-speed">
         {isTorrent(job) && isActive(job) ? (
           <span title="Download and upload rates">
             {job.status === 'seeding' ? '' : speed(job.speed)}
@@ -185,7 +196,9 @@ export const QueueRow = memo(function QueueRow({
       </span>
     ),
     eta: (
-      <span className="cell-num">{left || <span className="cell-empty">—</span>}</span>
+      <span role="gridcell" className="cell-num">
+        {left || <span className="cell-empty">—</span>}
+      </span>
     ),
   };
   return (
@@ -196,6 +209,9 @@ export const QueueRow = memo(function QueueRow({
         (current ? ' inspected' : '')
       }
       key={job.id}
+      role="row"
+      aria-rowindex={index + 2}
+      aria-selected={selecting ? selected : undefined}
       data-job={job.id}
       onClick={(e) => {
         if ((e.target as Element).closest('button,input,label')) return;
@@ -223,10 +239,11 @@ export const QueueRow = memo(function QueueRow({
       {columns.map((k) => (
         <Fragment key={k}>{cells[k]}</Fragment>
       ))}
-      <div className="row-actions">
+      <div className="row-actions" role="gridcell">
         {verb && (
           <button
             className="icon-btn"
+            tabIndex={tab}
             title={verb[0].toUpperCase() + verb.slice(1)}
             aria-label={verb + ' ' + job.filename}
             disabled={pendingRow || batchBusy}
@@ -238,6 +255,7 @@ export const QueueRow = memo(function QueueRow({
         {job.status === 'completed' && isTauri && (
           <button
             className="icon-btn"
+            tabIndex={tab}
             title="Show in folder"
             aria-label={'Show ' + job.filename + ' in folder'}
             onClick={() => events.reveal(job)}
@@ -247,6 +265,7 @@ export const QueueRow = memo(function QueueRow({
         )}
         <button
           className="icon-btn"
+          tabIndex={tab}
           title="More actions"
           aria-label={'Actions for ' + job.filename}
           aria-haspopup="menu"

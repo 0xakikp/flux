@@ -5,7 +5,7 @@
 ## State
 
 - Branch `feat/kelex-next`, pushed. `main` is untouched at `359679e`; only the owner merges.
-- 56 automated tests pass (`HOME=$(mktemp -d) npm test`). Interface typecheck, lint and build are clean.
+- 57 automated tests pass (`HOME=$(mktemp -d) npm test`). Interface typecheck, lint and build are clean.
 - The owner has not yet reviewed the branch. Nothing is released.
 
 ## What the last session did
@@ -16,13 +16,14 @@
 4. One limit parser shared by the engine and the app; the CLI lists real video qualities and takes `--quality` and `--format`.
 5. Documentation: architecture, design system and decisions, feature matrix, roadmap, test and performance reports, release checklist.
 6. FLUX Command (`CommandPalette.tsx`, `commands.tsx`, `match.ts`) and the shortcuts ⌘F, ⌘,, ⌘1/⌘2, Space and ⌘⌫.
+7. Accessible queue: grid roles, one tab stop, focus return, announcements (`announce.ts`).
 
 ## Pick up here
 
 In order ([`ROADMAP.md`](ROADMAP.md) has the detail):
 
 1. **Native menus.** A Tauri menu bar listing the shortcuts that now exist (see the README table), plus Shift+arrows and Enter or ⌘O to open.
-2. **Accessible queue** (audit A1–A4). Windowing already uses fixed row heights; add `aria-rowindex` from the window start.
+2. **Accessibility follow-up:** real tabs (audit A5) and a VoiceOver pass.
 3. **Settings workspace** to replace the Engine settings dialog. Add its sections to FLUX Command (`commands.tsx`).
 4. **Engine:** lighter list payloads, aria2 RPC, process groups, Keychain.
 

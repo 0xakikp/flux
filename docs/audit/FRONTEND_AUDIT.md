@@ -37,7 +37,14 @@ The findings below describe the code at `7e922ae` and are kept as written. This 
 | A10: text below 11 px | Fixed: 10.5 px rules raised to 11 px | `App.css`, `Activity.css` |
 | A12: fixed `modal-heading` id | Fixed: `useId()` | `Dialogs.tsx` |
 | A13: missing keyboard paths | Mostly fixed: ⌘K palette, ⌘F, ⌘,, ⌘1/⌘2, Space, ⌘⌫ on the focused row. Shift+arrow ranges and Enter or ⌘O to open are still missing | `App.tsx`, `commands.tsx` |
-| A1–A8 | Open | |
+| A1: no table semantics | Fixed: `grid`, `row` with `aria-rowindex` (correct inside the window), `columnheader`, `gridcell`, `aria-rowcount`, `aria-multiselectable` | `QueueTable.tsx`, `QueueRow.tsx` |
+| A2: tab order explodes | Fixed: one row is the list's tab stop (the current row, or the first rendered one); arrows move between rows | `QueueRow.tsx`, `App.tsx` |
+| A3: focus lost after inspecting | Fixed: closing the inspector returns focus to its row | `App.tsx` |
+| A4: no live announcements | Fixed: finished and failed transfers are read politely, batched over 1.5 s; losing the engine is an alert; only a reconnection is announced | `announce.ts` |
+| A6: unlabeled progress bar | Fixed: the bar is hidden from assistive technology; the percentage beside it is read | `QueueRow.tsx` |
+| A7: `aria-label` on generic spans | Fixed: visually hidden text instead | `QueueRow.tsx`, `App.tsx` |
+| A8: dock label replaces its content | Fixed: the visible filename and status are the name; the action is a description | `App.tsx` |
+| A5: tabs built as toggle groups | Open | |
 
 ---
 
