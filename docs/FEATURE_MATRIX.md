@@ -354,7 +354,7 @@ Extension rows were checked on 2026-12-24 in a scratch Chrome profile against a 
 |---|---|---|
 | Large files split into components | Partial | Queue, inspector, settings, palette and Media Studio are separate components. `App.tsx` still has 1,473 lines and `App.css` 2,224. |
 | One canonical transfer model | Partial | The engine has `models/download.ts`; the interface keeps its own `Job` type (`downloads.ts`). |
-| CLI compatibility: `flx`, `fluxctrl`, `kelex`, `kelex-cli`, `kelexd-cli` | Verified | `backend/package.json` bin; `cli-qualities.test.mjs`. |
+| CLI compatibility: `flx`, `fluxctrl`, `kelex`, `kelex-cli`, `kelexd-cli` | Verified | `backend/package.json` bin; all five run against an isolated engine on 2026-12-24 ([`verification/REBRAND.md`](verification/REBRAND.md)); `brand-migration.test.mjs` tests 6–8 (`kelex` with `KELEX_PORT` on a Kelex 2.3 home, the port of an engine the CLI starts, no bare `flux`). |
 | Dependency health | Verified | `npm audit` clean for the engine and the interface (F-10, 2026-12-24). |
 
 ## 13. Security and privacy
@@ -446,9 +446,9 @@ Status per finding in [`SECURITY_REVIEW.md`](SECURITY_REVIEW.md).
 | Social preview image | Deferred | The owner said not to upload it yet. |
 | Motion language derived from the logo | Partial | Only the startup mark. |
 | Feature names used where they help | Partial | FLUX Command and FLUX Capture appear in the product. Pulse, Flow and Lens have no surface of their own. |
-| CLI named `flux` | Deferred | `flux` collides with the Flux CD CLI, so `flx` and `fluxctrl` were chosen and `kelex` kept. |
+| CLI named `flux` | Deferred | `flux` collides with the Flux CD CLI (and InfluxData's and Fantom's), so `flx` and `fluxctrl` were chosen and `kelex` kept. Evidence and what a change would take: [`CLI_NAMING.md`](CLI_NAMING.md). |
 | `KELEX_*` variables still work | Verified | `brand-migration.test.mjs` test 4. |
-| Existing folders, storage keys, extension handshake and state kept | Verified | `brand-migration.test.mjs` tests 1–5, `layout-model.test.ts` test 56, `extension-handoff.test.mjs` test 40. |
+| Existing folders, storage keys, extension handshake and state kept | Verified | `brand-migration.test.mjs` tests 1–6, `layout-model.test.ts` test 56, `extension-handoff.test.mjs` test 40. |
 | Bundle ID `com.kelex.downloadengine` kept | Deferred | Changing it would orphan macOS permissions and WebKit storage. It is kept until a tested migration exists. |
 | Brand availability review | Verified | [`BRAND_AVAILABILITY.md`](BRAND_AVAILABILITY.md). |
 | Rebrand in the review board (old branding, concepts, applied identity) | Partial | The concepts are in `brand/concepts` but not in the review board. |

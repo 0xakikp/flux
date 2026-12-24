@@ -3,7 +3,7 @@ import { Command } from 'commander';
 import chalk from 'chalk';
 import { basename } from 'path';
 import { engineVersion } from '../version.js';
-import { ensureBackend, stopBackend } from './client.js';
+import { ensureBackend, stopBackend, useEngineAt } from './client.js';
 import { startRepl } from './repl.js';
 import { printAnimatedBanner } from './intro.js';
 import { setDebug } from './debug.js';
@@ -67,8 +67,9 @@ program
   .name(invokedAs === 'index' || invokedAs.startsWith('kelex') ? 'flx' : invokedAs)
   .description('FLUX: downloads, torrents, media processing and local automation from the terminal')
   .version(engineVersion)
-  .option('-p, --port <port>', 'backend port', '3001')
-  .option('-h, --host <host>', 'backend host', '127.0.0.1')
+  // No defaults here: FLUX_PORT and FLUX_HOST (or their KELEX_ names) apply unless these are given.
+  .option('-p, --port <port>', 'backend port (default: FLUX_PORT, else 3001)')
+  .option('-h, --host <host>', 'backend host (default: FLUX_HOST, else 127.0.0.1)')
   .option('-d, --debug', 'show debug output', false);
 
 program
@@ -515,8 +516,7 @@ async function main() {
     if (opts.debug) {
       setDebug(true);
     }
-    if (opts.port) process.env.FLUX_PORT = opts.port;
-    if (opts.host) process.env.FLUX_HOST = opts.host;
+    useEngineAt(opts.port, opts.host);
   });
 
   const args = process.argv.slice(2);
