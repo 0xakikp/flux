@@ -259,11 +259,56 @@ test('a transfer that uses its own proxy is chained through it', async (t) => {
   assert.ok(a.received > MiB);
   assert.deepEqual(asked.at(-1), { type: 3, host: 'localhost' });
 
-  // An HTTP proxy is reached with CONNECT.
-  const connects = [];
-  const httpProxy = http.createServer();
-  httpProxy.on('connect', (req, client) => {
-    connects.push({ url: req.url, auth: req.headers['proxy-authorization'] });
+  assert.equal(viaSocks.tunnel, true, 'tools tunnel plain HTTP to the gate when it chains SOCKS');
+
+  // An HTTP proxy gets tunnels as CONNECT and plain HTTP as an ordinary proxy request, each with
+  // its own login, as the tools sent them before the gate.
+  const proxy = await squid(t, { anyConnect: true });
+  const viaHttp = await g.open('proxy-job', { upstream: 'http://me:secret@127.0.0.1:' + proxy.port });
+  assert.equal(viaHttp.tunnel, false, 'tools send plain HTTP as proxy requests when it chains an HTTP proxy');
+  const login = 'Basic ' + Buffer.from('me:secret').toString('base64');
+  const before = requests.length;
+  const b = stream(port, { auth: basic(viaHttp), target: '127.0.0.1:' + origin, path: '/big/1.bin' });
+  await b.closed;
+  assert.ok(b.received > MiB);
+  assert.deepEqual(proxy.seen.at(-1), { method: 'CONNECT', url: '127.0.0.1:' + origin, auth: login });
+  const c = stream(port, { auth: basic(viaHttp), target: '127.0.0.1:' + origin, path: '/big/1.bin', absolute: true });
+  await c.closed;
+  assert.match(c.status, / 200 /);
+  assert.ok(c.received > MiB);
+  assert.deepEqual(proxy.seen.at(-1), { method: 'GET', url: 'http://127.0.0.1:' + origin + '/big/1.bin', auth: login });
+  assert.equal(requests.length, before + 2);
+});
+
+/**
+ * An HTTP proxy like a stock Squid: ordinary proxy requests for http:// are forwarded (others get
+ * 502), and CONNECT is allowed only to port 443 unless `anyConnect`. Records every request.
+ */
+async function squid(t, { anyConnect = false } = {}) {
+  const seen = [];
+  const server = http.createServer((req, res) => {
+    seen.push({ method: req.method, url: req.url, auth: req.headers['proxy-authorization'] });
+    let target;
+    try {
+      target = new URL(req.url);
+    } catch {
+      return res.writeHead(400).end();
+    }
+    if (target.protocol !== 'http:') return res.writeHead(502).end();
+    const headers = { ...req.headers };
+    delete headers['proxy-authorization'];
+    delete headers['proxy-connection'];
+    const out = http.request(target, { method: req.method, headers }, (up) => {
+      res.writeHead(up.statusCode, up.headers);
+      up.pipe(res);
+    });
+    out.on('error', () => res.destroy());
+    req.pipe(out);
+  });
+  server.on('connect', (req, client) => {
+    seen.push({ method: 'CONNECT', url: req.url, auth: req.headers['proxy-authorization'] });
+    client.on('error', () => {});
+    if (!anyConnect && !req.url.endsWith(':443')) return client.end('HTTP/1.1 403 Forbidden\r\nContent-Length: 0\r\n\r\n');
     const [host, p] = req.url.split(':');
     const upstream = net.connect(Number(p), host === 'localhost' ? '127.0.0.1' : host, () => {
       client.write('HTTP/1.1 200 OK\r\n\r\n');
@@ -271,19 +316,162 @@ test('a transfer that uses its own proxy is chained through it', async (t) => {
     });
     upstream.on('error', () => client.destroy());
   });
-  const httpPort = await listen(httpProxy);
+  const port = await listen(server);
   t.after(() => {
-    httpProxy.closeAllConnections();
-    return new Promise((resolve) => httpProxy.close(resolve));
+    server.closeAllConnections();
+    return new Promise((resolve) => server.close(resolve));
   });
-  const viaHttp = await g.open('proxy-job', { upstream: 'http://me:secret@127.0.0.1:' + httpPort });
-  const before = requests.length;
-  const b = stream(port, { auth: basic(viaHttp), target: '127.0.0.1:' + origin, path: '/big/1.bin', absolute: true });
-  await b.closed;
-  assert.match(b.status, / 200 /);
-  assert.equal(connects.at(-1).url, '127.0.0.1:' + origin);
-  assert.equal(connects.at(-1).auth, 'Basic ' + Buffer.from('me:secret').toString('base64'), 'the proxy\'s own login is used');
-  assert.equal(requests.length, before + 1);
+  return { port, seen };
+}
+
+test('a plain HTTP connection carries one request, so a server that keeps it open never sees another', async (t) => {
+  const { g, port } = await gate(t);
+  const lease = await g.open('video-job');
+  // Server A answers and keeps the connection open, as a hostile server would, and records everything.
+  let received = '';
+  const sockets = new Set();
+  const a = net.createServer((socket) => {
+    sockets.add(socket);
+    socket.on('error', () => {});
+    let request = '';
+    let answered = false;
+    socket.on('data', (d) => {
+      received += d.toString('latin1');
+      request += d.toString('latin1');
+      const end = request.indexOf('\r\n\r\n');
+      const length = Number(/content-length:\s*(\d+)/i.exec(request.slice(0, end))?.[1] || 0);
+      // Answers once the first request is whole, then keeps the connection open.
+      if (!answered && end >= 0 && request.length >= end + 4 + length) {
+        answered = true;
+        socket.write('HTTP/1.1 200 OK\r\nContent-Length: 2\r\nConnection: keep-alive\r\nKeep-Alive: timeout=60\r\n\r\nok');
+      }
+    });
+  });
+  const aPort = await listen(a);
+  t.after(() => {
+    for (const socket of sockets) socket.destroy();
+    return new Promise((resolve) => a.close(resolve));
+  });
+  const login = `Proxy-Authorization: ${basic(lease)}\r\n`;
+  const ask = (host, path, extra = '') => `GET http://${host}${path} HTTP/1.1\r\nHost: ${host}\r\n${login}${extra}\r\n`;
+  const connect = async () => {
+    const socket = net.connect(port, '127.0.0.1');
+    const c = { socket, reply: '', closed: once(socket, 'close') };
+    socket.on('data', (d) => (c.reply += d.toString('latin1')));
+    socket.on('error', () => {});
+    await once(socket, 'connect');
+    return c;
+  };
+  const gets = () => (received.match(/^(GET|POST) /gm) || []).length;
+
+  const first = await connect();
+  first.socket.write(ask('127.0.0.1:' + aPort, '/first'));
+  await until(async () => first.reply, (r) => r.endsWith('ok'), 'No answer from the first server', 5000);
+  assert.match(first.reply, /\r\nConnection: close\r\n/i, 'the tool is told not to reuse the connection');
+  assert.doesNotMatch(first.reply, /keep-alive/i);
+  // A tool that reuses it anyway (a pool keyed by proxy) sends a request for another host.
+  first.socket.write(ask('other.example', '/secret', 'Cookie: session=for-other\r\n'));
+  await Promise.race([first.closed, delay(3000)]);
+  assert.ok(first.socket.destroyed, 'the gate closed the connection');
+  assert.doesNotMatch(received, /for-other|\/secret/, 'the first server never saw the second request');
+  assert.equal(gets(), 1);
+
+  // Two requests sent at once (pipelining) are refused before anything is sent.
+  const piped = await connect();
+  piped.socket.write(ask('127.0.0.1:' + aPort, '/one') + ask('other.example', '/two'));
+  await Promise.race([piped.closed, delay(3000)]);
+  assert.match(piped.reply, /^HTTP\/1\.1 400 /);
+  assert.equal(gets(), 1);
+
+  // A request body is passed on exactly; a chunked one, whose end the gate would have to parse, is refused.
+  const chunked = await connect();
+  chunked.socket.write(`POST http://127.0.0.1:${aPort}/up HTTP/1.1\r\nHost: 127.0.0.1:${aPort}\r\n${login}Transfer-Encoding: chunked\r\n\r\n`);
+  await Promise.race([chunked.closed, delay(3000)]);
+  assert.match(chunked.reply, /^HTTP\/1\.1 411 /);
+  const post = await connect();
+  post.socket.write(`POST http://127.0.0.1:${aPort}/up HTTP/1.1\r\nHost: 127.0.0.1:${aPort}\r\n${login}Content-Length: 5\r\n\r\nhel`);
+  await delay(100);
+  post.socket.write('lo');
+  await until(async () => post.reply, (r) => r.endsWith('ok'), 'No answer to the POST', 5000);
+  assert.ok(received.endsWith('\r\n\r\nhello'), 'the body arrived whole');
+  post.socket.write(ask('other.example', '/after-body'));
+  await Promise.race([post.closed, delay(3000)]);
+  assert.ok(post.socket.destroyed);
+  assert.doesNotMatch(received, /after-body/);
+});
+
+test('SOCKS names and logins longer than 255 bytes are refused, not cut', async (t) => {
+  assert.equal(parseUpstream('socks5://' + 'u'.repeat(256) + ':p@127.0.0.1:1080'), undefined);
+  assert.equal(parseUpstream('socks5h://u:' + 'p'.repeat(256) + '@127.0.0.1:1080'), undefined);
+  assert.ok(parseUpstream('socks5h://' + 'u'.repeat(255) + ':' + 'p'.repeat(255) + '@127.0.0.1:1080'), '255 bytes fit');
+  assert.ok(parseUpstream('http://' + 'u'.repeat(300) + ':p@127.0.0.1:8080'), 'HTTP proxy logins have no such limit');
+  let connections = 0;
+  const socks = net.createServer((client) => {
+    connections++;
+    client.on('error', () => {});
+    client.once('data', () => {
+      client.write(Buffer.from([5, 0]));
+      client.once('data', () => client.end(Buffer.from([5, 1, 0, 1, 0, 0, 0, 0, 0, 0])));
+    });
+  });
+  const socksPort = await listen(socks);
+  t.after(() => new Promise((resolve) => socks.close(resolve)));
+  const { g, port } = await gate(t);
+  const lease = await g.open('tor-job', { upstream: 'socks5h://127.0.0.1:' + socksPort });
+  const long = Array.from({ length: 5 }, () => 'a'.repeat(60)).join('.') + '.example'; // 312 bytes
+  const s = stream(port, { auth: basic(lease), target: long + ':80', path: '/' });
+  await s.closed;
+  assert.match(s.status, / 502 /);
+  assert.equal(connections, 0, 'the gate refused before asking the proxy');
+});
+
+test('a proxy that never answers does not keep a connection slot', async (t) => {
+  // An HTTP proxy that accepts connections and never replies.
+  const held = new Set();
+  const silent = net.createServer((socket) => {
+    held.add(socket);
+    socket.on('close', () => held.delete(socket));
+    socket.on('error', () => {});
+    socket.resume();
+  });
+  const silentPort = await listen(silent);
+  t.after(() => {
+    for (const socket of held) socket.destroy();
+    return new Promise((resolve) => silent.close(resolve));
+  });
+  const upstream = 'http://127.0.0.1:' + silentPort;
+  const target = 'source.invalid:443';
+
+  // The handshake times out: the tool gets 502 and the gate closes its side.
+  const quick = new BandwidthGate({ handshakeTimeoutMs: 400 });
+  const quickPort = await quick.start();
+  t.after(() => quick.stop());
+  const lease = await quick.open('stalled', { upstream });
+  const began = Date.now();
+  const s = stream(quickPort, { auth: basic(lease), target, path: '/' });
+  await Promise.race([s.closed, delay(5000)]);
+  assert.match(s.status, / 502 /, 'the tool got an answer in time: ' + JSON.stringify(s.status));
+  assert.ok(Date.now() - began < 3000);
+  await until(async () => held.size, (n) => n === 0, 'The stalled proxy connection stayed open', 3000);
+  assert.equal(quick.stats()[0].connections, 0);
+
+  // The tool gives up during the handshake: its slot and the socket to the proxy go at once.
+  const slow = new BandwidthGate();
+  const slowPort = await slow.start();
+  t.after(() => slow.stop());
+  const lease2 = await slow.open('gives-up', { upstream });
+  const gone = stream(slowPort, { auth: basic(lease2), target, path: '/' });
+  await until(async () => held.size, (n) => n === 1, 'The gate did not reach the proxy', 3000);
+  assert.equal(slow.stats()[0].connections, 1);
+  gone.socket.destroy();
+  await until(async () => [held.size, slow.stats()[0].connections], ([h, c]) => h === 0 && c === 0, 'A stalled handshake kept its slot', 3000);
+
+  // The transfer ends during the handshake: the socket to the proxy goes too.
+  const lease3 = await slow.open('ends', { upstream });
+  stream(slowPort, { auth: basic(lease3), target, path: '/' });
+  await until(async () => held.size, (n) => n === 1, 'The gate did not reach the proxy', 3000);
+  lease3.close();
+  await until(async () => held.size, (n) => n === 0, 'Closing the lease left the proxy connection open', 3000);
 });
 
 // --- Engine -------------------------------------------------------------------------------------
@@ -309,7 +497,7 @@ async function until(read, accept, message, ms = 20000) {
 async function startEngine(t, vars) {
   const port = await freePort();
   const engine = spawn(process.execPath, [new URL('../dist/index.js', import.meta.url).pathname], {
-    env: { PATH: process.env.PATH, PORT: String(port), HOST: '127.0.0.1', NODE_ENV: 'production', ...authEnv, ...vars },
+    env: { PATH: process.env.PATH, PORT: String(port), HOST: '127.0.0.1', NODE_ENV: 'production', FLUX_ISOLATED: '1', ...authEnv, ...vars },
     stdio: 'ignore',
   });
   const stop = async () => {
@@ -414,6 +602,104 @@ test('transfers through the gate still refuse an untrusted certificate', async (
   assert.match(logs, /SSL\/TLS handshake failure: self-signed certificate/, 'aria2 refused it');
   assert.match(logs, /curl: \(60\)/, 'then curl refused it');
   assert.ok(connections >= 2, 'both tools reached the source: ' + connections);
+});
+
+const jobsDone = (call, ids, message, ms = 30000) =>
+  until(
+    async () => (await call('/downloads')).body.downloads.filter((d) => ids.includes(d.id)),
+    (list) => list.length === ids.length && list.every((d) => d.status === 'completed' || d.status === 'error'),
+    message,
+    ms,
+  );
+
+test('plain HTTP downloads work through a proxy that allows CONNECT only to port 443', async (t) => {
+  const { port: origin } = await source(t);
+  const proxy = await squid(t);
+  const { home, downloads } = await scratch(t);
+  const { call } = await startEngine(t, { HOME: home, DOWNLOAD_DIR: downloads, FLUX_TOTAL_LIMIT: '1', FLUX_MAX_RETRIES: '0' });
+  await call('/system/speed-limit', 'POST', { limit: '20M' });
+  const via = 'http://me:secret@127.0.0.1:' + proxy.port;
+  const base = 'http://127.0.0.1:' + origin;
+  const jobs = [];
+  // aria2, then curl (the source has no HEAD, so the name comes from curl's download).
+  for (const url of [base + '/big/12.bin', base + '/named?mb=6']) {
+    const { status, body } = await call('/downloads', 'POST', { url, proxy: via });
+    assert.equal(status, 201, JSON.stringify(body));
+    jobs.push(body.id);
+  }
+  const done = await jobsDone(call, jobs, 'Transfers did not finish');
+  const sizes = { [jobs[0]]: 12, [jobs[1]]: 6 };
+  for (const d of done) {
+    assert.equal(d.status, 'completed', d.filename + ': ' + d.error);
+    assert.equal(createHash('sha256').update(await readFile(d.outputPath)).digest('hex'), expected(sizes[d.id] * MiB), d.filename);
+  }
+  assert.deepEqual(proxy.seen.filter((r) => r.method === 'CONNECT'), [], 'no tunnel was asked for port 80');
+  const login = 'Basic ' + Buffer.from('me:secret').toString('base64');
+  assert.ok(proxy.seen.length >= 2 && proxy.seen.every((r) => r.auth === login), 'the proxy\'s own login on every request');
+});
+
+test('a redirect to ftp:// goes to the transfer\'s proxy, not straight out', async (t) => {
+  let ftpConnections = 0;
+  const ftp = net.createServer((socket) => {
+    ftpConnections++;
+    socket.on('error', () => {});
+    socket.end('220 hello\r\n');
+  });
+  const ftpPort = await listen(ftp);
+  t.after(() => new Promise((resolve) => ftp.close(resolve)));
+  const moved = http.createServer((_, res) => res.writeHead(302, { Location: `ftp://127.0.0.1:${ftpPort}/f.bin`, 'Content-Length': 0 }).end());
+  const movedPort = await listen(moved);
+  t.after(() => {
+    moved.closeAllConnections();
+    return new Promise((resolve) => moved.close(resolve));
+  });
+  // This proxy tunnels to any port, so only the redirect decides where the transfer goes.
+  const proxy = await squid(t, { anyConnect: true });
+  const { home, downloads } = await scratch(t);
+  const { call } = await startEngine(t, { HOME: home, DOWNLOAD_DIR: downloads, FLUX_TOTAL_LIMIT: '1', FLUX_MAX_RETRIES: '0' });
+  await call('/system/speed-limit', 'POST', { limit: '20M' });
+  const { body: job } = await call('/downloads', 'POST', {
+    url: `http://127.0.0.1:${movedPort}/moved.bin`,
+    filename: 'moved.bin',
+    proxy: 'http://127.0.0.1:' + proxy.port,
+  });
+  const [failed] = await jobsDone(call, [job.id], 'The transfer did not end');
+  assert.equal(failed.status, 'error');
+  assert.equal(ftpConnections, 0, 'nothing went straight to the ftp server');
+  // aria2 asks for ftp://anonymous@host/... when the URL has no login.
+  const redirected = new RegExp(`^ftp://(anonymous@)?127\\.0\\.0\\.1:${ftpPort}/f\\.bin$`);
+  assert.ok(proxy.seen.some((r) => redirected.test(r.url)), 'aria2 sent the redirect to the proxy: ' + JSON.stringify(proxy.seen));
+});
+
+test('a web download of a torrent file saves the file instead of starting BitTorrent', async (t) => {
+  let announces = 0;
+  const torrentFor = (port) => {
+    const announce = `http://127.0.0.1:${port}/announce`;
+    const info = 'd6:lengthi16384e4:name5:x.bin12:piece lengthi16384e6:pieces20:' + 'a'.repeat(20) + 'e';
+    return Buffer.from('d8:announce' + announce.length + ':' + announce + '4:info' + info + 'e');
+  };
+  const server = http.createServer((req, res) => {
+    if (req.url.startsWith('/announce')) {
+      announces++;
+      return res.writeHead(200).end('d8:intervali60e5:peers0:e');
+    }
+    const body = torrentFor(server.address().port);
+    res.writeHead(200, { 'Content-Type': 'application/x-bittorrent', 'Content-Length': body.length });
+    res.end(req.method === 'HEAD' ? undefined : body);
+  });
+  const port = await listen(server);
+  t.after(() => {
+    server.closeAllConnections();
+    return new Promise((resolve) => server.close(resolve));
+  });
+  const { home, downloads } = await scratch(t);
+  const { call } = await startEngine(t, { HOME: home, DOWNLOAD_DIR: downloads, FLUX_TOTAL_LIMIT: '1', FLUX_MAX_RETRIES: '0' });
+  await call('/system/speed-limit', 'POST', { limit: '20M' });
+  const { body: job } = await call('/downloads', 'POST', { url: `http://127.0.0.1:${port}/files/listing.bin` });
+  const [done] = await jobsDone(call, [job.id], 'The download did not finish', 20000);
+  assert.equal(done.status, 'completed', done.error);
+  assert.deepEqual(await readFile(done.outputPath), torrentFor(port));
+  assert.equal(announces, 0, 'aria2 did not start BitTorrent, whose peers would not share the total');
 });
 
 test('version 3 state loads with the total off; the choice is saved as version 4 and can be fixed', async (t) => {
