@@ -18,7 +18,7 @@ export function FileIcon({ job }: { job: Job }) {
   const [Icon, , tint] = covers[kind(job)];
   return (
     <span className={'file-icon ' + tint} aria-hidden="true">
-      <Icon size={15} strokeWidth={1.75} />
+      <Icon size={16} />
     </span>
   );
 }
@@ -37,7 +37,7 @@ export default function FilePreview({ job, large = false }: { job: Job; large?: 
   return (
     <span className={'file-preview ' + tint + (large ? ' large' : '')} aria-hidden="true">
       <span className="file-stamp">
-        <Icon size={17} strokeWidth={1.6} />
+        <Icon size={16} />
         <small>{ext}</small>
       </span>
       {hasImage && failedSource !== source && (

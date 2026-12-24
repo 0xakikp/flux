@@ -234,7 +234,7 @@ export const QueueRow = memo(function QueueRow({
             {job.status === 'seeding' ? '' : speed(job.speed)}
             {job.uploadSpeed !== undefined && (
               <small>
-                <ArrowUp size={10} aria-label="upload" />
+                <ArrowUp size={12} aria-label="upload" />
                 {speed(job.uploadSpeed)}
               </small>
             )}

@@ -268,7 +268,7 @@ export function Timeline({ studio: s, source, playing, playable, tall, seek, tog
           title={playable ? undefined : 'This codec does not play here; frames still come from FFmpeg.'}
           onClick={toggle}
         >
-          {playing ? <Pause size={15} /> : <Play size={15} />}
+          {playing ? <Pause size={16} /> : <Play size={16} />}
         </button>
         <button className="studio-pill" disabled={!playable || !s.clipOk} onClick={playSelection}>
           <Repeat size={14} />

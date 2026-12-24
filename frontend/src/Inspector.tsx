@@ -191,7 +191,7 @@ export function Inspector({
           <PanelBottom size={14} />
         </button>
         <button aria-label="Collapse to one line" aria-pressed={dock === 'collapsed'} title="Collapse to one line" onClick={() => setDock('collapsed')}>
-          <Minimize2 size={13} />
+          <Minimize2 size={14} />
         </button>
         <button aria-label="Close inspector" title="Close (Esc)" onClick={close}>
           <X size={14} />
@@ -238,18 +238,18 @@ export function Inspector({
         <div className="inspector-secondary">
           {job.type !== 'convert' && (
             <button disabled={busy} onClick={again}>
-              <ArrowDownToLine size={13} />
+              <ArrowDownToLine size={14} />
               Download again
             </button>
           )}
           {/^(https?:|magnet:)/i.test(job.url) && (
             <button onClick={copy}>
-              <Copy size={13} />
+              <Copy size={14} />
               Copy link
             </button>
           )}
           <button className="danger-text" onClick={remove}>
-            <Trash2 size={13} />
+            <Trash2 size={14} />
             Remove
           </button>
         </div>
@@ -373,7 +373,7 @@ export function Inspector({
   const readings = !movingNow && (!!charted.speedHistory?.length || !!charted.uploadHistory?.length);
   const fold = (name: InspectorSection) => (
     <button aria-expanded={section === name} aria-controls={'inspector-' + name.toLowerCase()} onClick={() => setSection(section === name ? null : name)}>
-      {section === name ? <ChevronDown size={13} /> : <ChevronRight size={13} />}
+      {section === name ? <ChevronDown size={12} /> : <ChevronRight size={12} />}
       {name}
     </button>
   );

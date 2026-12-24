@@ -33,7 +33,7 @@ export function AboutDialog({ close }: { close: () => void }) {
   const loaded = !!about;
   const [copied, setCopied] = useState('');
   return (
-    <Modal title="About FLUX" icon={<Info size={18} />} onClose={close} dismissable className="dialog-about">
+    <Modal title="About FLUX" icon={<Info size={20} />} onClose={close} dismissable className="dialog-about">
       <div className="about-lockup">
         <FluxMark size={40} />
         <div>

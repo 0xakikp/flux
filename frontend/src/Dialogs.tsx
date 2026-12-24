@@ -51,7 +51,7 @@ export function RemoveTransfers({
   return (
     <Modal
       title={'Remove ' + jobs.length + ' ' + plural + '?'}
-      icon={<Trash2 size={18} />}
+      icon={<Trash2 size={20} />}
       onClose={close}
       className="dialog-remove"
       subtitle={
@@ -112,7 +112,7 @@ export function RemoveTransfers({
 export function Integration({ close }: { close: () => void }) {
   const [error, setError] = useState('');
   return (
-    <Modal title="Browser extension" icon={<Puzzle size={21} />} onClose={close} dismissable>
+    <Modal title="Browser extension" icon={<Puzzle size={20} />} onClose={close} dismissable>
       <p className="dialog-intro">Send files and videos from Brave, Chrome or Edge to this queue.</p>
       <ol className="install-steps">
         <li>
@@ -225,7 +225,7 @@ export function TorrentLimits({ job, close, notify }: DialogProps & { job: Job }
   return (
     <Modal
       title="Torrent limits"
-      icon={<SlidersHorizontal size={18} />}
+      icon={<SlidersHorizontal size={20} />}
       onClose={close}
       className="dialog-limits"
       subtitle={job.filename}

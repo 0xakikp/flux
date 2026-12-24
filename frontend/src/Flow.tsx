@@ -154,7 +154,7 @@ const FlowRow = memo(function FlowRow({
       <div className="row-actions" role="gridcell">
         {group === 'attention' && verb === 'retry' && (
           <button className="flow-retry" tabIndex={tab} disabled={pendingRow || batchBusy} onClick={() => events.action(job.id, 'retry')}>
-            <RotateCw size={13} />
+            <RotateCw size={14} />
             Retry
           </button>
         )}
@@ -326,7 +326,7 @@ export function Flow({
           <div key={'head-' + entry.group} className={'flow-head flow-head-' + entry.group} style={{ transform: `translateY(${entry.top}px)`, height: entry.height }} role="row">
             <span role="rowheader" className="flow-head-title">
               <button aria-expanded={!folded.includes(entry.group)} onClick={() => fold(entry.group)}>
-                <ChevronDown size={13} aria-hidden="true" />
+                <ChevronDown size={12} aria-hidden="true" />
                 {groupNames[entry.group]}
                 <span className="flow-count">{entry.count}</span>
               </button>

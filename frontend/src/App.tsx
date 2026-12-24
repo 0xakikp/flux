@@ -915,7 +915,7 @@ function App() {
 
                 <div className="empty">
                   <div className="empty-art">
-                    <FolderDown size={26} strokeWidth={1.6} />
+                    <FolderDown size={24} />
                   </div>
                   <h3>
                     {query || status !== 'any'
@@ -1038,7 +1038,7 @@ function App() {
                     search.current?.focus();
                   }}
                 >
-                  <X size={13} />
+                  <X size={14} />
                 </button>
               ) : (
                 <kbd>{mac ? '⌘F' : 'Ctrl F'}</kbd>
@@ -1051,7 +1051,7 @@ function App() {
             title={'New download (' + (mac ? '⌘N' : 'Ctrl+N') + ')'}
             onClick={() => setModal('add')}
           >
-            <Plus size={15} />
+            <Plus size={16} />
             <span>New download</span>
           </button>
           <div className="top-tools">
@@ -1271,7 +1271,7 @@ function App() {
                     aria-expanded={filters}
                     onClick={() => setFilters(!filters)}
                   >
-                    <SlidersHorizontal size={15} />
+                    <SlidersHorizontal size={16} />
                   </button>
                 </div>
               )}
@@ -1285,7 +1285,7 @@ function App() {
                       title={p === 'flow' ? 'Group transfers by what they need' : 'Sortable table with columns'}
                       onClick={() => setPresentation(p)}
                     >
-                      <Icon size={14} strokeWidth={1.8} aria-hidden="true" />
+                      <Icon size={14} aria-hidden="true" />
                       {p === 'flow' ? 'Flow' : 'Table'}
                     </button>
                   );
@@ -1295,7 +1295,7 @@ function App() {
             {filters && (
               <div className="filters">
                 <label>
-                  <SlidersHorizontal size={13} />
+                  <SlidersHorizontal size={14} />
                   Status
                   <select value={status} onChange={(e) => setStatus(e.target.value)}>
                     <option value="any">All statuses</option>
@@ -1307,7 +1307,7 @@ function App() {
                   </select>
                 </label>
                 <label>
-                  <ArrowUpDown size={13} />
+                  <ArrowUpDown size={14} />
                   Sort
                   <select value={sortValue(sort)} onChange={(e) => setSort(parseSort(e.target.value))}>
                     {(menuSorts.some((s) => sameSort(s, sort)) ? menuSorts : [...menuSorts, sort]).map((s) => (
@@ -1598,7 +1598,7 @@ function App() {
             title={layout.graphsOpen ? 'Hide graphs' : 'Show graphs'}
             onClick={() => change({ graphsOpen: !layout.graphsOpen })}
           >
-            <ChartColumn size={13} aria-hidden="true" />
+            <ChartColumn size={14} aria-hidden="true" />
             Graphs
           </button>
         )}
@@ -1624,7 +1624,7 @@ function App() {
         <div className="toast" role="status">
           {snack}
           <button aria-label="Dismiss message" onClick={() => setSnack('')}>
-            <X size={15} />
+            <X size={16} />
           </button>
         </div>
       )}

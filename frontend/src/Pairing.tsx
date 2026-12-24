@@ -66,7 +66,7 @@ export function PairingPrompt({ notify }: { notify: (message: string) => void })
   );
   if (!current) return null;
   return (
-    <Modal key={current.id} title="Connect a browser?" icon={<Puzzle size={21} />} onClose={() => void decide(false)}>
+    <Modal key={current.id} title="Connect a browser?" icon={<Puzzle size={20} />} onClose={() => void decide(false)}>
       <p className="dialog-intro">
         <b>{current.name}</b> asks to send links to FLUX.
       </p>
