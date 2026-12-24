@@ -5,7 +5,7 @@
 ## State
 
 - Branch `feat/kelex-next`, pushed. `main` is untouched at `359679e`; only the owner merges.
-- 118 automated tests pass (`npm test`, which runs in a scratch home), 11 in the desktop shell (`cargo test --offline`, with and without `--features keychain`). Interface typecheck, lint and build are clean.
+- 121 automated tests pass (`npm test`, which runs in a scratch home), 15 in the desktop shell (`cargo test --offline`, with and without `--features keychain`). Interface typecheck, lint and build are clean.
 - Three design directions wait for the owner's choice. Nothing is released.
 
 ## What this session did (2026-12-24, second pass)
@@ -17,7 +17,7 @@
 5. **Design directions** (`frontend/src/explore/`): A Refined Precision, B Adaptive Workspace, C FLUX Flow, on the real components, shown only in the dev server or a build with `VITE_FLUX_REVIEW=1` (switch at the bottom of the window, or `?direction=a|b|c`). Shared pieces: an adaptive inspector, contextual rows, FLUX Pulse. The release build contains none of it (checked: no review fonts or styles). Offline board with 160 shots and recordings: `design/review/kelex-next/explore/index.html` (git-ignored, local).
 6. A refused connection, and a file that cannot be written (full disk, read-only folder), now read as such instead of curl's or aria2's message (`frontend/src/diagnosis.ts`). The disk on this machine filled during a capture run (scratch test downloads); the engine has no free-space floor yet ([`KNOWN_ISSUES.md`](KNOWN_ISSUES.md)).
 7. Feature audit: 310 capabilities, 130 verified ([`FEATURE_MATRIX.md`](FEATURE_MATRIX.md)).
-8. **Packaged app checked natively** ([`verification/NATIVE_DESKTOP.md`](verification/NATIVE_DESKTOP.md)): 24 of 44 checks verified in a scratch build; FLUX Command's empty list in WebKit and dialog focus fixed; a network outage over about 15 s still fails transfers. **Debug builds are isolated** (`desktop/src-tauri/src/dev_profile.rs`): `npm run tauri dev` now runs on `desktop/.dev-profile` with port 3311, never on the real home.
+8. **Packaged app checked natively** ([`verification/NATIVE_DESKTOP.md`](verification/NATIVE_DESKTOP.md)): 24 of 44 checks verified in a scratch build; FLUX Command's empty list in WebKit and dialog focus fixed; a network outage over about 15 s still fails transfers. **Debug builds are isolated** (`desktop/src-tauri/src/dev_profile.rs`): `npm run tauri dev` now runs on `desktop/.dev-profile` with port 3311, never on the real home. A second independent review then found that the shell's `PORT`, `FLUX_PORT` and token variables, links and another letter case could still reach real data, that a Keychain build shared the real login items, and two gate gaps (proxy variables, a shutdown hang); all are fixed with tests.
 
 ## Earlier work on this branch
 
