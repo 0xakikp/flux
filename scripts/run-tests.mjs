@@ -37,8 +37,21 @@ for (const name of readdirSync(tmpdir())) {
 
 const scratch = mkdtempSync(join(tmpdir(), PREFIX));
 mkdirSync(join(scratch, 'home'));
+// The tests' own temporary folders, and the tools they start, go inside the scratch folder too, so
+// a test that leaves its folder behind (or a run that is interrupted) leaves nothing in the
+// system's temporary folder once the scratch folder is removed.
+const temp = join(scratch, 'tmp');
+mkdirSync(temp);
 const clean = () => rmSync(scratch, { recursive: true, force: true });
-const env = { ...process.env, HOME: join(scratch, 'home'), DOWNLOAD_DIR: join(scratch, 'downloads'), FLUX_ISOLATED: '1' };
+const env = {
+  ...process.env,
+  HOME: join(scratch, 'home'),
+  DOWNLOAD_DIR: join(scratch, 'downloads'),
+  FLUX_ISOLATED: '1',
+  TMPDIR: temp,
+  TMP: temp,
+  TEMP: temp,
+};
 for (const name of ['FLUX_DOWNLOAD_DIR', 'KELEX_DOWNLOAD_DIR', 'FLUX_TOKEN', 'KELEX_TOKEN', 'FLUX_PORT', 'KELEX_PORT', 'PORT'])
   delete env[name];
 
