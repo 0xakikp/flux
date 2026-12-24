@@ -10,7 +10,7 @@
 |---|---|
 | Brand (FLUX) | Done: name, mark, icons, themes, About, docs. Existing KELEX installs, folders, variables and the CLI name keep working |
 | Security | Done for the high-risk findings: loopback boundary, token auth, engine proof, extension pairing, file confinement, durable state. Tools stop with the engine even when it is killed (macOS). Content Security Policy and minimal window permissions. Development runs cannot reach real FLUX data (`FLUX_ISOLATED=1`, a guard in every test file; [`INCIDENT_2026-12-24.md`](INCIDENT_2026-12-24.md)). Keychain passwords built behind `--features keychain` and tested with stand-ins only. Open: extension ID, tool groups on Windows ([`SECURITY_REVIEW.md`](SECURITY_REVIEW.md)) |
-| Downloads workspace | Current design unchanged: one top bar, one toolbar, the queue, a bottom inspector, a status bar. Three alternative directions (A Refined Precision, B Adaptive Workspace, C FLUX Flow) run in review builds only, waiting for the owner's choice (local board: `design/review/kelex-next/explore/index.html`) |
+| Downloads workspace | Current design unchanged: one top bar, one toolbar, the queue, a bottom inspector, a status bar. Three alternative directions (A Refined Precision, B Adaptive Workspace, C FLUX Flow) run in review builds only, waiting for the owner's choice (local board: `design/review/kelex-next/explore/index.html`). Direction D (Adaptive Flow) combines them and has its own Settings and dialogs ([`design/DIRECTION_D.md`](design/DIRECTION_D.md)) |
 | Performance | Queue windowing, memoized rows, batched updates; engine lists without speed histories and progress saved every 15 s. Measured in [`PERFORMANCE_REPORT.md`](PERFORMANCE_REPORT.md) |
 | Interface correctness | Audit bugs 1, 2, 4–7 and 9–17 fixed; 3 and 8 open |
 | Accessibility | Contrast, minimum text size, queue grid semantics, one tab stop, focus return, announcements and real tabs done. A VoiceOver pass is open (it needs the owner: it takes over speech and the keyboard) |
@@ -22,7 +22,7 @@
 
 ## Verification
 
-121 automated tests pass in a scratch home (`npm test`), plus 15 in the desktop shell with and without `--features keychain` ([`TEST_REPORT.md`](TEST_REPORT.md)). FLUX Capture was checked in a scratch Chrome profile. The design directions were captured against a scratch engine.
+157 automated tests pass in a scratch home (`npm test`), plus 15 in the desktop shell with and without `--features keychain` ([`TEST_REPORT.md`](TEST_REPORT.md)). FLUX Capture was checked in a scratch Chrome profile. The design directions were captured against a scratch engine.
 
 ## Decisions waiting for the owner
 

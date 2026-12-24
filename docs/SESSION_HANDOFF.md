@@ -5,7 +5,7 @@
 ## State
 
 - Branch `feat/kelex-next`, pushed. `main` is untouched at `359679e`; only the owner merges.
-- 121 automated tests pass (`npm test`, which runs in a scratch home), 15 in the desktop shell (`cargo test --offline`, with and without `--features keychain`). Interface typecheck, lint and build are clean.
+- 157 automated tests pass (`npm test`, which runs in a scratch home; counted 2026-12-24 with Direction D's Settings and dialogs), 15 in the desktop shell (`cargo test --offline`, with and without `--features keychain`). Interface typecheck, lint and build are clean.
 - Three design directions wait for the owner's choice. Nothing is released.
 
 ## What this session did (2026-12-24, second pass)
@@ -18,6 +18,10 @@
 6. A refused connection, and a file that cannot be written (full disk, read-only folder), now read as such instead of curl's or aria2's message (`frontend/src/diagnosis.ts`). The disk on this machine filled during a capture run (scratch test downloads); the engine has no free-space floor yet ([`KNOWN_ISSUES.md`](KNOWN_ISSUES.md)).
 7. Feature audit: 310 capabilities, 130 verified ([`FEATURE_MATRIX.md`](FEATURE_MATRIX.md)).
 8. **Packaged app checked natively** ([`verification/NATIVE_DESKTOP.md`](verification/NATIVE_DESKTOP.md)): 24 of 44 checks verified in a scratch build; FLUX Command's empty list in WebKit and dialog focus fixed; a network outage over about 15 s still fails transfers. **Debug builds are isolated** (`desktop/src-tauri/src/dev_profile.rs`): `npm run tauri dev` now runs on `desktop/.dev-profile` with port 3311, never on the real home. A second independent review then found that the shell's `PORT`, `FLUX_PORT` and token variables, links and another letter case could still reach real data, that a Keychain build shared the real login items, and two gate gaps (proxy variables, a shutdown hang); all are fixed with tests.
+
+## Direction D: Settings and dialogs (2026-12-24)
+
+D, the Adaptive Flow review candidate, now has its own Settings and dialogs: Settings as section navigation beside the section, with groups, folding explanations, search and named environment variables; New download as three stages (links, what the engine found, options); Remove, Torrent limits, Layout and About rebuilt. They render only in D, in review builds; the release build's CSS is byte-identical to `7205ba1`, and the current design's Settings and dialogs render the same DOM as before (20 screens compared). [`design/DIRECTION_D.md`](design/DIRECTION_D.md#settings-and-dialogs) describes each screen. Shared logic moved out of the components so both designs use it: `settingRows.tsx` (rows and saving), `useAddDownload.ts` (New download's state), `Modal.tsx`, `TabList`'s `vertical`. Captures beside the current design: `design/review/kelex-next/d/settings/` (local, git-ignored, with `captions.json`).
 
 ## Earlier work on this branch
 
