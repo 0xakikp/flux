@@ -1,0 +1,544 @@
+/* Design review layer. Everything here is scoped to [data-direction], which only review builds
+   set (explore/direction.ts); the shipped design never matches these selectors. */
+@import '@fontsource-variable/inter/index.css';
+@import '@fontsource-variable/geist/index.css';
+@import '@fontsource-variable/geist-mono/index.css';
+@import './a.css';
+@import './b.css';
+@import './c.css';
+
+/* ── Motion (shared by every direction; values from the IGNIS/Glyph/ATLAS translation) ── */
+:root[data-direction] {
+  --m-press: 90ms;
+  --m-change: 160ms;
+  --m-panel: 220ms;
+  --m-shared: 280ms;
+  --m-exit: 120ms;
+  --m-enter: cubic-bezier(0.2, 0.8, 0.2, 1);
+  --m-standard: cubic-bezier(0.2, 0, 0, 1);
+  --m-out: cubic-bezier(0.3, 0, 1, 1);
+}
+@media (prefers-reduced-motion: reduce) {
+  :root[data-direction] {
+    --m-press: 0.01ms;
+    --m-change: 0.01ms;
+    --m-panel: 0.01ms;
+    --m-shared: 0.01ms;
+    --m-exit: 0.01ms;
+  }
+  [data-direction] * {
+    animation-duration: 0.01ms !important;
+  }
+}
+@keyframes x-fade-in {
+  from {
+    opacity: 0;
+  }
+}
+@keyframes x-rise {
+  from {
+    opacity: 0;
+    transform: translateY(6px);
+  }
+}
+@keyframes x-slide-left {
+  from {
+    opacity: 0;
+    transform: translateX(14px);
+  }
+}
+@keyframes x-dialog {
+  from {
+    opacity: 0;
+    transform: translateY(8px) scale(0.985);
+  }
+}
+
+/* Workspace changes fade through instead of cutting. */
+[data-direction] .shell > main:not([hidden]),
+[data-direction] .settings-page {
+  animation: x-fade-in var(--m-change) var(--m-enter);
+}
+/* Dialogs rise into place; the backdrop fades. */
+[data-direction] dialog[open] {
+  animation: x-dialog var(--m-panel) var(--m-enter);
+}
+[data-direction] dialog[open]::backdrop {
+  animation: x-fade-in var(--m-panel) var(--m-enter);
+}
+/* Live progress glides between engine readings (about one a second) instead of stepping. */
+[data-direction] .progress .bar i,
+[data-direction] .xi-bar i,
+[data-direction] .xf-lane i {
+  transition: width 1s linear;
+}
+[data-direction] .job-row {
+  transition: background var(--m-press) var(--m-standard), box-shadow var(--m-press) var(--m-standard);
+}
+[data-direction] .row-actions {
+  transition:
+    opacity var(--m-change) var(--m-enter),
+    transform var(--m-change) var(--m-enter);
+}
+[data-direction] .job-row:not(:hover, :focus-within, .inspected, .selected) .row-actions {
+  transform: translateX(4px);
+}
+
+/* ── Review switcher (review builds only) ── */
+.review-switch {
+  position: fixed;
+  left: 50%;
+  bottom: 40px;
+  z-index: 60;
+  transform: translateX(-50%);
+  display: flex;
+  align-items: center;
+  gap: 2px;
+  padding: 3px;
+  border-radius: 999px;
+  background: color-mix(in srgb, var(--raised) 92%, transparent);
+  box-shadow: var(--shadow-pop), 0 0 0 1px var(--line);
+  backdrop-filter: blur(12px);
+  font-size: 12px;
+}
+.review-switch span {
+  padding: 0 8px 0 10px;
+  color: var(--muted);
+}
+.review-switch button {
+  height: 24px;
+  min-width: 30px;
+  padding: 0 9px;
+  border-radius: 999px;
+  color: var(--text-2);
+  font-weight: 500;
+}
+.review-switch button:hover {
+  background: var(--hover);
+}
+.review-switch button[aria-pressed='true'] {
+  background: var(--text);
+  color: var(--bg);
+}
+
+/* ── Layout of Downloads with an inspector ── */
+/* :not([hidden]) so the grid never overrides the hidden attribute (Media Studio, Settings). */
+[data-direction] .shell > main.downloads:not([hidden]) {
+  display: grid;
+  grid-template-columns: auto minmax(0, 1fr) auto;
+  grid-template-rows: minmax(0, 1fr) auto;
+  grid-template-areas:
+    'side column inspector'
+    'side bottom bottom';
+}
+[data-direction] .downloads-column {
+  grid-area: column;
+}
+[data-direction] .xb-side {
+  grid-area: side;
+}
+[data-direction] .xi {
+  grid-area: inspector;
+}
+[data-direction][data-dock='bottom'] .xi,
+[data-direction][data-dock='collapsed'] .xi {
+  grid-area: bottom;
+}
+[data-direction] .drop-hint {
+  grid-area: 1 / 1 / -1 / -1;
+}
+
+/* ── Adaptive inspector ── */
+.xi {
+  display: flex;
+  flex-direction: column;
+  min-width: 0;
+  min-height: 0;
+  background: var(--xi-bg, var(--bg));
+  outline: 0;
+}
+/* Tabular figures only where numbers line up; in Inter and Geist they also widen hyphens and
+   full stops, which spaces out file names. */
+.xi-hero,
+.xi-facts dd,
+.xi-mini {
+  font-variant-numeric: tabular-nums;
+}
+:root[data-direction] :is(.file-cell strong, .xf-text strong, .xi-name) {
+  font-variant-numeric: normal;
+}
+.xi-right {
+  width: var(--xi-width, 340px);
+  border-left: 1px solid var(--line);
+  animation: x-slide-left var(--m-panel) var(--m-enter);
+}
+.xi-bottom {
+  height: min(300px, 38vh);
+  border-top: 1px solid var(--line);
+  animation: x-rise var(--m-panel) var(--m-enter);
+}
+.xi-collapsed {
+  border-top: 1px solid var(--line);
+}
+.xi-head {
+  flex: none;
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  height: 42px;
+  padding: 0 8px 0 18px;
+}
+.xi-state {
+  font-size: 12px;
+  font-weight: 500;
+}
+.xi-mini {
+  display: flex;
+  align-items: baseline;
+  gap: 10px;
+  min-width: 0;
+  flex: 1;
+}
+.xi-mini strong {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  font-size: 13px;
+  font-weight: 500;
+}
+.xi-mini span {
+  color: var(--muted);
+  font-size: 12px;
+  white-space: nowrap;
+}
+.xi-tools {
+  display: flex;
+  gap: 1px;
+  margin-left: auto;
+}
+.xi-tools button {
+  display: grid;
+  place-items: center;
+  width: 26px;
+  height: 26px;
+  border-radius: 6px;
+  color: var(--muted);
+}
+.xi-tools button:hover {
+  background: var(--hover);
+  color: var(--text);
+}
+.xi-tools button[aria-pressed='true'] {
+  color: var(--text);
+}
+.xi-body {
+  flex: 1;
+  min-height: 0;
+  overflow: auto;
+  padding: 4px 18px 22px;
+  scrollbar-width: thin;
+  scrollbar-color: var(--scrollbar) transparent;
+}
+.xi-bottom .xi-body {
+  display: grid;
+  grid-template-columns: minmax(220px, 300px) minmax(0, 1fr) minmax(0, 1fr);
+  align-content: start;
+  column-gap: 32px;
+}
+.xi-bottom .xi-identity {
+  grid-row: span 3;
+}
+.xi-bottom .xi-log {
+  grid-column: 1 / -1;
+}
+.xi-identity {
+  display: grid;
+  gap: 12px;
+  margin-bottom: 18px;
+}
+.xi-identity:not(.finished) {
+  grid-template-columns: auto minmax(0, 1fr);
+  align-items: center;
+}
+.xi-identity:not(.finished) .file-preview {
+  width: 40px;
+  height: 40px;
+  border-radius: 10px;
+}
+.xi-identity .file-preview.large {
+  height: clamp(120px, 22vh, 190px);
+  margin: 0;
+  border-radius: 12px;
+}
+.xi-identity h2 {
+  font-size: 15px;
+  font-weight: 600;
+  line-height: 1.35;
+  letter-spacing: -0.01em;
+  overflow-wrap: anywhere;
+  display: -webkit-box;
+  -webkit-line-clamp: 2;
+  -webkit-box-orient: vertical;
+  overflow: hidden;
+}
+.xi-identity p {
+  margin-top: 3px;
+  color: var(--muted);
+  font-size: 12px;
+}
+.xi-hero {
+  display: flex;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: 12px;
+  margin-bottom: 10px;
+}
+.xi-percent {
+  font-size: 34px;
+  font-weight: 300;
+  line-height: 1;
+  letter-spacing: -0.03em;
+  color: var(--text);
+}
+.xi-percent small {
+  margin-left: 2px;
+  font-size: 15px;
+  font-weight: 400;
+  color: var(--muted);
+  letter-spacing: 0;
+}
+.xi-rate {
+  display: grid;
+  justify-items: end;
+  gap: 2px;
+  font-size: 12px;
+  color: var(--muted);
+}
+.xi-rate strong {
+  font-size: 14px;
+  font-weight: 500;
+  color: var(--text);
+}
+.xi-bar {
+  height: 4px;
+  margin-bottom: 18px;
+  border-radius: 2px;
+  background: var(--active);
+  overflow: hidden;
+}
+.xi-bar i {
+  display: block;
+  height: 100%;
+  border-radius: inherit;
+  background: var(--xi-progress, var(--accent));
+}
+.xi-facts {
+  display: grid;
+  gap: 9px;
+  margin: 0 0 18px;
+}
+.xi-fact {
+  display: grid;
+  grid-template-columns: 88px minmax(0, 1fr);
+  gap: 10px;
+  font-size: 12.5px;
+}
+.xi-fact dt {
+  color: var(--muted);
+}
+.xi-fact dd {
+  margin: 0;
+  min-width: 0;
+  color: var(--text-2);
+  overflow-wrap: anywhere;
+}
+.xi-fact dd.mono {
+  font-family: var(--mono);
+  font-size: 11.5px;
+}
+.xi-actions,
+.xi-secondary {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+  margin-bottom: 18px;
+}
+.xi-actions button,
+.xi-secondary button {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  height: 30px;
+  padding: 0 11px;
+  border-radius: 8px;
+  background: var(--control);
+  box-shadow: inset 0 0 0 1px var(--line);
+  color: var(--text);
+  font-size: 12.5px;
+  font-weight: 500;
+}
+.xi-actions button:not(:disabled):hover,
+.xi-secondary button:not(:disabled):hover {
+  background: var(--hover);
+}
+.xi-actions .xi-primary {
+  background: var(--xi-primary-bg, var(--accent));
+  box-shadow: none;
+  color: var(--xi-primary-ink, var(--accent-ink));
+}
+.xi-actions .xi-primary:not(:disabled):hover {
+  background: var(--xi-primary-hover, var(--accent-hover));
+}
+.xi-secondary button {
+  height: 26px;
+  padding: 0 8px;
+  background: none;
+  box-shadow: none;
+  color: var(--text-2);
+  font-size: 12px;
+}
+.xi .danger-text {
+  color: var(--coral);
+}
+.xi-diagnosis {
+  margin-bottom: 16px;
+  padding: 12px 14px;
+  border-radius: 10px;
+  background: color-mix(in srgb, var(--coral) 9%, transparent);
+}
+.xi-diagnosis strong {
+  display: block;
+  margin-bottom: 4px;
+  font-size: 13px;
+  font-weight: 600;
+  color: var(--text);
+}
+.xi-diagnosis p {
+  font-size: 12.5px;
+  line-height: 1.5;
+  color: var(--text-2);
+}
+.xi-raw {
+  margin-bottom: 16px;
+  font-size: 12px;
+  color: var(--muted);
+}
+.xi-raw pre {
+  margin: 8px 0 0;
+  font: 11px/1.5 var(--mono);
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+}
+.xi .speed-history {
+  margin-bottom: 18px;
+}
+.xi .speed-history h3,
+.xi .engine-output h3 {
+  display: none;
+}
+.xi .speed-history svg {
+  width: 100%;
+  height: 54px;
+}
+.xi .speed-history .rate-legend {
+  display: none;
+}
+.xi .speed-history small {
+  font-size: 11px;
+  color: var(--muted);
+}
+.xi-log {
+  border-top: 1px solid var(--line-soft);
+  padding-top: 10px;
+}
+.xi-log > button {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  height: 26px;
+  padding: 0 6px 0 2px;
+  border-radius: 6px;
+  color: var(--muted);
+  font-size: 12px;
+  font-weight: 500;
+}
+.xi-log > button:hover {
+  color: var(--text);
+}
+.xi-log .log {
+  max-height: 220px;
+  margin: 8px 0 0;
+  font: 11px/1.55 var(--mono);
+  color: var(--text-2);
+  white-space: pre-wrap;
+  overflow: auto;
+}
+.xi-log .log-empty {
+  margin-top: 6px;
+  font-size: 12px;
+  color: var(--muted);
+}
+
+/* ── Contextual rows (A and B) ── */
+[data-direction] .file-info {
+  gap: 1px;
+}
+[data-direction] .file-sub {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  font-size: var(--x-sub, 12px);
+  color: var(--muted);
+}
+[data-direction] .file-sub.note-error {
+  color: color-mix(in srgb, var(--coral) 82%, var(--muted));
+}
+.progress-context {
+  min-width: 0;
+  font-size: var(--x-sub, 12px);
+  color: var(--muted);
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+.context-retry {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  height: 24px;
+  padding: 0 9px;
+  border-radius: 7px;
+  box-shadow: inset 0 0 0 1px var(--line-strong);
+  color: var(--text);
+  font-size: 12px;
+  font-weight: 500;
+}
+.context-retry:hover {
+  background: var(--hover);
+}
+
+/* ── Pulse ── */
+.pulse-line {
+  display: block;
+  overflow: visible;
+}
+.pulse-area {
+  fill: var(--pulse-fill, var(--accent-soft));
+}
+.pulse-stroke {
+  fill: none;
+  stroke: var(--pulse-stroke, var(--accent));
+  stroke-width: 1.5;
+  stroke-linejoin: round;
+  vector-effect: non-scaling-stroke;
+}
+.pulse-now {
+  fill: var(--pulse-stroke, var(--accent));
+}
+.pulse-inline {
+  display: inline-flex;
+  align-items: center;
+  margin-right: 2px;
+  animation: x-fade-in var(--m-change) var(--m-enter);
+}

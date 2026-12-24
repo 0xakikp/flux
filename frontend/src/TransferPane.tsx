@@ -6,33 +6,11 @@ import { isTauri, jobPath, openFile, request, reveal } from './api';
 import { canOpen } from './openable';
 import { diagnosis, downloadAgain as repeatDownload, host, kind, labels, size, speed, type Job } from './downloads';
 import FilePreview, { FileIcon } from './FilePreview';
+import { useHistory } from './useHistory';
 import { defaults, type Layout, type ChangeLayout } from './layout';
 import { ResizeHandle } from './ResizeHandle';
 
-type History = Pick<Job, 'speedHistory' | 'uploadHistory'>;
-
-/** The transfer with its speed history. Lists leave histories out and progress messages bring them
- *  only while a transfer moves, so for any other transfer the record is read once. */
-function useHistory(job: Job, online: boolean): Job {
-  const [loaded, setLoaded] = useState<{ id: string } & History>();
-  const missing = !job.speedHistory && !job.uploadHistory;
-  useEffect(() => {
-    if (!missing || !online) return;
-    let current = true;
-    request<Job>(jobPath(job.id))
-      .then((full) => {
-        if (current) setLoaded({ id: job.id, speedHistory: full.speedHistory, uploadHistory: full.uploadHistory });
-      })
-      .catch(() => {});
-    return () => {
-      current = false;
-    };
-  }, [job.id, missing, online]);
-  if (!missing || loaded?.id !== job.id) return job;
-  return { ...job, speedHistory: loaded.speedHistory, uploadHistory: loaded.uploadHistory };
-}
-
-function SpeedHistory({ job }: { job: Job }) {
+export function SpeedHistory({ job }: { job: Job }) {
   const down = job.speedHistory?.slice(-60) || [];
   const up = job.uploadHistory?.slice(-60) || [];
   const peak = Math.max(0, ...down, ...up);
@@ -115,7 +93,7 @@ function SpeedHistory({ job }: { job: Job }) {
   );
 }
 
-function EngineLog({ job, online }: { job: Job; online: boolean }) {
+export function EngineLog({ job, online }: { job: Job; online: boolean }) {
   const [lines, setLines] = useState<string[] | null>(null);
   const [error, setError] = useState('');
   const output = useRef<HTMLPreElement>(null);
