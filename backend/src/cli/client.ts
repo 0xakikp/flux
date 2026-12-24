@@ -12,9 +12,21 @@ const __filename = fileURLToPath(import.meta.url);
 const __dirname = dirname(__filename);
 const BACKEND_ROOT = resolve(__dirname, '..', '..');
 
-const API_PORT = Number(env('PORT')) || 3001;
-const API_HOST = env('HOST') || '127.0.0.1';
-export const API_BASE = `http://${API_HOST}:${API_PORT}`;
+let API_PORT = Number(env('PORT')) || 3001;
+let API_HOST = env('HOST') || '127.0.0.1';
+export let API_BASE = `http://${API_HOST}:${API_PORT}`;
+
+/** --port and --host, which win over FLUX_PORT and FLUX_HOST (or KELEX_PORT and KELEX_HOST). */
+export function useEngineAt(port?: string, host?: string): void {
+  if (port !== undefined) {
+    const value = Number(port);
+    if (!Number.isInteger(value) || value < 1 || value > 65535) throw new Error(`--port must be a port number, not "${port}".`);
+    API_PORT = value;
+  }
+  if (host !== undefined) API_HOST = host;
+  API_BASE = `http://${API_HOST}:${API_PORT}`;
+}
+
 const PID_FILE = resolve(BACKEND_ROOT, '.flux-backend.pid');
 // Written by the CLI before the FLUX rename; still honoured by `flx server stop`.
 const LEGACY_PID_FILE = resolve(BACKEND_ROOT, '.kelex-backend.pid');
@@ -69,7 +81,8 @@ export async function ensureBackend(): Promise<void> {
     cwd: BACKEND_ROOT,
     stdio: isDebug() ? 'inherit' : 'ignore',
     detached: true,
-    env: { ...process.env, PORT: String(API_PORT), HOST: API_HOST },
+    // The engine reads FLUX_PORT before PORT, so both name the port this CLI then waits on.
+    env: { ...process.env, FLUX_PORT: String(API_PORT), PORT: String(API_PORT), HOST: API_HOST },
   });
 
   if (backendProcess.pid) {
