@@ -246,7 +246,7 @@
 .btn.destructive {
   background: var(--danger);
   border-color: transparent;
-  color: #fff;
+  color: var(--on-media);
 }
 .btn.destructive:not(:disabled):hover {
   background: var(--danger-hover);
