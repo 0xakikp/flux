@@ -996,6 +996,13 @@ class DownloadManager {
   cancel(id: string): boolean {
     const download = this.downloads.get(id);
     if (!download || this.removing.has(id)) return false;
+    // A Media Studio export runs outside the queue: only one still encoding can be cancelled,
+    // through the stop its exporter registered.
+    if (download.type === 'convert') {
+      const stop = this.stoppers.get(id);
+      if (!stop || download.status !== 'converting') return false;
+      stop();
+    }
     this.queue = this.queue.filter((queued) => queued !== id);
     this.attempts.get(id)?.controller.abort();
     download.status = 'error';
@@ -1164,6 +1171,13 @@ class DownloadManager {
       failed: all.filter((d) => d.status === 'error').length,
       totalSpeed: all.filter((d) => d.status === 'downloading').reduce((s, d) => s + d.speed, 0),
     };
+  }
+
+  /** Stops for jobs that run outside the queue (Media Studio exports), used by cancel(). */
+  private stoppers = new Map<string, () => void>();
+  onCancel(id: string, stop: (() => void) | undefined) {
+    if (stop) this.stoppers.set(id, stop);
+    else this.stoppers.delete(id);
   }
 
   // Allow external routes to inject directly tracked downloads (e.g., converter)
