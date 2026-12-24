@@ -22,7 +22,7 @@
 
 ## Verification
 
-118 automated tests pass in a scratch home (`npm test`), plus 11 in the desktop shell with and without `--features keychain` ([`TEST_REPORT.md`](TEST_REPORT.md)). FLUX Capture was checked in a scratch Chrome profile. The design directions were captured against a scratch engine.
+121 automated tests pass in a scratch home (`npm test`), plus 15 in the desktop shell with and without `--features keychain` ([`TEST_REPORT.md`](TEST_REPORT.md)). FLUX Capture was checked in a scratch Chrome profile. The design directions were captured against a scratch engine.
 
 ## Decisions waiting for the owner
 

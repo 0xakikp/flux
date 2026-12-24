@@ -35,6 +35,7 @@ Open problems in FLUX 3.0 development builds, newest first. Each links to the au
 | File pickers offer every file type | The `accept` list is ignored by the WebView (wry) | Planned |
 | No system notifications, no tray or menu bar item | Completion is an in-app toast only | Not started |
 | The "New download" focus fix (link field, not Close) is in code but has not been run in the packaged app | ⌘N may still focus Close in the app | Check in the next scratch build |
+| `tauri dev --release` and `cargo run --release` start without the development profile | A release-profile build run from a terminal uses the real home, like the installed app | Use plain `tauri dev`; for release builds use a scratch identifier and a scratch `HOME`, as in `AGENTS.md` |
 | "Download again" for a signed-in source cannot reuse the browser session | The repeat may be refused by the site | Planned |
 
 ## Browser extension
@@ -66,6 +67,13 @@ The engine listens on loopback only, answers only requests addressed to this mac
   - In C, folding the inspected row's group left the list without a tab stop, the arrow keys stepped into folded rows, FLUX Command scrolled to the wrong place, the "just finished" mark never cleared, and a torrent with no peer report read "0 peers".
 - In the desktop app, FLUX Command opened with an empty list: WebKit collapsed its `flex: 1` list, which Chrome sized from its content. Found by the native check of a scratch build.
 - Debug builds of the desktop app (`npm run tauri dev`) ran on the owner's real home, engine token, port 3001 and download folder. They now run on a development profile of their own ([`INCIDENT_2026-12-24.md`](INCIDENT_2026-12-24.md)).
+- A second independent review found:
+  - Debug builds still honoured the shell's `PORT` (3001 included), `FLUX_PORT`, `FLUX_TOKEN` and `KELEX_TOKEN`, so they could reach the installed engine and the real queue.
+  - A link to the home folder, or the home folder spelt in another letter case, passed both the app's and the engine's checks.
+  - A `--features keychain` debug build shared the installed app's Keychain items.
+  - Proxy variables in the engine's environment overrode aria2's gate settings.
+  - A refused gate connection left open could stop the engine from shutting down.
+  All are fixed, each with a test.
 - A file that could not be written (a full disk or a read-only folder) showed curl's or aria2's write error; the row now says so.
 - An independent review of the total-limit gate found it relayed later requests on a kept-alive plain-HTTP connection unchecked, let aria2 follow `ftp://` redirects around it, tunnelled plain HTTP through HTTP proxies with CONNECT (refused by proxies that allow CONNECT only to 443), accepted SOCKS fields over 255 bytes, let a silent proxy hold a slot, and did not stop at shutdown. All are fixed, with a test each that fails on the old build.
 - A transfer refused by its server showed curl's message ("curl: (7) Failed to connect…") in its row; it now says the server refused the connection. Torrent rows said "1 seeds".
