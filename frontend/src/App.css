@@ -14,8 +14,35 @@
   overflow: auto;
 }
 .shell > main.downloads {
+  position: relative;
   display: flex;
   overflow: hidden;
+}
+/* FLUX Capture: shown while links or a .torrent file are dragged over Downloads. */
+.drop-hint {
+  position: absolute;
+  inset: 10px;
+  z-index: 40;
+  display: grid;
+  place-content: center;
+  justify-items: center;
+  gap: 6px;
+  color: var(--text);
+  background: color-mix(in srgb, var(--bg) 86%, transparent);
+  border: 1px dashed var(--accent);
+  border-radius: 8px;
+  pointer-events: none;
+}
+.drop-hint svg {
+  color: var(--accent);
+}
+.drop-hint strong {
+  font-size: var(--text-md);
+  font-weight: 600;
+}
+.drop-hint span {
+  color: var(--muted);
+  font-size: var(--text-sm);
 }
 .shell > main[hidden] {
   display: none;

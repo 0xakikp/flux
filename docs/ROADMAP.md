@@ -17,6 +17,7 @@ Ordered by what most improves FLUX for the person using it, then by risk. Status
 - Tools stop with a cancelled transfer and with the engine, even when it is killed: process groups and a watchdog (tested on macOS; Linux runs the same code, untested; Windows not yet).
 - Lighter engine traffic: lists without speed histories, progress saved every 15 s instead of every second (measured in [`PERFORMANCE_REPORT.md`](PERFORMANCE_REPORT.md)).
 - Queue order kept across restarts; seeding torrents free their slot; torrents that receive nothing for 10 minutes stop.
+- FLUX Capture on the window: drop links or a `.torrent` file on Downloads to open New download filled in.
 
 ## Next
 
@@ -25,7 +26,7 @@ Ordered by what most improves FLUX for the person using it, then by risk. Status
 
 ## Later
 
-- **FLUX Capture:** drop links and `.torrent` files on the window; opt-in clipboard detection; the extension's transfer list gains open and reveal.
+- **FLUX Capture:** opt-in clipboard detection; the extension's transfer list gains open and reveal.
 - **FLUX Pulse:** per-transfer connections and peers from aria2; disk write rate; a quieter Graphs panel.
 - **FLUX Flow:** RSS feeds and rules in the desktop app; schedules and quiet hours. Rules never run downloaded files.
 - **FLUX Lens:** deeper source inspection (redirect chain, server, content type, signed-URL expiry) before a download starts.

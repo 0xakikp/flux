@@ -2,6 +2,10 @@
 
 Each entry records a decision, why it was made and what it rules out. Newest first. Change a decision by adding a new entry that replaces it, not by editing the old one.
 
+## D-21 · A drop fills in New download; it never starts a transfer (2026-12-24)
+
+Links or one `.torrent` file dropped on Downloads open New download with them filled in, where the person sees the links, the Tor choice and the qualities before anything is added, the same as after pasting. Starting straight from a drop would let a careless drag queue a page of links. Other files get a sentence pointing to Media Studio, several `.torrent` files a request to drop one at a time, and text fields keep their own drops. Drops are taken only on Downloads with no dialog open; Media Studio keeps its own drop zone.
+
 ## D-20 · A torrent that receives nothing stops after 10 minutes (2026-12-24)
 
 A magnet with no peers used to look for metadata forever and hold one of the transfer slots, so everything behind it waited. Now a torrent that receives nothing for 10 minutes stops with "No peers sent data for 10 minutes. Retry when the torrent has peers." It is not retried automatically, because an immediate retry would usually wait another 10 minutes in the same slot. Seeding is not affected, and a seeding torrent no longer counts toward transfers at once, since its files are complete. `FLUX_TORRENT_TIMEOUT` changes the wait, and `0` restores waiting forever.

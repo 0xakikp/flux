@@ -14,13 +14,13 @@
 | Performance | Queue windowing, memoized rows, batched updates; engine lists without speed histories and progress saved every 15 s. Measured in [`PERFORMANCE_REPORT.md`](PERFORMANCE_REPORT.md) |
 | Interface correctness | Audit bugs 1, 2, 4–7 and 9–17 fixed; 3 and 8 open |
 | Accessibility | Contrast, minimum text size, queue grid semantics, one tab stop, focus return, announcements and real tabs done. A VoiceOver pass is open (it needs the owner: it takes over speech and the keyboard) |
-| Programme features | FLUX Command (⌘K) and the Settings workspace (⌘,) done. Flow, deeper Lens and Pulse not started ([`FEATURE_MATRIX.md`](FEATURE_MATRIX.md)) |
+| Programme features | FLUX Command (⌘K), the Settings workspace (⌘,) and drops on the window (FLUX Capture) done. Flow, deeper Lens and Pulse not started ([`FEATURE_MATRIX.md`](FEATURE_MATRIX.md)) |
 | Desktop integration | macOS menu bar and Open built, not yet used in the running app. Notifications, tray and associations not started |
 | Platforms | macOS Apple silicon only. Windows and Linux never built |
 
 ## Verification
 
-79 automated tests pass, plus 2 in the desktop shell ([`TEST_REPORT.md`](TEST_REPORT.md)). The desktop lifecycle test and the extension popup in a real browser have not been run in this session.
+82 automated tests pass, plus 2 in the desktop shell ([`TEST_REPORT.md`](TEST_REPORT.md)). The desktop lifecycle test and the extension popup in a real browser have not been run in this session.
 
 ## Decisions waiting for the owner
 
@@ -35,7 +35,8 @@ See `git log main..feat/kelex-next`. The recent ones:
 
 | Commit | Change |
 |---|---|
-| (latest) | Queue order kept across restarts; seeding torrents free their slot; dead torrents stop after 10 minutes |
+| (latest) | Drop links or a `.torrent` file on Downloads to open New download filled in |
+| `8cf01a5` | Queue order kept across restarts; seeding torrents free their slot; dead torrents stop after 10 minutes |
 | `6297395` | Lighter engine traffic: lists without speed histories; progress saved every 15 s |
 | `8bdbe69` | Tools stop with a cancelled transfer and with a killed engine (process groups and a watchdog) |
 | `f478aea` | Settings workspace; transfers at once, retries and the Tor default become saved settings (state version 2) |
