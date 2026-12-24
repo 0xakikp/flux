@@ -5,7 +5,7 @@ import assert from 'node:assert/strict';
 import { spawn } from 'node:child_process';
 import { once } from 'node:events';
 import { existsSync } from 'node:fs';
-import { mkdtemp, readFile, rm } from 'node:fs/promises';
+import { mkdir, mkdtemp, readFile, rm } from 'node:fs/promises';
 import http from 'node:http';
 import { createRequire } from 'node:module';
 import { tmpdir } from 'node:os';
@@ -42,6 +42,8 @@ test(
   async () => {
     const dir = await mkdtemp(join(tmpdir(), 'flux-lifecycle-'));
     const home = join(dir, 'home');
+    // A user's home folder always exists. Without one the window never asks for its engine.
+    await mkdir(home);
     // Answers like a current engine but cannot produce the proof, as a squatter on the port would.
     const requests = new Set();
     const impostor = http.createServer((req, res) => {

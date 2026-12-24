@@ -44,7 +44,7 @@ FLUX is four programs that talk over loopback HTTP and one WebSocket:
 
 `src/main.rs`:
 
-- Picks port 3001 or 3002. It reuses an engine there only if that engine proves it holds the token. Otherwise it starts the bundled `flux-engine` sidecar on the first free port, with logs in the app log folder.
+- Picks port 3001 or 3002. It reuses an engine there only if that engine proves it holds the token. Otherwise it starts the bundled `flux-engine` sidecar on the first free port, with logs in the app log folder. The engine writes each log line at once (`utils/logger.ts`): a buffered writer could keep it from exiting after the app was killed.
 - Gives the UI the engine URL and token through the `engine_connection` command. Nothing else in the webview can read the token file.
 - Reveals files in Finder, opens finished files (`open_download` refuses programs, scripts and installers, by name or executable bit) and shows the extension folder. Both file commands accept only paths inside the download folder, after resolving links.
 - Stops the sidecar it started when the app quits.

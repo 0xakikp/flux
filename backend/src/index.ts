@@ -18,6 +18,7 @@ import { clientRoutes } from './routes/clients.js';
 import { allowed, identify, initAuth, onPairingRequest, proof, ticketRoute, validTicket } from './utils/auth.js';
 import { env } from './utils/brand.js';
 import { extraOrigins, isLoopbackAddress, loopbackHost, trustedOrigin } from './utils/access.js';
+import { logDestination } from './utils/logger.js';
 
 const isPublic = (method: string, path: string) =>
   (method === 'GET' && (path === '/health' || path === '/api/v1/health' || /^\/api\/v1\/pair\/[0-9a-f]{32}$/.test(path))) ||
@@ -41,6 +42,8 @@ const app = Fastify({
     serializers: {
       req: (req) => ({ method: req.method, url: req.url.split('?')[0], remotePort: req.socket?.remotePort }),
     },
+    // Unbuffered, so a killed desktop app cannot leave the engine stuck flushing at exit (utils/logger.ts).
+    stream: logDestination,
   },
   // No proxy sits in front of the engine; never trust X-Forwarded-* headers.
   trustProxy: false,

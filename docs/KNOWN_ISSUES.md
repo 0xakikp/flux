@@ -17,7 +17,7 @@ Open problems in FLUX 3.0 development builds, newest first. Each links to the au
 | The download folder can be changed only at startup, with `FLUX_DOWNLOAD_DIR` | Settings shows the folder but cannot move it | Planned (the queue's state lives in that folder and would have to move with it) |
 | Media Studio preview paths assume `/` | Preview fails on Windows | Planned |
 | Not yet tried with VoiceOver | The semantics are checked in the DOM only | Planned |
-| The Content Security Policy and the narrower window permissions have not been tried in the packaged app | Checked against the production build in Chrome only; a missed source or permission would show as a blank image, a failed request or a title bar that does not drag | Planned (release candidate) |
+| The Content Security Policy and the narrower window permissions are only partly tried in the packaged app | A scratch build loaded its page and reached its engine (requests and the progress socket). Media, thumbnails, the title bar and menu events were checked only in Chrome; a missed source or permission would show as a blank image or video, or a title bar that does not drag | Planned (release candidate, by hand) |
 | The macOS menu bar and Open have not been used in the running app | They compile, and their rules are unit-tested; clicking through them waits for a scratch build that does not touch the installed app | Planned (release candidate) |
 | "Download again" for a signed-in source cannot reuse the browser session | The repeat may be refused by the site | Planned |
 | The hidden Media Studio and the Graphs panel still re-render on progress updates | Extra work while downloading | Planned |
@@ -35,6 +35,7 @@ The engine listens on loopback only, answers only requests addressed to this mac
 
 ## Fixed in 3.0 development
 
+- If the desktop app was killed or crashed while its engine still had log lines to write, the engine could stay running forever with its port closed, retrying the write to the app that was gone. Log lines are now written at once, and the engine exits.
 - Dead magnets and seeding torrents held queue slots indefinitely. A torrent that receives nothing for 10 minutes now stops with a clear message, and seeding no longer counts toward transfers at once.
 - After a restart the queue resumed newest first and forgot "Download next". Its order is now saved.
 - Every list request carried each transfer's speed history, over half of its bytes, and the whole state file was rewritten every second while anything moved (241.5 MB in 30 s at 10,000 records). Lists now leave the history out, and progress alone is saved every 15 s (16.1 MB in the same test).
