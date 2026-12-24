@@ -28,7 +28,7 @@ FLUX is four programs that talk over loopback HTTP and one WebSocket:
 - **Routes** (all under `/api/v1`):
   - `downloads`: list (without speed histories, which only `GET /downloads/:id` and progress messages carry), create, inspect, batch, pause and resume (single and all), retry, cancel, prioritize, logs, clear, delete.
   - `torrents`: import a `.torrent`, add a magnet, search.
-  - `convert`: Media Studio sources, frames and exports.
+  - `convert`: Media Studio sources (with metadata), frames at a chosen width, the audio waveform (decoded once per source by FFmpeg, `utils/peaks.ts`), exports and their quality table. Cancelling a conversion stops its FFmpeg (`downloadManager.onCancel`).
   - `files`: list, stream, thumbnail, delete (confined to the download folder through real paths).
   - `system`: info, config, health, Tor status, storage breakdown, settings (`POST /system/settings`), speed limits (`/system/speed-limit`, kept for the CLI and older interfaces), extractor update.
   - `rss` and `settings` (site credentials): CLI-only for now.
@@ -73,7 +73,7 @@ React 19 and TypeScript, built by Vite. No router and no state library.
 | `announce.ts` | Screen reader announcements for finished and failed transfers |
 | `Tabs.tsx`, `tabModel.ts` | Tab lists with labelled panels and arrow keys, used wherever a set of views switches |
 | `TransferPane.tsx`, `Activity.tsx`, `ChartPicker.tsx` | Inspector (activity, details, log) and the Graphs panel |
-| `MediaStudio.tsx` | Convert, cut and reframe with FFmpeg through the engine |
+| `MediaStudio.tsx`, `useStudio.ts`, `studioModel.ts` | Convert, cut and reframe with FFmpeg through the engine. `useStudio` holds the state and `studioModel` the pure rules (crop maths, export body, presets), shared by the shipped layout and review direction D (`explore/StudioD.tsx`, loaded only in review builds) |
 | `SettingsPage.tsx`, `settingsModel.ts` | The Settings workspace and its sections (also opened from FLUX Command) |
 | `Dialogs.tsx`, `LayoutDialog.tsx`, `About.tsx`, `Pairing.tsx` | Dialogs, appearance and layout (its theme and density pickers are shared with Settings), pairing prompt and connected browsers |
 | `layout-model.ts`, `layout.ts`, `theme.ts` | Versioned layout preferences (with migration from the KELEX keys) and themes |
