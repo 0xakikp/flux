@@ -961,7 +961,8 @@ function App() {
         'shell' + (studio ? ' studio-shell' : '') + (downloadsShown && inspecting ? ' inspecting' : '')
       }
       data-dock={downloadsShown && inspecting ? placed : undefined}
-      data-side={sideMode}
+      // The sidebar shows only in Downloads; elsewhere the status bar names the engine's state.
+      data-side={downloadsShown ? sideMode : undefined}
       data-presentation={presentation}
       style={
         {
