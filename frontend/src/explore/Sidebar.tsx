@@ -51,6 +51,7 @@ export function Sidebar({
   setFileType,
   jobs,
   online,
+  expanded,
   expand,
 }: {
   collapsed: boolean;
@@ -64,6 +65,7 @@ export function Sidebar({
   setFileType: (type: string) => void;
   jobs: Job[];
   online: boolean;
+  expanded: boolean;
   expand: () => void;
 }) {
   const present = types.filter((name) => typeCounts.get(name));
@@ -106,7 +108,7 @@ export function Sidebar({
             );
           })}
       </div>
-      {!collapsed && <PulseMeter jobs={jobs} online={online} expand={expand} />}
+      {!collapsed && <PulseMeter jobs={jobs} online={online} expanded={expanded} expand={expand} />}
     </nav>
   );
 }

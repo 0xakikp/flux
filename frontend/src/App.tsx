@@ -85,7 +85,7 @@ import { DirectionSwitcher } from './explore/DirectionSwitcher';
 import { Inspector, type Dock } from './explore/Inspector';
 import { Sidebar } from './explore/Sidebar';
 import { Flow, type FlowDensity } from './explore/Flow';
-import { byGroup, type Group } from './explore/groups';
+import { byGroup, groupOf, type Group } from './explore/groups';
 import { PulseInline, PulseStrip } from './explore/Pulse';
 
 // Design review only: the directions' styles and fonts load in review builds and never ship in a release.
@@ -225,7 +225,12 @@ function App() {
       const cell = id
         ? document.querySelector<HTMLButtonElement>('[data-job="' + CSS.escape(id) + '"] .file-cell')
         : null;
-      (cell ?? dockButton.current)?.focus({ preventScroll: true });
+      // If that row is folded or scrolled out of the rendered window, the list's tab stop takes focus.
+      (
+        cell ??
+        dockButton.current ??
+        document.querySelector<HTMLElement>('main.downloads [role="row"] .file-cell[tabindex="0"]')
+      )?.focus({ preventScroll: true });
     });
   }
   function notify(message: string) {
@@ -418,7 +423,8 @@ function App() {
   const toggleSide = () => (sideAuto ? setSidePinned(true) : setSideCollapsed(!sideCollapsed));
   // A right-docked inspector would leave a window under 1000 px too little room for the list, so
   // there it sits at the bottom; the person's choice comes back when the window widens.
-  const placed: Dock = dock === 'right' && viewport.width < 1000 ? 'bottom' : dock;
+  const sideless = viewport.width < 1000;
+  const placed: Dock = dock === 'right' && sideless ? 'bottom' : dock;
   const selection = useQueueSelection(items, jobs);
   const { selected } = selection;
   const removable = selected.filter((j) => j.status !== 'converting');
@@ -607,7 +613,12 @@ function App() {
     ) {
       event.preventDefault();
       const at = detailJob ? items.indexOf(detailJob) : -1;
-      const index = clamp(at + (event.key === 'ArrowDown' ? 1 : -1), 0, items.length - 1);
+      const step = event.key === 'ArrowDown' ? 1 : -1;
+      // In C, rows in a folded group are skipped: the keys move only through what is on screen.
+      const listed = (job: Job) => direction !== 'c' || !folded.includes(groupOf(job));
+      let index = clamp(at + step, 0, items.length - 1);
+      while (index >= 0 && index < items.length && !listed(items[index])) index += step;
+      if (index < 0 || index >= items.length) return;
       const next = items[index];
       // Shift+arrows select from the row where the range began to the new row, as in Finder.
       if (event.shiftKey) selection.extend(at >= 0 ? items[at].id : next.id, next.id);
@@ -752,15 +763,25 @@ function App() {
     const index = items.findIndex((job) => job.id === revealId);
     setRevealId('');
     if (index < 0) return;
-    rows.reveal(index);
-    requestAnimationFrame(() =>
+    const focus = () =>
+      document
+        .querySelector<HTMLButtonElement>('[data-job="' + CSS.escape(revealId) + '"] .file-cell')
+        ?.focus({ preventScroll: true });
+    if (direction === 'c') {
+      // C lays rows out in groups: unfold the row's group, then scroll once the layout has it.
+      const group = groupOf(items[index]);
+      if (folded.includes(group)) setFolded(folded.filter((g) => g !== group));
       requestAnimationFrame(() =>
-        document
-          .querySelector<HTMLButtonElement>('[data-job="' + CSS.escape(revealId) + '"] .file-cell')
-          ?.focus({ preventScroll: true }),
-      ),
-    );
-  }, [revealId, items, rows]);
+        requestAnimationFrame(() => {
+          flowReveal.current?.(index);
+          requestAnimationFrame(focus);
+        }),
+      );
+      return;
+    }
+    rows.reveal(index);
+    requestAnimationFrame(() => requestAnimationFrame(focus));
+  }, [revealId, items, rows, direction, folded, setFolded]);
 
   /** What FLUX Command and the menu bar act through: the same functions as the toolbar. */
   function commandContext(): CommandContext {
@@ -1042,6 +1063,7 @@ function App() {
             setFileType={setFileType}
             jobs={jobs}
             online={online}
+            expanded={layout.graphsOpen}
             expand={() => change({ graphsOpen: !layout.graphsOpen })}
           />
         )}
@@ -1407,6 +1429,7 @@ function App() {
             job={detailJob}
             online={online}
             dock={placed}
+            narrow={sideless}
             setDock={setDock}
             close={closePane}
             act={(verb) => void action(detailJob.id, verb)}

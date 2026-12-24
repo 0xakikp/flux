@@ -224,9 +224,13 @@
   border-radius: 6px;
   color: var(--muted);
 }
-.xi-tools button:hover {
+.xi-tools button:not(:disabled):hover {
   background: var(--hover);
   color: var(--text);
+}
+.xi-tools button:disabled {
+  opacity: 0.4;
+  cursor: default;
 }
 .xi-tools button[aria-pressed='true'] {
   color: var(--text);

@@ -34,8 +34,11 @@ const snapshot = () => shared;
 function record(value: number) {
   const now = performance.now();
   if (now - sampledAt < 900) return;
+  // After a pause in sampling (hidden window, another workspace, the Pulse off screen) the old
+  // readings are not joined to the new ones: the chart starts again, so "the last N seconds" stays true.
+  const gap = sampledAt > 0 && now - sampledAt > 2500;
   sampledAt = now;
-  shared = [...shared.slice(1 - SAMPLES), value];
+  shared = gap ? [value] : [...shared.slice(1 - SAMPLES), value];
   for (const listener of listeners) listener();
 }
 function forget() {
@@ -80,15 +83,16 @@ export function usePulse(jobs: Job[], online: boolean): PulseReading {
     else if (job.status === 'completed' && job.completedAt && new Date(job.completedAt).toDateString() === today)
       finishedToday++;
   }
+  // Offline, the jobs are the last ones the engine sent: no rate is shown for them.
   return {
-    down: net.down,
-    up: net.up,
+    down: online ? net.down : 0,
+    up: online ? net.up : null,
     history,
     active,
     queued,
     paused,
     failed,
     finishedToday,
-    live: active > 0 || history.some((v) => v > 0),
+    live: online && (active > 0 || history.some((v) => v > 0)),
   };
 }

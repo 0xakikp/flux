@@ -70,7 +70,7 @@ const FlowRow = memo(function FlowRow({
   if (group === 'motion')
     sub =
       job.status === 'seeding'
-        ? 'Seeding · ' + size(job.size || job.downloaded) + ' · ' + count(job.peers ?? 0, 'peer')
+        ? 'Seeding · ' + size(job.size || job.downloaded) + ' · ' + count(job.peers, 'peer')
         : Math.floor(pct) + '% · ' + size(job.downloaded) + (job.size ? ' of ' + size(job.size) : '') + ' · ' + source;
   else if (group === 'attention') sub = diagnosis(job.error).split('. ')[0];
   else if (group === 'next')
@@ -118,7 +118,7 @@ const FlowRow = memo(function FlowRow({
         className="file-cell"
         role="gridcell"
         tabIndex={tab}
-        aria-controls="transfer-inspector"
+        aria-controls={current ? 'transfer-inspector' : undefined}
         aria-expanded={current}
         onClick={(e) => {
           if (!events.pick(job, e)) events.inspect(job.id, e.currentTarget, e.detail === 0);
@@ -279,9 +279,17 @@ export function Flow({
   const margin = 600;
   const shown = entries.filter((e) => e.top + e.height >= view.top - margin && e.top <= view.top + view.height + margin);
 
-  // A transfer that has just finished is marked for a moment as it moves to Finished.
+  // A transfer that has just finished is marked for a moment as it moves to Finished. Each mark
+  // has its own timer, so the next progress message does not cancel it.
   const statuses = useRef(new Map<string, Job['status']>());
+  const timers = useRef(new Set<ReturnType<typeof setTimeout>>());
   const [fresh, setFresh] = useState<ReadonlySet<string>>(() => new Set());
+  useEffect(() => {
+    const pending = timers.current;
+    return () => {
+      for (const timer of pending) clearTimeout(timer);
+    };
+  }, []);
   useEffect(() => {
     const done: string[] = [];
     for (const job of items) {
@@ -291,25 +299,37 @@ export function Flow({
     }
     if (!done.length) return;
     setFresh((f) => new Set([...f, ...done]));
-    const timer = setTimeout(() => setFresh((f) => new Set([...f].filter((id) => !done.includes(id)))), 1600);
-    return () => clearTimeout(timer);
+    const timer = setTimeout(() => {
+      timers.current.delete(timer);
+      setFresh((f) => new Set([...f].filter((id) => !done.includes(id))));
+    }, 1600);
+    timers.current.add(timer);
   }, [items]);
+
+  // The tab stop is the inspected row; if it is folded away or outside the rendered window,
+  // the first rendered row takes it so the list stays reachable by Tab.
+  const shownRows = shown.filter((e): e is Extract<Entry, { kind: 'row' }> => e.kind === 'row');
+  const stop = shownRows.some((e) => e.job.id === tabStop) ? tabStop : shownRows[0]?.job.id;
 
   return (
     <div className="xf-canvas" style={{ height: total }}>
       {shown.map((entry) =>
         entry.kind === 'head' ? (
           <div key={'head-' + entry.group} className={'xf-head xf-head-' + entry.group} style={{ transform: `translateY(${entry.top}px)`, height: entry.height }} role="row">
-            <button role="rowheader" aria-expanded={!folded.includes(entry.group)} onClick={() => fold(entry.group)}>
-              <ChevronDown size={13} aria-hidden="true" />
-              {groupNames[entry.group]}
-              <span className="xf-count">{entry.count}</span>
-            </button>
-            {entry.group === 'attention' && entry.count > 1 && (
-              <button className="xf-head-action" disabled={batchBusy} onClick={() => retryAll(items.filter((j) => groupOf(j) === 'attention'))}>
-                <RotateCw size={12} />
-                Retry all
+            <span role="rowheader" className="xf-head-title">
+              <button aria-expanded={!folded.includes(entry.group)} onClick={() => fold(entry.group)}>
+                <ChevronDown size={13} aria-hidden="true" />
+                {groupNames[entry.group]}
+                <span className="xf-count">{entry.count}</span>
               </button>
+            </span>
+            {entry.group === 'attention' && entry.count > 1 && (
+              <span role="gridcell" className="xf-head-cell">
+                <button className="xf-head-action" disabled={batchBusy} onClick={() => retryAll(items.filter((j) => groupOf(j) === 'attention'))}>
+                  <RotateCw size={12} />
+                  Retry all
+                </button>
+              </span>
             )}
           </div>
         ) : (
@@ -326,7 +346,7 @@ export function Flow({
             menuOpen={menuId === entry.job.id}
             pendingRow={pending.has(entry.job.id)}
             batchBusy={batchBusy}
-            tabbable={tabStop === entry.job.id}
+            tabbable={stop === entry.job.id}
             fresh={fresh.has(entry.job.id)}
             events={events}
           />

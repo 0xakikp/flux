@@ -48,10 +48,27 @@ export function PulseInline({ jobs, online }: { jobs: Job[]; online: boolean }) 
 }
 
 /** Direction B: the sidebar's footer. */
-export function PulseMeter({ jobs, online, expand }: { jobs: Job[]; online: boolean; expand: () => void }) {
+export function PulseMeter({
+  jobs,
+  online,
+  expanded,
+  expand,
+}: {
+  jobs: Job[];
+  online: boolean;
+  expanded: boolean;
+  expand: () => void;
+}) {
   const pulse = usePulse(jobs, online);
+  const action = expanded ? 'Hide graphs' : 'Show graphs';
   return (
-    <button className={'pulse-meter' + (pulse.live ? ' live' : '')} onClick={expand} title="Show graphs">
+    <button
+      className={'pulse-meter' + (pulse.live ? ' live' : '')}
+      onClick={expand}
+      title={action}
+      aria-expanded={expanded}
+      aria-label={action + ': ' + (online ? (pulse.live ? speed(pulse.down) + ', ' : '') + pulse.active + ' active' : 'engine offline')}
+    >
       <span className="pulse-meter-head">
         <i className={'engine-dot' + (online ? ' on' : '')} aria-hidden="true" />
         <span>{online ? (pulse.live ? 'Transferring' : 'Engine idle') : 'Engine offline'}</span>
@@ -79,7 +96,7 @@ export function PulseStrip({
 }) {
   const pulse = usePulse(jobs, online);
   return (
-    <section className={'pulse-strip' + (pulse.live && online ? ' live' : '')} aria-label="FLUX Pulse" aria-hidden={!pulse.live || !online}>
+    <section className={'pulse-strip' + (pulse.live ? ' live' : '')} aria-label="FLUX Pulse" aria-hidden={!pulse.live}>
       <div className="pulse-strip-inner">
         <div className="pulse-figure">
           <span className="pulse-label">Moving</span>

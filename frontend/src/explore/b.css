@@ -80,7 +80,7 @@
 }
 [data-direction='b'] .workspace-switch button[aria-current] {
   background: var(--bg);
-  box-shadow: 0 1px 2px rgb(0 0 0 / 0.25);
+  box-shadow: 0 0 0 1px var(--line);
 }
 [data-direction='b'] .workspace-switch button[aria-current] svg {
   color: var(--text);

@@ -39,7 +39,7 @@ const when = (iso?: string) => {
     ? 'Today, ' + date.toLocaleTimeString(undefined, { hour: 'numeric', minute: '2-digit' })
     : date.toLocaleString(undefined, { month: 'short', day: 'numeric', hour: 'numeric', minute: '2-digit' });
 };
-const folderOf = (path?: string) => (path ? path.replace(/\/[^/]+$/, '') : '');
+const folderOf = (path?: string) => (path ? path.replace(/[\\/][^\\/]+$/, '') : '');
 
 function Fact({ label, children, mono }: { label: string; children: ReactNode; mono?: boolean }) {
   return (
@@ -61,10 +61,13 @@ export function Inspector({
   studio,
   added,
   notify,
+  narrow = false,
 }: {
   job: Job;
   online: boolean;
   dock: Dock;
+  /** Too narrow for a panel beside the list: the right dock is shown below instead. */
+  narrow?: boolean;
   setDock: (dock: Dock) => void;
   close: () => void;
   act: (verb: 'pause' | 'resume' | 'retry') => void;
@@ -111,7 +114,13 @@ export function Inspector({
         </span>
       )}
       <span className="xi-tools" role="group" aria-label="Inspector position">
-        <button aria-label="Dock on the right" aria-pressed={dock === 'right'} title="Dock on the right" onClick={() => setDock('right')}>
+        <button
+          aria-label="Dock on the right"
+          aria-pressed={dock === 'right'}
+          disabled={narrow}
+          title={narrow ? 'Dock on the right (needs a wider window)' : 'Dock on the right'}
+          onClick={() => setDock('right')}
+        >
           <PanelRight size={14} />
         </button>
         <button aria-label="Dock at the bottom" aria-pressed={dock === 'bottom'} title="Dock at the bottom" onClick={() => setDock('bottom')}>
@@ -190,10 +199,12 @@ export function Inspector({
           <p>{diagnosis(job.error)}</p>
         </div>
         <div className="xi-actions">
-          <button className="xi-primary" onClick={() => act('retry')}>
-            <RotateCw size={14} />
-            Retry
-          </button>
+          {transferAction(job) === 'retry' && (
+            <button className="xi-primary" onClick={() => act('retry')}>
+              <RotateCw size={14} />
+              Retry
+            </button>
+          )}
           {/^(https?:|magnet:)/i.test(job.url) && (
             <button onClick={copy}>
               <Copy size={14} />
