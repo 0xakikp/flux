@@ -9,6 +9,7 @@ import { z } from 'zod';
 import { resolveBinary } from '../utils/dependencies.js';
 import { downloadRoot } from '../utils/brand.js';
 import { spawnTool } from '../utils/children.js';
+import { PeakReducer, waveformRate } from '../utils/peaks.js';
 import { downloadManager } from './download-manager.js';
 import type { Download } from '../models/download.js';
 
@@ -37,7 +38,14 @@ const profiles: Record<string, [video: string | null, audio: string]> = {
   opus: [null, 'libopus'],
   aiff: [null, 'pcm_s16be'],
 };
-let catalog: Promise<{ id: string; type: string }[]> | undefined;
+/** What each quality means for the encoders. The export inspector reads it from /convert/formats. */
+export const qualities = {
+  high: { crf: 18, mpeg4: 2, audioBitrate: '256k' },
+  medium: { crf: 23, mpeg4: 4, audioBitrate: '192k' },
+  low: { crf: 28, mpeg4: 8, audioBitrate: '96k' },
+} as const;
+type Format = { id: string; type: 'video' | 'audio'; video: string | null; audio: string };
+let catalog: Promise<Format[]> | undefined;
 export function availableFormats() {
   catalog ??= (async () => {
     const { stdout } = await exec(await resolveBinary('ffmpeg'), ['-hide_banner', '-encoders'], {
@@ -46,7 +54,7 @@ export function availableFormats() {
     const encoders = new Set([...stdout.matchAll(/^ [VA][A-Z.]{5} (\S+)/gm)].map((m) => m[1]));
     return Object.entries(profiles)
       .filter(([, [video, audio]]) => (!video || encoders.has(video)) && encoders.has(audio))
-      .map(([id, [video]]) => ({ id, type: video ? 'video' : 'audio' }));
+      .map(([id, [video, audio]]): Format => ({ id, type: video ? 'video' : 'audio', video, audio }));
   })().catch(() => {
     catalog = undefined;
     throw new Error('Install FFmpeg with its audio and video encoders to use Media Studio.');
@@ -89,13 +97,29 @@ type Stream = {
   width: number;
   height: number;
   duration?: string;
+  avg_frame_rate?: string;
+  r_frame_rate?: string;
+  sample_rate?: string;
+  channels?: number;
+  channel_layout?: string;
   sample_aspect_ratio?: string;
   tags?: { rotate?: string };
   side_data_list?: { rotation?: number }[];
   disposition?: { attached_pic?: number };
 };
+/** "30000/1001" → 29.97; "0/0" and missing → null. */
+function rate(value?: string) {
+  const [n, d] = (value || '').split('/').map(Number);
+  const r = d ? n / d : n;
+  return Number.isFinite(r) && r > 0 ? Math.round(r * 1000) / 1000 : null;
+}
+const positive = (value: unknown) => {
+  const n = Number(value);
+  return Number.isFinite(n) && n > 0 ? n : null;
+};
 export async function probe(path: string, name: string) {
-  if (!(await stat(path)).isFile()) throw new Error('Choose a media file.');
+  const file = await stat(path);
+  if (!file.isFile()) throw new Error('Choose a media file.');
   const binary = await resolveBinary('ffprobe');
   let info;
   try {
@@ -104,7 +128,10 @@ export async function probe(path: string, name: string) {
       ['-v', 'error', ...inputOptions, '-show_streams', '-show_format', '-of', 'json', '-i', path],
       { timeout: 30000, maxBuffer: 4 * 1024 * 1024 },
     );
-    info = JSON.parse(stdout) as { format: { duration?: string }; streams: Stream[] };
+    info = JSON.parse(stdout) as {
+      format: { duration?: string; bit_rate?: string; format_name?: string; format_long_name?: string };
+      streams: Stream[];
+    };
   } catch (error) {
     throw new Error(
       (error as NodeJS.ErrnoException).code === 'ENOENT'
@@ -133,12 +160,20 @@ export async function probe(path: string, name: string) {
     audio: audio?.codec_name || null,
     videoIndex: video?.index,
     audioIndex: audio?.index,
+    // Read straight from ffprobe for the Studio's metadata; null when the file does not say.
+    size: file.size,
+    container: info.format.format_long_name || info.format.format_name || null,
+    bitRate: positive(info.format.bit_rate),
+    fps: video ? rate(video.avg_frame_rate) ?? rate(video.r_frame_rate) : null,
+    sampleRate: positive(audio?.sample_rate),
+    channels: positive(audio?.channels),
+    channelLayout: audio?.channel_layout || null,
   };
 }
 export type MediaInfo = Awaited<ReturnType<typeof probe>>;
-export async function frame(path: string, info: MediaInfo, at: number) {
+export async function frame(path: string, info: MediaInfo, at: number, maxWidth = 960) {
   if (!info.video) throw new Error('This file has no video.');
-  const width = Math.min(info.width, 960);
+  const width = Math.max(2, 2 * Math.round(Math.min(info.width, maxWidth) / 2));
   const height = Math.max(2, 2 * Math.round((width * info.height) / info.width / 2));
   const { stdout } = await exec(
     await resolveBinary('ffmpeg'),
@@ -168,6 +203,51 @@ export async function frame(path: string, info: MediaInfo, at: number) {
   if (!stdout.length) throw new Error('No frame at this position.');
   return stdout;
 }
+/** Decodes the audio track at waveformRate and returns its peak and rms per bucket. */
+export async function waveform(path: string, info: MediaInfo, points: number, signal?: AbortSignal) {
+  if (!info.audio || info.audioIndex === undefined) throw new Error('This source has no audio track.');
+  // Every channel is kept (up to eight), so nothing is mixed down or cancelled out.
+  const channels = Math.min(8, info.channels || 1);
+  const reducer = new PeakReducer(Math.ceil(info.duration * waveformRate), points, channels);
+  const child = spawnTool(
+    await resolveBinary('ffmpeg'),
+    [
+      '-nostdin',
+      '-v',
+      'error',
+      ...inputOptions,
+      '-i',
+      path,
+      '-map',
+      '0:' + info.audioIndex,
+      '-vn',
+      '-sn',
+      '-dn',
+      '-ac',
+      String(channels),
+      '-ar',
+      String(waveformRate),
+      '-c:a',
+      'pcm_s16le',
+      '-f',
+      's16le',
+      'pipe:1',
+    ],
+    { signal, timeout: 120_000 },
+  );
+  let stderr = '';
+  child.stdout.on('data', (chunk: Buffer) => reducer.push(chunk));
+  child.stderr.on('data', (chunk) => {
+    stderr = (stderr + String(chunk)).slice(-800);
+  });
+  await new Promise<void>((resolve, reject) => {
+    child.once('error', reject);
+    child.once('close', (code) =>
+      code === 0 ? resolve() : reject(new Error(stderr.trim() || 'FFmpeg could not decode the audio.')),
+    );
+  });
+  return { points, rate: waveformRate, duration: info.duration, ...reducer.result() };
+}
 function encodingArgs(info: MediaInfo, o: Options) {
   const [defaultVideo, defaultAudio] = profiles[o.outputFormat];
   if (defaultVideo && !info.video) throw new Error('Choose an audio output for this source.');
@@ -177,6 +257,7 @@ function encodingArgs(info: MediaInfo, o: Options) {
   if (end <= start || end > info.duration + 0.001)
     throw new Error('The end must follow the start and fit within the source.');
   const args = [];
+  const quality = qualities[o.quality ?? 'medium'];
   if (defaultVideo) {
     const codec = o.videoCodec || defaultVideo;
     const filters = ['scale=' + info.width + ':' + info.height, 'setsar=1'];
@@ -201,9 +282,8 @@ function encodingArgs(info: MediaInfo, o: Options) {
     args.push('-map', '0:' + info.videoIndex, '-c:v', codec);
     if (codec !== 'copy') args.push('-vf', filters.join(','), '-pix_fmt', 'yuv420p');
     else if (o.crop || o.resolution) throw new Error('Choose an encoder to resize video.');
-    const crf = o.quality === 'high' ? '18' : o.quality === 'low' ? '28' : '23';
-    if (codec === 'mpeg4')
-      args.push('-q:v', o.quality === 'high' ? '2' : o.quality === 'low' ? '8' : '4');
+    const crf = String(quality.crf);
+    if (codec === 'mpeg4') args.push('-q:v', String(quality.mpeg4));
     if (codec === 'libx264') args.push('-crf', crf, '-preset', 'fast');
     if (codec === 'libvpx-vp9') args.push('-crf', crf, '-b:v', '0', '-row-mt', '1', '-cpu-used', '4');
   } else if (o.crop) throw new Error('Choose a video format to export a crop.');
@@ -211,7 +291,7 @@ function encodingArgs(info: MediaInfo, o: Options) {
     const codec = o.audioCodec || defaultAudio;
     args.push('-map', '0:' + info.audioIndex, '-c:a', codec);
     if (['libmp3lame', 'aac', 'libopus'].includes(codec))
-      args.push('-b:a', o.quality === 'high' ? '256k' : o.quality === 'low' ? '96k' : '192k');
+      args.push('-b:a', quality.audioBitrate);
   }
   if (['mp4', 'mov', 'm4a'].includes(o.outputFormat)) args.push('-movflags', '+faststart');
   return { args, start, duration: end - start };
@@ -287,6 +367,8 @@ export async function startExport(
     job,
     'Encoding ' + info.name + ' to ' + options.outputFormat.toUpperCase() + '.',
   );
+  // Cancel (the app's Stop, `flx cancel`) ends FFmpeg; nothing is published.
+  downloadManager.onCancel(job.id, () => controller.abort('cancelled'));
   const done = (async () => {
     try {
       await new Promise<void>((resolve, reject) => {
@@ -350,14 +432,18 @@ export async function startExport(
         completedAt: new Date().toISOString(),
       });
     } catch (err) {
+      const cancelled = controller.signal.reason === 'cancelled';
       Object.assign(job, {
         status: 'error',
-        eta: 'Failed',
-        error: controller.signal.aborted
-          ? 'Export interrupted. Open the source in Media Studio to export again.'
-          : (err as Error).message,
+        eta: cancelled ? '—' : 'Failed',
+        error: cancelled
+          ? 'Cancelled by user'
+          : controller.signal.aborted
+            ? 'Export interrupted. Open the source in Media Studio to export again.'
+            : (err as Error).message,
       });
     } finally {
+      downloadManager.onCancel(job.id, undefined);
       downloadManager.injectDownload(job, job.error || 'Saved ' + job.filename + '.');
       try {
         await rm(work, { recursive: true, force: true });

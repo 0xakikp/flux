@@ -12,8 +12,10 @@ import {
   availableFormats,
   frame,
   probe,
+  qualities,
   startExport,
   stopExports,
+  waveform,
   type MediaInfo,
 } from '../services/media-studio.js';
 
@@ -25,9 +27,12 @@ interface Source {
   uses: number;
   released: boolean;
   touched: number;
+  /** Waveforms already decoded, by number of points. */
+  waveforms?: Map<number, Promise<Awaited<ReturnType<typeof waveform>>>>;
 }
 export async function convertRoutes(app: FastifyInstance) {
   const sources = new Map<string, Source>();
+  const decoding = new AbortController();
   async function clean(source: Source) {
     if (source.uses || !source.released) return;
     sources.delete(source.id);
@@ -54,6 +59,7 @@ export async function convertRoutes(app: FastifyInstance) {
   }, 3600_000).unref();
   app.addHook('onClose', async () => {
     clearInterval(sweep);
+    decoding.abort();
     await stopExports();
     await Promise.all(
       [...sources.values()].map((s) => {
@@ -63,7 +69,7 @@ export async function convertRoutes(app: FastifyInstance) {
     );
   });
   app.addContentTypeParser('application/octet-stream', (_request, payload, done) => done(null, payload));
-  app.get('/formats', async () => ({ formats: await availableFormats() }));
+  app.get('/formats', async () => ({ formats: await availableFormats(), qualities }));
   app.post('/source', async (req, reply) => {
     if (req.headers['content-type']?.split(';')[0] !== 'application/octet-stream')
       throw app.httpErrors.unsupportedMediaType();
@@ -91,21 +97,54 @@ export async function convertRoutes(app: FastifyInstance) {
       throw app.httpErrors.badRequest((err as Error).message);
     }
   });
-  app.get<{ Params: { id: string }; Querystring: { at?: string } }>(
+  app.get<{ Params: { id: string }; Querystring: { at?: string; width?: string } }>(
     '/source/:id/frame',
     async (req, reply) => {
       const s = get(req.params.id);
       const at = Number(req.query.at || 0);
       if (!Number.isFinite(at) || at < 0 || at >= s.info.duration)
         throw app.httpErrors.badRequest('Invalid frame position.');
+      // Timeline thumbnails ask for a narrower frame; 960 px stays the default and the ceiling.
+      const width = req.query.width === undefined ? 960 : Number(req.query.width);
+      if (!Number.isInteger(width) || width < 64 || width > 960)
+        throw app.httpErrors.badRequest('Frame width must be a whole number from 64 to 960.');
       s.uses++;
       try {
-        return reply.type('image/jpeg').send(await frame(s.path, s.info, at));
+        return reply.type('image/jpeg').send(await frame(s.path, s.info, at, width));
       } catch (err) {
         throw app.httpErrors.badRequest((err as Error).message);
       } finally {
         s.uses--;
         await clean(s);
+      }
+    },
+  );
+  // The source's audio as peak and rms levels per bucket, decoded by FFmpeg from the file the
+  // engine registered (never a path from the request). Decoded once per size and kept with the source.
+  app.get<{ Params: { id: string }; Querystring: { points?: string } }>(
+    '/source/:id/waveform',
+    async (req) => {
+      const s = get(req.params.id);
+      const points = req.query.points === undefined ? 1000 : Number(req.query.points);
+      if (!Number.isInteger(points) || points < 16 || points > 4000)
+        throw app.httpErrors.badRequest('Waveform points must be a whole number from 16 to 4000.');
+      if (!s.info.audio) throw app.httpErrors.badRequest('This source has no audio track.');
+      s.waveforms ??= new Map();
+      let decoded = s.waveforms.get(points);
+      if (!decoded) {
+        s.uses++;
+        decoded = waveform(s.path, s.info, points, decoding.signal).finally(() => {
+          s.uses--;
+          void clean(s).catch((err) => app.log.warn(err));
+        });
+        s.waveforms.set(points, decoded);
+        // A failed decode is not kept, so asking again tries again.
+        decoded.catch(() => s.waveforms?.delete(points));
+      }
+      try {
+        return await decoded;
+      } catch (err) {
+        throw app.httpErrors.badRequest((err as Error).message);
       }
     },
   );
