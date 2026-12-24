@@ -11,7 +11,7 @@ Ordered by what most improves FLUX for the person using it, then by risk. Status
 - Interface fixes from the audit: dialogs, selection, "Download again", inspector, limits, contrast.
 - FLUX Command (⌘K palette) and the missing shortcuts: ⌘F, ⌘,, ⌘1/⌘2, Space, ⌘⌫.
 - Accessible queue: grid semantics, one tab stop, focus return, announcements.
-- macOS menu bar, Shift+arrow ranges, and ⌘O / Open for finished files (never programs). Still to do: use them in a running scratch build.
+- macOS menu bar, Shift+arrow ranges, and ⌘O / Open for finished files (never programs). The menu bar and window controls were checked in a scratch build; Open still waits for a person at the window.
 - Real tabs (audit A5). A VoiceOver pass is left for the owner, since it takes over the machine's speech and keyboard.
 - Settings workspace (⌘,): Transfers, Speed, Privacy, Browser, Appearance. Transfers at once, retries and the Tor default are now saved settings that apply at once; environment variables still fix them. The download folder stays a startup choice.
 - Tools stop with a cancelled transfer and with the engine, even when it is killed: process groups and a watchdog (tested on macOS; Linux runs the same code, untested; Windows not yet).
@@ -23,6 +23,7 @@ Ordered by what most improves FLUX for the person using it, then by risk. Status
 - An optional total download limit shared by all web downloads (`totalLimit`, off by default), measured in [`PERFORMANCE_REPORT.md`](PERFORMANCE_REPORT.md).
 - FLUX Capture verified in a scratch Chrome; three fixes (multi-link selections, colours, cookie permission).
 - Three design directions (A, B, C) on the real components, in review builds only, with an offline comparison board. Waiting for the owner's choice.
+- Native check of a scratch build: 24 of 44 checks verified ([`verification/NATIVE_DESKTOP.md`](verification/NATIVE_DESKTOP.md)). Debug builds run on a development profile of their own.
 
 ## Next
 
@@ -31,6 +32,8 @@ Ordered by what most improves FLUX for the person using it, then by risk. Status
 3. **Site passwords in the Keychain.** Implemented behind `--features keychain` ([`design/CREDENTIAL_STORE.md`](design/CREDENTIAL_STORE.md)). Remaining: the owner's trial on a separate macOS account, `downloadManager.ready` waiting for the credential store, a site-logins interface, and Windows and Linux stores.
 
 ## Later
+
+- **Resilient transfers:** retry network errors until the network returns, instead of failing after about 15 s; pause the queue below a free-space floor; decide whether running transfers resume at launch.
 
 - **FLUX Capture:** opt-in clipboard detection; the extension's transfer list gains open and reveal.
 - **FLUX Pulse:** per-transfer connections and peers from aria2; disk write rate; a quieter Graphs panel.

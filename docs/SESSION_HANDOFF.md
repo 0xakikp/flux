@@ -41,12 +41,29 @@
 18. Engine tests take scratch folders from `backend/test/scratch.mjs`, which removes them after the file's engines have stopped. Use it in new engine tests.
 19. Measured and dropped: holding the hidden Media Studio made no difference ([`PERFORMANCE_REPORT.md`](PERFORMANCE_REPORT.md)). `flx limit` now says the limit is per transfer; the roadmap records why a live global limit needs aria2 RPC.
 
+## Release candidate
+
+`feat/kelex-next` as pushed is the candidate for review. It ships the current design; the directions exist only in review builds. Before any release, the owner works through [`RELEASE_CHECKLIST.md`](RELEASE_CHECKLIST.md). Still open there:
+
+- the design choice (or shipping the current design);
+- the click-through of a scratch build for the checks that need a person ([`verification/NATIVE_DESKTOP.md`](verification/NATIVE_DESKTOP.md));
+- signing and notarization;
+- the gate and torrent decisions in [`PROJECT_STATUS.md`](PROJECT_STATUS.md#decisions-waiting-for-the-owner).
+
+No tag, release or merge was made.
+
 ## Pick up here
 
 In order ([`ROADMAP.md`](ROADMAP.md) has the detail):
 
 1. **Design:** wait for the owner's choice on the board. Then consolidate the chosen direction into the production design: move what is kept out of `frontend/src/explore/` into the real components, keep every stored preference (layout, columns, density, theme) with a versioned migration if a stored shape changes, restyle FLUX Capture to match (with a light theme), and delete the review switch and the directions not chosen. Do not pick one before the owner does.
-2. **Engine:** decide whether web downloads may turn into BitTorrent (`--follow-torrent=false` for all of them); aria2 RPC so torrents share the total; make `downloadManager.ready` wait for `credentialStore.start()`. Windows still needs job objects for tool cleanup.
+2. **Engine:**
+   - Retry network errors until the network returns, instead of failing after about 15 s.
+   - Add a free-space floor that pauses the queue.
+   - Decide, with the owner, whether web downloads may turn into BitTorrent (`--follow-torrent=false` for all of them).
+   - Use aria2 RPC so torrents share the total.
+   - Make `downloadManager.ready` wait for `credentialStore.start()`.
+   - Windows still needs job objects for tool cleanup.
 3. **Owner trials:** the Keychain build on a separate macOS account; a click-through of a scratch build ([`verification/NATIVE_DESKTOP.md`](verification/NATIVE_DESKTOP.md) lists what was and was not checked).
 
 ## Practical notes
@@ -58,9 +75,12 @@ In order ([`ROADMAP.md`](ROADMAP.md) has the detail):
 - `scripts/perf/queue.mjs` and `scripts/perf/engine.mjs` reproduce the performance numbers.
 - The extension is tested in a scratch Chrome profile: `design/review/extension/tools/make-unpacked.sh <repo>` makes a copy with scratch ports, then `node design/review/extension/tools/verify.mjs <repo> only=all` reruns every check in about 3 minutes (no engine may be on 3401, 3402 or 3499). Stable Chrome ignores `--load-extension`; the tools load it with `Extensions.loadUnpacked` over DevTools. Never load it into the owner's browser profile.
 - Design review: run an isolated engine and Vite as in `AGENTS.md`; the directions switch sits at the bottom of the window. The local board's capture scripts and fixture (FFmpeg media, rate-limited files, a loopback tracker and seed) are described in `design/review/kelex-next/explore/README.md`.
-- `desktop/test/engine-lifecycle.test.mjs` needs a built app. Build to a scratch location and do not install it over `/Applications/FLUX Desktop.app`. Build test copies with their own identifier and name (`npx tauri build --bundles app --config '{"identifier":"com.flux.rctest","productName":"FLUX RC Test"}'`) so WebKit keeps their page data apart from the installed app's and Spotlight cannot confuse them. `--bundles app` skips the DMG step, which opens Finder windows. Use that build to click through the menu bar and Open, which have not been used in a running app yet.
+- `desktop/test/engine-lifecycle.test.mjs` needs a built app. Build to a scratch location and do not install it over `/Applications/FLUX Desktop.app`. Build test copies with their own identifier and name (`npx tauri build --bundles app --config '{"identifier":"com.flux.rctest","productName":"FLUX RC Test"}'`) so WebKit keeps their page data apart from the installed app's and Spotlight cannot confuse them. `--bundles app` skips the DMG step, which opens Finder windows. [`verification/NATIVE_DESKTOP.md`](verification/NATIVE_DESKTOP.md) shows which locations such a build still writes in the real `~/Library` (WebKit and AppKit ignore `HOME`); delete them afterwards.
 - A new menu item needs its id in `menu.rs` and `menuModel.ts` and a FLUX Command entry (or a case in `App.tsx`); `nativeMenu.test.ts` fails otherwise.
 - A new engine setting goes in `utils/settings.ts` (default, range, variables) and in `Config` in `frontend/src/downloads.ts`; `settings.test.mjs` shows how to test it against a synthetic state file. The page hides rows the connected engine does not report, so an older engine still works.
+- **Never post input to the owner's desktop session.** That means no synthetic mouse or keyboard events, no raising or moving windows, and no waiting for the owner to go idle. Read the app through the Accessibility API and the engine API instead. Anything that needs a real drag or click is the owner's to run. The native rerun scripts post real input, so only the owner runs them.
+- **Watch the disk.** It filled once during this session. Keep test downloads small or slow: the review fixture's `FILLER_RATE=0.25` serves its large files at a quarter of their listed rate. Delete scratch downloads and build output when you are done. `desktop/src-tauri/target` is about 11 GB and is shared with the owner's builds; leave it.
+- Debug builds (`npm run tauri dev`) now run on `desktop/.dev-profile`. They still rebuild when `desktop/src-tauri` changes, so do Rust work in a worktree if the owner has one running.
 - Brand leftovers: wire the DMG background and NSIS images into `tauri.conf.json`; the tray icon belongs with desktop integration.
 
 ## Owner decisions pending
