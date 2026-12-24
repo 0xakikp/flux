@@ -184,3 +184,177 @@ test('a selection with several links queues each one instead of one broken link'
   await single.listeners.menu({ menuItemId: 'flux-link', selectionText: 'Get it at https://example.org/c.zip today', pageUrl: tab.url }, tab);
   assert.deepEqual(single.calls.map((c) => c.body.url), ['https://example.org/c.zip']);
 });
+
+// ── How the popup and the review window show the engine's readings (present.js) ──
+const present = await extensionScript('present.js');
+const shown = () =>
+  vm.runInNewContext(
+    present +
+      '\n;({ bytes, rate, timeLeft, groupOf, groupJobs, diagnosis, transferLine, transferAction, pushReading, sparkline, SAMPLES, retryDelay, mediaLine, duration, countdown })',
+    { URL },
+  );
+
+test('rates, sizes and times are the engine readings, formatted and never invented', () => {
+  const { bytes, rate, timeLeft, duration, countdown } = shown();
+  assert.equal(bytes(0), '0 B');
+  assert.equal(bytes(NaN), '0 B');
+  assert.equal(bytes(2.4e6), '2.3 MB');
+  // The engine reports MB/s.
+  assert.equal(rate(2.25), '2.3 MB/s');
+  assert.equal(rate(0), '0 B/s');
+  assert.equal(rate(undefined), '0 B/s');
+  // aria2 and yt-dlp estimates; anything else is unknown, not a guess.
+  assert.equal(timeLeft('7m46s'), '7m 46s');
+  assert.equal(timeLeft('1h2m'), '1h 2m');
+  assert.equal(timeLeft('466s'), '7m 46s');
+  assert.equal(timeLeft('5s'), '5s');
+  for (const unknown of ['', undefined, '0s', 'soon', '-1s']) assert.equal(timeLeft(unknown), '');
+  assert.equal(duration(187), '3:07');
+  assert.equal(duration(3723), '1:02:03');
+  assert.equal(duration(undefined), '');
+  assert.equal(countdown(120000, 0), '2:00');
+  assert.equal(countdown(61500, 0), '1:02');
+  assert.equal(countdown(0, 5000), '0:00');
+});
+
+test('transfers fall into the lifecycle groups of FLUX, newest first, with the rest counted', () => {
+  const { groupOf, groupJobs } = shown();
+  const job = (id, status) => ({ id, status, filename: id });
+  assert.deepEqual(
+    ['downloading', 'converting', 'seeding', 'error', 'completed', 'queued', 'paused'].map((s) => groupOf({ status: s })),
+    ['motion', 'motion', 'motion', 'attention', 'finished', 'next', 'next'],
+  );
+  const groups = groupJobs(
+    [job('a', 'completed'), job('b', 'downloading'), job('c', 'error'), job('d', 'completed'), job('e', 'queued'), job('f', 'completed')],
+    { motion: 6, attention: 3, next: 3, finished: 2 },
+  );
+  assert.deepEqual(
+    [...groups].map((g) => [g.group, g.name, g.jobs.map((j) => j.id).join(''), g.total, g.more]),
+    [
+      ['motion', 'In motion', 'b', 1, 0],
+      ['attention', 'Needs attention', 'c', 1, 0],
+      ['next', 'Up next', 'e', 1, 0],
+      ['finished', 'Finished', 'ad', 3, 1],
+    ],
+  );
+  assert.deepEqual([...groupJobs([])], []);
+});
+
+test('each transfer reads as its state, with the engine message turned into a diagnosis', () => {
+  const { transferLine, transferAction, diagnosis } = shown();
+  const plain = (line) => ({ ...line });
+  assert.deepEqual(plain(transferLine({ status: 'downloading', progress: 34.9, downloaded: 85.8 * 1048576, size: 250 * 1048576 })), {
+    text: '34% · 85.8 MB of 250 MB',
+  });
+  // Size unknown (a yt-dlp transfer before it reports one): only what is known.
+  assert.deepEqual(plain(transferLine({ status: 'downloading', progress: 0, downloaded: 0, size: 0 })), { text: '0%' });
+  assert.deepEqual(plain(transferLine({ status: 'paused', progress: 12, downloaded: 1048576, size: 8388608 })), {
+    state: 'wait',
+    label: 'Paused',
+    text: '12% · 1 MB of 8 MB',
+  });
+  assert.deepEqual(plain(transferLine({ status: 'queued', size: 0 })), { state: 'wait', label: 'Queued', text: '' });
+  assert.deepEqual(plain(transferLine({ status: 'completed', size: 2.4e6 })), { state: 'done', label: 'Saved', text: '2.3 MB' });
+  assert.deepEqual(plain(transferLine({ status: 'error', error: 'curl: (22) The requested URL returned error: 404' })), {
+    state: 'fail',
+    label: 'The source could not be found',
+    text: '',
+  });
+  assert.equal(diagnosis('curl: (22) The requested URL returned error: 403'), 'The source denied access');
+  assert.equal(diagnosis('write error: No space left on device'), 'The disk is full');
+  assert.equal(diagnosis('curl: (7) Failed to connect to 127.0.0.1 port 9: Connection refused'), 'The server refused the connection');
+  assert.equal(diagnosis('Something new'), 'Something new');
+  assert.equal(diagnosis(''), 'FLUX could not finish this transfer');
+  assert.deepEqual(
+    ['queued', 'downloading', 'seeding', 'paused', 'error', 'completed', 'converting'].map((status) => transferAction({ status, type: 'http' })),
+    ['Pause', 'Pause', 'Pause', 'Resume', 'Retry', null, null],
+  );
+  // Media Studio conversions are steered in FLUX only.
+  assert.equal(transferAction({ status: 'paused', type: 'convert' }), null);
+});
+
+test('the header line keeps one reading per poll, starts again after a gap, and draws newest at the right', () => {
+  const { pushReading, sparkline, SAMPLES } = shown();
+  let history = [];
+  let at = 0;
+  for (let i = 0; i < SAMPLES + 5; i++) {
+    history = pushReading(history, i, i * 1000, at);
+    at = i * 1000;
+  }
+  assert.equal(history.length, SAMPLES);
+  assert.equal(history.at(-1), SAMPLES + 4);
+  // A gap (the popup idle or FLUX away) never joins old readings to new ones.
+  assert.deepEqual([...pushReading(history, 7, at + 10000, at)], [7]);
+  // Readings the engine did not give are not drawn.
+  assert.equal(pushReading(history, NaN, at + 1000, at), history);
+  assert.equal(pushReading(history, -1, at + 1000, at), history);
+  assert.equal(sparkline([], 64, 20), null);
+  const line = sparkline([0, 1, 2], 64, 20);
+  assert.equal(line.x, 64);
+  assert.ok(line.y >= 0 && line.y <= 20);
+  assert.match(line.line, /^M[\d.]+ [\d.]+ L[\d.]+ [\d.]+ L64\.0 [\d.]+$/);
+  // A trickle does not fill the chart: the scale has a floor.
+  assert.ok(sparkline([0.001], 64, 20).y > 18);
+});
+
+test('looking for FLUX again backs off to ten seconds', () => {
+  const { retryDelay } = shown();
+  assert.deepEqual([0, 1, 2, 3, 4, 9].map(retryDelay), [1000, 2000, 4000, 8000, 10000, 10000]);
+});
+
+test('detected media shows its kind, size and a short format name', () => {
+  const { mediaLine } = shown();
+  assert.equal(mediaLine({ kind: 'VIDEO', size: 626126, type: 'video/mp4' }), 'Video · 611.5 KB · MP4');
+  assert.equal(mediaLine({ kind: 'STREAM', size: 142, type: 'application/vnd.apple.mpegurl' }), 'Stream · 142 B · HLS');
+  assert.equal(mediaLine({ kind: 'AUDIO', size: null, type: 'audio/mpeg' }), 'Audio · MP3');
+  assert.equal(mediaLine({ kind: 'FILE', size: 0, type: 'application/octet-stream' }), 'File');
+});
+
+test('the appearance choice is System unless Dark or Light was chosen', async () => {
+  const themeScript = await extensionScript('theme.js');
+  const store = new Map();
+  const dataset = {};
+  const context = vm.createContext({
+    document: { documentElement: { dataset } },
+    localStorage: { getItem: (k) => store.get(k) ?? null, setItem: (k, v) => store.set(k, v), removeItem: (k) => store.delete(k) },
+    addEventListener: () => {},
+  });
+  vm.runInContext(themeScript, context);
+  const run = (code) => vm.runInContext(code, context);
+  assert.equal(run('storedTheme()'), 'system');
+  assert.equal(dataset.theme, undefined);
+  run("saveTheme('light')");
+  assert.equal(dataset.theme, 'light');
+  assert.equal(run('storedTheme()'), 'light');
+  run("saveTheme('system')");
+  assert.equal(dataset.theme, undefined);
+  assert.equal(store.size, 0);
+  store.set('flux.capture.theme', 'sepia');
+  assert.equal(run('storedTheme()'), 'system');
+});
+
+test('the extension loads nothing remote and asks for no new permissions', async () => {
+  const manifest = JSON.parse(await extensionScript('manifest.json'));
+  assert.deepEqual(manifest.permissions, ['activeTab', 'contextMenus', 'storage', 'notifications', 'tabs', 'webRequest', 'webNavigation']);
+  assert.deepEqual(manifest.optional_permissions, ['cookies']);
+  assert.deepEqual(manifest.host_permissions, ['http://*/*', 'https://*/*']);
+  assert.equal(manifest.web_accessible_resources, undefined, 'no extension file is exposed to web pages');
+  for (const page of ['popup.html', 'review.html']) {
+    const html = await extensionScript(page);
+    const refs = [...html.matchAll(/(?:src|href)="([^"#]+)"/g)].map((m) => m[1]);
+    assert.ok(refs.length > 0);
+    for (const ref of refs) {
+      assert.doesNotMatch(ref, /^(?:https?:)?\/\//, page + ' loads ' + ref);
+      await readFile(new URL('../../extension/' + ref, import.meta.url)); // exists in the package
+    }
+    assert.doesNotMatch(html, /<script>|\son[a-z]+="/i, page + ' has no inline script');
+  }
+  const css = await extensionScript('popup.css');
+  const urls = [...css.matchAll(/url\(([^)]+)\)/g)].map((m) => m[1].replace(/['"]/g, ''));
+  assert.ok(urls.some((u) => u.endsWith('.woff2')));
+  for (const url of urls) {
+    assert.doesNotMatch(url, /^(?:https?:)?\/\//);
+    await readFile(new URL('../../extension/' + url, import.meta.url));
+  }
+  await readFile(new URL('../../extension/fonts/OFL.txt', import.meta.url));
+});

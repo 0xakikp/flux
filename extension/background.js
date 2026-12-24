@@ -273,7 +273,9 @@ function updateTabBadge(tabId) {
   if (count > 0) {
     // Media count overrides the global ON badge for this tab
     chrome.action.setBadgeText({ tabId, text: String(count) });
-    chrome.action.setBadgeBackgroundColor({ tabId, color: '#4856d9' });
+    // FLUX ink with white figures: monochrome, and readable on light and dark toolbars.
+    chrome.action.setBadgeBackgroundColor({ tabId, color: '#141418' });
+    chrome.action.setBadgeTextColor?.({ tabId, color: '#ffffff' });
   } else {
     chrome.action.setBadgeText({ tabId, text: '' });
   }

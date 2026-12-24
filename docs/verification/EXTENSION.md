@@ -1,8 +1,196 @@
 # FLUX Capture verification
 
-The browser extension was loaded in a real Chrome, connected to a FLUX engine, and driven through every flow it offers, on 2026-12-24. This records how, what passed, what was fixed and what was not tried.
+The browser extension was checked twice on 2026-12-24, both times loaded in a real Chrome, connected to a FLUX engine and driven through every flow it offers:
 
-## Environment
+- the **Direction D redesign** of the popup and review window, recorded first below;
+- the **first pass**, on the design before it. That record is kept as it was, under [First pass](#first-pass-before-the-redesign).
+
+## Direction D redesign
+
+The popup and the review window were rebuilt in Direction D · Adaptive Flow, the identity in `frontend/src/explore/d.css`. Layout and interaction changed, not only colours. The manifest, permissions, pairing, token handling, engine proof and cookie consent are unchanged.
+
+### What changed, by state
+
+- **Header.** It shows the FLUX mark, the wordmark and the engine state: Connecting…, Connected, Not connected or Offline.
+  - While something downloads, a live rate figure in Geist Mono and a small sparkline appear, both built from the engine's own `totalSpeed`.
+  - The sparkline is hidden until three readings exist, and readings more than 4 s apart start a new line, so a gap is never drawn as a speed.
+- **Views.** A pill switch selects This tab or Transfers.
+  - The Transfers pill counts the active transfers and carries a coral dot when one has failed.
+  - Settings is a round icon button in the header.
+- **Not paired.** A connect view shows the mark, three numbered steps naming FLUX's own "Connect a browser?" prompt, and an ink "Connect to FLUX" button.
+  - Waiting shows the code in mono, an amber breathing dot and "Waiting for FLUX · expires in m:ss", counted down from the engine's `expiresAt`.
+  - A denied request reads "FLUX did not allow this connection." An expired one reads "The request expired before it was allowed." Both offer Try again.
+- **Offline, with recovery.** The page or transfers view is replaced by a notice. Its title says what is wrong: "FLUX is not running", "FLUX did not answer" or "FLUX needs an update".
+  - The extension retries with backoff (1, 2, 4, 8, then every 10 s) and shows "Next try in N s".
+  - "Retry now" looks at once ("Looking for FLUX…").
+  - A toast reads "Connected to FLUX." when the engine answers again.
+- **This tab.** It shows the page's host and title, then an ink "Send page to FLUX" button (or "Download video" and similar when one medium is primary).
+  - Below that, "DETECTED ON THIS PAGE · N" lists each medium with a monochrome kind tile, its name, its kind, size and format (Video · 611.5 KB · MP4, Stream · HLS), and a round download button.
+  - With nothing detected it reads "Nothing yet. Play a video or audio and FLUX lists what the page loads." When the user has set site access to On click, a different line explains that the extension cannot see the site's media.
+  - The add-link field is a pill with a round send button, and still takes a list of links.
+- **Transfers.** Jobs are grouped as in the app: IN MOTION, NEEDS ATTENTION, UP NEXT and FINISHED, each with a count and capped ("N more in FLUX").
+  - In-motion rows sit on a raised surface and end in the 2 px ink lane, which turns amber when paused.
+  - Live figures (rate, received of total, time left) are in Geist Mono and come from the engine's job fields.
+  - Failures show a short diagnosis in coral, for example "The source could not be found", with the engine's raw reason as the tooltip. Retry is an ink pill; Pause and Resume are round icon buttons.
+  - Rows are updated in place, so focus and hover survive each poll.
+  - Polling runs every 1 s while something moves and every 2.5 s otherwise.
+- **Settings.** Three switches (player button, capture file links, share site cookies) keep the existing consent flow: turning cookies on asks Chrome, and turning it off gives the permission back.
+  - An Appearance control offers System, Dark and Light. It is stored in the extension's own `localStorage` and followed live by open popups and review windows.
+  - The Connection row shows the engine address. The version is shown at the foot.
+- **Download review.** A header reads "New download" with the source host.
+  - The sheet shows the kind and the name, then facts: Size, Type and Saved as for files, Length for media.
+  - While the engine inspects, it reads "Reading source…" with a moving lane, and Add download is disabled.
+  - Media offer radio choices: Best available, each quality the engine found, and "Audio only · MP3" when there is audio.
+  - A failed inspection shows the reason, Check again, and "Add anyway".
+  - The window sizes itself to its content (280 to 620 px tall). Escape closes it.
+- **Player button.** It is a dark translucent pill with a download glyph. It reads Download with FLUX, Adding…, Added to FLUX, Already in FLUX, Choose a version in FLUX, or "Could not add · Retry".
+- **Themes.** Dark and light are both complete, follow `prefers-color-scheme`, and can be forced from Settings. Colour is used only for state: ink for actions, green for done, amber for waiting, coral for failure.
+- **Type.** Geist (latin and latin-ext) and Geist Mono (latin) are bundled in `extension/fonts/` under the SIL Open Font License (`OFL.txt`). Nothing is loaded from the network. No text is smaller than 11 px.
+- **Badge.** The media-count badge is ink (`#141418`) with white text instead of the old blue.
+
+The first pass's design observations are addressed:
+
+- the raw curl reason is now a diagnosis;
+- the progress lane is ink on a raised surface;
+- the review window fits its content;
+- the generic button reads "Send page to FLUX".
+
+### Environment
+
+As in the first pass (below), with these differences:
+
+| | |
+|---|---|
+| Browser | Google Chrome 159.0.8154.113, `--headless=new`, a new throwaway profile in a scratch folder, deleted afterwards |
+| Engine | This branch's `backend/dist` on 3401 and 3402, `FLUX_ISOLATED=1`, `HOME` and `DOWNLOAD_DIR` in the scratch folder. Its "Data folders" log line named only scratch paths |
+| Sources | The fixture site on 3499, plus a two-variant HLS stream (360p and 240p, with audio) and a route that answers after 6 s, so the "Reading source…" state can be seen |
+| Themes | Each state was captured twice, with `Emulation.setEmulatedMedia` set to `prefers-color-scheme: dark` and `light` |
+| Site access | Set to On click with `chrome.developerPrivate.updateExtensionConfiguration`, as the extension's details page does |
+
+The harness is `verify.mjs`, a copy of the first pass's tools extended to the new states. Every number the popup shows was compared with the engine's own responses, read from the DevTools network log.
+
+### Results
+
+50 checks: 49 verified, 1 partial.
+
+| Area | Check | Result |
+|---|---|---|
+| Branding | Manifest name, action title, permissions unchanged | Verified |
+| Branding | Context menu titles | Verified |
+| Branding | `chrome://extensions` entry | Verified |
+| Connection recovery | Engine offline: notice, backoff and countdown | Verified |
+| Connection recovery | Retry now looks for FLUX at once | Verified |
+| States | Offline, this tab | Verified |
+| States | Offline, transfers | Verified |
+| Isolation | Engine data folders are scratch only | Verified |
+| Pairing | Not paired: connect view with steps | Verified |
+| Pairing | Code matches FLUX, expiry counts down from the engine's time | Verified |
+| Pairing | Denied in FLUX | Verified |
+| Pairing | Approving in FLUX connects the popup | Verified |
+| Media detection | No media detected on this page | Verified |
+| States | Settings, connected | Verified |
+| Link capture | Paste a link in the popup | Verified |
+| Link capture | Context menu "Download with FLUX" on a link | Verified |
+| Batch capture | Context menu on a selection with two links | Verified |
+| Batch capture | Paste several links into the popup | Verified |
+| Transfer status | Header rate and row figures equal the engine's readings | Verified |
+| Transfer status | Grouped transfers (lifecycle groups) | Verified |
+| Transfer status | Header sparkline from the engine's total rate | Verified |
+| Transfer status | Rows: in motion, attention, finished | Verified |
+| Transfer status | Pause and Resume from the popup | Verified |
+| Errors | A failed transfer reads as a diagnosis, with the engine message kept and Retry | Verified |
+| Media detection | Video, audio and two HLS streams on a page | Verified |
+| Media detection | Media found | Verified |
+| Download review | Review of a detected file | Verified |
+| Download review | Add download from the review window | Verified |
+| Errors | Review of a source that cannot be read | Verified |
+| Download review | Reading a source: no choices until FLUX answers | Verified |
+| Download review | Cancel closes the review window without adding | Verified |
+| Download review | HLS stream inspected by yt-dlp, a version chosen, added | Verified |
+| Recording | Capture flow recording | Verified |
+| Media detection | Player button over a video | Verified |
+| Link capture | Capture file links: an ordinary click on a .zip link | Verified |
+| Link capture | Capture file links: `<a download>` link | Verified |
+| Link capture | Non-file links are left to the browser | Verified |
+| Link capture | Engine unavailable: the click falls back to the browser | Verified |
+| Connection recovery | The engine returns (on 3402): the popup reconnects on its next try | Verified |
+| Pairing | Disconnected in FLUX: the extension asks to connect again | Verified |
+| Cookie consent | Share site session off: no cookies leave the browser | Verified |
+| Cookie consent | Turning on Share site session requests the optional cookies permission | **Partial** |
+| Cookie consent | With consent: only the link's own host's cookie | Verified |
+| Cookie consent | Turning it off stops sharing and gives the permission back | Verified |
+| Themes | Appearance choice: System, Dark, Light | Verified |
+| Site access | Site access "On click": FLUX still reachable, page detection waits for access | Verified |
+| Pairing | An unanswered request expires | Verified |
+| Isolation | Hosts contacted | Verified |
+| Identity | Fonts come from the package only | Verified |
+| Identity | Every captured state: 11 px minimum, named controls, Geist, the theme's canvas | Verified |
+
+The partial check is the same as in the first pass: headless Chrome granted the optional cookies permission without showing its dialog.
+
+The table is generated as `results.json` in the evidence folder, with the measured detail for every row. Some of those measurements:
+
+- **Figures.** In each of five polls, the header rate and every row's rate, received size and time left matched the engine's `/stats` and `/downloads` responses, read from the DevTools network log.
+  - The header showed 1 MB/s for rows of 578.2, 192.9 and 289.4 KB/s. That total is 1.04 MiB/s, which the app rounds the same way.
+  - The sparkline drew 13 readings, with the label "Total download rate reported by FLUX: 1 MB/s. The line shows its last 13 readings while this popup was open."
+- **Offline backoff.** The countdown restarted at 2, 4, 8 and then 10 s. Retry now showed "Looking for FLUX…" and tried at once.
+- **Reconnect.** The engine came back on the other port (3402) while the countdown read 4 s, and the popup reconnected 3.6 s later, still paired, with the toast "Connected to FLUX."
+  - The first pass's fixed 2.5 s poll reconnected within 0.5 s. Backoff trades that speed for fewer requests while FLUX is closed: at most one every 10 s.
+- **Pairing.** The code matched the engine's pending request, and the expiry read 1:59 against the engine's 119 s. An unanswered request showed it had expired after 121 s.
+- **HLS review.** The two-variant stream offered Best available, 360p, 240p and Audio only · MP3. Choosing 360p queued the job with `sourceFormat` 700, the engine's own value.
+- **Pause.** The paused transfer moved to UP NEXT, read "Paused" in amber, and offered Resume, which set it downloading again.
+- **Review window.** Opened at 400 × 405, it fitted its height to 339 for a plain file.
+- **Themes.** All 18 captured states were checked in both themes:
+  - no text is smaller than 11 px;
+  - every control has a name;
+  - Geist is loaded;
+  - the canvas is the theme's.
+- **Appearance choice.** Choosing Light changed the open popup, an already open review window and a new popup. Dark held under a light system, and System followed it.
+- **Site access On click.** FLUX stayed reachable and no content script ran on the page. The popup showed the no-access message instead of "Nothing yet".
+- **Isolation.**
+  - No requests went to 3001, 3002 or 5173.
+  - The hosts contacted were the scratch engines (3401, 3402), the fixture (`127.0.0.1:3499`, `localhost:3499`), `chrome://` pages, `data:` URLs, the extension itself and Chrome's built-in component extension `fignfifoniblkonapihmkfakmlgkbkcf`.
+  - Fonts were loaded only from `extension/fonts/`.
+
+`npm test` passes with the new tests in `desktop/test/extension-handoff.test.mjs`, which cover the presentation logic in `present.js` and the theme preference in `theme.js`. They also check that every page, script, style and font the extension loads is local and that the manifest's permissions are unchanged.
+
+### Not verified, and why
+
+- **Chrome's permission dialog for cookies.** Headless Chrome grants the request without showing a dialog.
+- **The toolbar icon and the badge as Chrome draws them.** Headless Chrome has no toolbar. The badge text was read with `chrome.action.getBadgeText`; its new colour was not seen.
+- **The native right-click menu.** The extension's listener was called with Chrome's own arguments instead.
+- **Granting access with a toolbar click under On click.** There is no toolbar headless. The withheld state and its message were verified.
+- **The review window's width.** Headless Chrome lays out popup windows 1280 px wide whatever size is asked, so only the height fit was measured. Its screenshots are taken at 400 px.
+- **Other environments.** Brave, Edge, Firefox, Windows and Linux were not tried. Brave is installed on this machine, but it is the owner's own browser and was not used.
+- **A store-installed build.** Only the unpacked extension was tried.
+
+### Evidence
+
+All in `design/review/kelex-next/d/extension/`, which git ignores:
+
+- **Popup and review states, each as `-dark` and `-light`:**
+  - `connect`, `pair-code`, `pair-denied`, `pair-expired`, `revoked`;
+  - `offline-page`, `offline-transfers`;
+  - `media-found`, `media-none`, `siteaccess-onclick`;
+  - `transfers`, `transfers-paused`;
+  - `settings`, `settings-cookies-on`;
+  - `review-file`, `review-stream`, `review-reading`, `review-failed`.
+
+  Also `settings-theme-light-forced.png` (Light chosen under a dark system).
+- **Pages:** `player-button.png` and `player-button-hover.png` (the player pill over the fixture video), and `chrome-extensions.png`.
+- **Capture flow recording:** `capture-flow.mp4` (14.6 s) and the same flow as 44 numbered frames in `capture-flow-frames/`. It runs from the page and its detected media, through the review window reading the stream, a version being chosen and the download added, to the transfer in the popup.
+- **Other recordings:** `pairing.mp4`, `transfers-pause-resume.mp4` and `reconnect.mp4`.
+- **Request logs:** `requests-extension.jsonl` (every request, with challenge values removed) and `request-hosts.json`.
+- **`results.json`:** every check with its measured detail.
+- **`tools/`:** the harness.
+  - `verify.mjs` runs every check. `smoke.mjs` takes a quick look at the offline popup.
+  - `launch.mjs` starts Chrome with the extension, and `make-unpacked.sh` makes the scratch copy.
+  - `fixture.mjs` is the fixture site; its `media/` folder holds the files and HLS streams.
+  - `gen-table.mjs` prints the table above.
+
+## First pass (before the redesign)
+
+### Environment
 
 | | |
 |---|---|
@@ -32,7 +220,7 @@ The scratch copy differs from the repository in three ways, all outside the repo
 - Transient states (the pairing code, a denied pairing) are taken from the real popup.
 - Recordings are DevTools screencasts encoded with FFmpeg.
 
-## Results
+### Results
 
 38 checks: 35 verified, 1 partial, 2 not implemented.
 
@@ -72,7 +260,7 @@ The scratch copy differs from the repository in three ways, all outside the repo
 
 The table is generated as `results.json` in the evidence folder, with the measured detail for every row.
 
-## Bugs found and fixed
+### Bugs found and fixed
 
 1. **Several links became one broken download.**
    - **Symptom:** selecting text that held two links, or pasting a list into the popup's link field, queued a single download.
@@ -93,7 +281,7 @@ The table is generated as `results.json` in the evidence folder, with the measur
    They now use the app's accent values.
 3. **The cookies permission outlived the setting.** Turning off "Share site session" stopped sharing but kept Chrome's optional cookies permission. It is now removed when the setting is turned off.
 
-## Not verified, and why
+### Not verified, and why
 
 - **Chrome's permission dialog for cookies:** headless Chrome grants the request without a dialog.
 - **The toolbar icon and badge as drawn by Chrome:** headless Chrome has no toolbar. The badge text was read with `chrome.action.getBadgeText`, and the icon files were rendered.
@@ -101,7 +289,7 @@ The table is generated as `results.json` in the evidence folder, with the measur
 - **Site access set to "On click" in Chrome's extension settings,** which withholds host permissions.
 - **Other environments:** Brave, Edge, Firefox, Windows and Linux. The extension's own pairing between two browsers was not tried either.
 
-## Observations for the design work
+### Observations for the design work
 
 - A failed transfer shows the engine's raw reason, "curl: (22) The requested URL returned error: 404".
 - The progress bar's filled part is hard to see on the dark track.
@@ -110,7 +298,7 @@ The table is generated as `results.json` in the evidence folder, with the measur
 - `chrome://extensions` marks the unpacked extension "Chrome can't verify where this extension comes from" and lists it under Safety check. This is expected for an unpacked extension and changes only with a store listing (see SECURITY_REVIEW F-16).
 - After the extension is disconnected in FLUX, its old token stays in extension storage until a new pairing replaces it. This is deliberate: a program that cannot prove it holds the token, perhaps an impostor on the port, must not be able to make the extension forget it. The engine rejects the old token either way.
 
-## Evidence
+### Evidence
 
 All in `design/review/extension/`, which git ignores:
 
