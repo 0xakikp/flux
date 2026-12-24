@@ -312,8 +312,28 @@ export function NewDownload({
                 </label>
               </>
             )}
-            {torrentLink ? (
-              <p className="add-route-note">Torrents connect to their peers directly. Tor is not used for them.</p>
+            {torrentLink && state.torrentPlan.needsChoice ? (
+              <div className="add-direct" role="group" aria-labelledby={ids + '-direct'}>
+                <p id={ids + '-direct'}>
+                  <strong>Tor cannot carry this torrent.</strong> Tor is on for new downloads, but BitTorrent connects to
+                  peers and trackers directly, and they would see your public IP address. FLUX adds this torrent only if you
+                  choose a direct connection for it.
+                </p>
+                <label className="add-switch">
+                  <input
+                    type="checkbox"
+                    checked={state.direct}
+                    onChange={(e) => state.chooseDirect(e.target.checked)}
+                  />
+                  Connect directly for this torrent
+                </label>
+                <small>Only this torrent. Tor stays on for your other downloads.</small>
+              </div>
+            ) : torrentLink ? (
+              <p className="add-route-note">
+                Torrents connect to peers and trackers directly, and they see your public IP address. Tor is not used for
+                them.
+              </p>
             ) : (
               <label className="add-option add-route">
                 <span>Route</span>
@@ -334,7 +354,22 @@ export function NewDownload({
             {error}
           </p>
         )}
-        {state.leaving ? (
+        {state.confirming ? (
+          <div className="leave-review add-direct-confirm" role="alertdialog" aria-labelledby={ids + '-confirm'}>
+            <p id={ids + '-confirm'}>
+              Connect directly? Peers and trackers for this torrent will see your public IP address. This applies only to
+              this torrent; Tor stays on for everything else.
+            </p>
+            <footer>
+              <button className="btn" type="button" autoFocus onClick={state.cancelDirect}>
+                Back
+              </button>
+              <button className="btn primary" type="button" disabled={busy} onClick={state.confirmDirect}>
+                {busy ? 'Adding…' : 'Connect directly and add'}
+              </button>
+            </footer>
+          </div>
+        ) : state.leaving ? (
           <div className="leave-review" role="alert">
             <p>
               {remaining.length === 1 ? '1 link has' : remaining.length + ' links have'} not been reviewed yet.

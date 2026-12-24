@@ -87,3 +87,30 @@ export function waitingDetail(
     (Number.isFinite(until) ? '. If the network is still down at ' + time(until) + ', the transfer fails.' : '.')
   );
 }
+
+const proxyKinds: Record<string, string> = {
+  'http:': 'HTTP proxy',
+  'https:': 'HTTPS proxy',
+  'socks4:': 'SOCKS4 proxy',
+  'socks4a:': 'SOCKS4 proxy',
+  'socks5:': 'SOCKS5 proxy',
+  'socks5h:': 'SOCKS5 proxy',
+};
+
+/**
+ * The route a transfer was given, as the inspector names it: Tor, a proxy with its address (the
+ * engine sends the address only, never its login), or direct. A torrent is always direct, and its
+ * peers and trackers see the public IP address, which is said so.
+ */
+export function routeLabel(job: Pick<Job, 'useTor' | 'proxy' | 'type'>): string {
+  if (job.useTor) return 'Tor';
+  if (job.proxy) {
+    try {
+      const url = new URL(job.proxy);
+      return (proxyKinds[url.protocol] ?? 'Proxy') + ' · ' + url.host;
+    } catch {
+      return 'Proxy · ' + job.proxy;
+    }
+  }
+  return job.type === 'torrent' || job.type === 'magnet' ? 'Direct · peers and trackers see your IP address' : 'Direct';
+}
