@@ -347,5 +347,9 @@ export async function demoRequest<T>(path: string, method: string, body?: unknow
     update([id], verbs.remove);
     return {} as T;
   }
+  if (method === 'GET' && !verb) {
+    const job = jobs.find((j) => j.id === id);
+    if (job) return { ...job } as T;
+  }
   throw new Error('Demo mode does not simulate ' + method + ' ' + path + '.');
 }

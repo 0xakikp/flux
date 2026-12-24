@@ -79,4 +79,21 @@ Two runs:
 | 1,000 | 0.8 MB | 252–255 ms | 9.6–10.0 ms | 0.8 MB | 10.4–11.0 ms | 130–131 MB |
 | 10,000 | 8.05 MB | 403–406 ms | 72–117 ms | 8.05 MB | 63.4–64.7 ms | 283–293 MB |
 
-**What this means.** The engine rewrites the whole state file at most once a second while anything is active. At 10,000 records that is about 64 ms of work every second, and each full list request sends 8 MB. In these records the 120-sample speed history is 56 % of the bytes (8.4 MB of JSON with it, 3.7 MB without). Trimming the history from list responses and saving only changed records are the next engine steps. They are listed in the roadmap and not done.
+**What this meant.** The engine rewrote the whole state file at most once a second while anything was active. At 10,000 records that is about 64 ms of work every second, and each full list request sent 8 MB. In these records the 120-sample speed history is 56 % of the bytes (8.4 MB of JSON with it, 3.7 MB without).
+
+### Lighter lists and fewer state writes (2026-12-24)
+
+**What changed.** `GET /downloads` leaves out the speed histories; `GET /downloads/:id` and progress messages still carry them, and the inspector reads the record once for a transfer that is not moving. Progress alone (bytes, speed, peers) is saved at most every 15 seconds; any other change is still saved within a second, and shutdown saves everything. After a crash a resumed transfer measures its partial file again, so older progress in the state file costs nothing.
+
+**Method.** The same script, which now also counts how often `state.json` is replaced during 30 seconds while one transfer moves (a loopback server sends 4 KB every 100 ms), with 10,000 records. "Before" is commit `8bdbe69` built in a scratch worktree; both builds ran on the same machine, one after the other, twice.
+
+| 10,000 records | Before (`8bdbe69`) | After |
+|---|---:|---:|
+| `GET /downloads` payload | 8.05 MB | 3.54 MB |
+| `GET /downloads` median of 11 | 75.7–134.5 ms | 20.3–28.5 ms (four runs) |
+| Engine memory (RSS) after the list requests | 290 MB | 176–183 MB |
+| State file writes in 30 s with one active transfer | 30 | 2 |
+| Bytes written to the state file in those 30 s | 241.5 MB | 16.1 MB |
+| One durable write of the 8 MB state file | 75.8–214.1 ms | 67.0–74.9 ms (unchanged: the file is the same) |
+
+The two writes in the "after" window are the transfer's start and its first progress save. The state file itself is unchanged in size and format, so start-up time does not move; both builds share the same durable-write code, so the 214 ms in one "before" run is variation between runs. `state.test.mjs` checks the save rules; `transfers.test.mjs` checks that lists leave the history out and records keep it.

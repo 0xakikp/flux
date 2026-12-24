@@ -6,18 +6,19 @@ Latest full run: 2026-12-24, branch `feat/kelex-next` at the commit that adds th
 
 Every run used a temporary `HOME`, temporary download folders, random loopback ports and local fixture servers. The owner's own folders were listed before and after the run and were unchanged.
 
-## Automated suite: 73 passed, 0 failed, 0 skipped
+## Automated suite: 76 passed, 0 failed, 0 skipped
 
 `HOME=$(mktemp -d) npm test` (about 42 s):
 
 | File | Tests | Covers |
 |---|---|---|
 | `backend/test/security.test.mjs` | 12 | Loopback Host and Origin checks, the remote-listen refusal, path confinement through links, Media Studio source checks, damaged state recovery, removal keeps files, private state, torrents refuse Tor, opt-in extraction, token on every request, owner-only token file, extension pairing and revocation (a paired extension cannot read config or change settings) |
-| `backend/test/transfers.test.mjs` | 11 | Real queue transfers from local fixtures: duplicates, pause and resume of partial files, parallel byte ranges, single-connection fallback, retry after recovery, batch actions, certificate rejection, server filenames, HLS and DASH inspection and muxing, MP3 extraction, YouTube link normalization |
+| `backend/test/transfers.test.mjs` | 11 | Real queue transfers from local fixtures: duplicates, pause and resume of partial files (and lists without speed histories, records with them), parallel byte ranges, single-connection fallback, retry after recovery, batch actions, certificate rejection, server filenames, HLS and DASH inspection and muxing, MP3 extraction, YouTube link normalization |
 | `backend/test/torrents.test.mjs` | 1 | `.torrent` file, torrent URL and magnet against a local tracker and seed, peers and seeds, upload limits, a paused torrent and its limits surviving an engine restart |
 | `backend/test/media-studio.test.mjs` | 1 | Export, trim, frames, names and sources |
 | `backend/test/settings.test.mjs` | 4 | Environment variables fix settings (FLUX_ over KELEX_, unprefixed `MAX_CONCURRENT`); a synthetic version 1 state keeps its queue and limits and gains defaults; invalid and partly invalid changes are refused whole; settings survive a restart; a fixed setting answers 409 and keeps the stored choice; raising transfers at once starts a queued transfer at once; an explicit Tor choice wins and torrents skip the Tor default |
 | `backend/test/processes.test.mjs` | 2 | The watchdog stops the groups it holds when its input ends, ignores signals and malformed lines, and never touches an unlisted group; cancelling a video transfer stops yt-dlp; SIGKILL on the engine while aria2c, curl and yt-dlp run leaves none of them running (this part fails with process groups turned off) |
+| `backend/test/state.test.mjs` | 1 | While a transfer moves, progress alone does not rewrite `state.json`; a pause is saved within a second with the latest progress (fails if progress is saved every second) |
 | `backend/test/brand-migration.test.mjs` | 5 | KELEX folders used in place, `.flux` for new folders, default folder choice, `FLUX_` over `KELEX_` variables, health compatibility |
 | `backend/test/rate.test.mjs` | 3 | Engine and app parse limits identically; decimals for upload limits; aria2 notation |
 | `backend/test/version.test.mjs` | 1 | One version across packages |
@@ -30,6 +31,7 @@ Every run used a temporary `HOME`, temporary download folders, random loopback p
 | `frontend/test/openable.test.ts` | 2 | The app and the shell refuse the same file types; what Open is offered for |
 | `frontend/test/nativeMenu.test.ts` | 3 | The menu bar's ids match the app's, FLUX Command's, the themes and densities; items disabled when they would do nothing or a dialog is open; check marks |
 | `frontend/test/tabs.test.ts` | 2 | Tab keys wrap, Home and End; panels labelled by their tab |
+| `frontend/test/history.test.ts` | 2 | A list refresh keeps known speed histories, never replaces one the engine sent, and keeps the same object when there is nothing to add |
 | `frontend/test/rangeSelection.test.ts` | 3 | Shift+arrow ranges grow, shrink, flip at the anchor and keep earlier selections |
 
 ## Other checks
@@ -55,6 +57,7 @@ Done against an isolated dev engine on port 3101 with a scratch download folder,
 - FLUX Command on a 1,015-row demo queue: ⌘K opens it with focus in the field; "fedora" finds the transfer and ↵ shows and focuses its row; "theme light" switches the theme. Space paused a focused download, ⌘⌫ opened Remove for one transfer, ⌘, opened Engine settings, ⌘2 opened Media Studio.
 - Tabs: the inspector, Appearance and layout, Media Studio and (at 640 px, where charts become tabs) the Graphs panel each expose a `tablist` with one tab stop; → ← wrap, Home returns to the first tab, the shown panel is a `tabpanel` labelled by the selected tab, and the selected look is unchanged.
 - Settings, against the dev engine: ⌘, opens the page and the gear shows it as current. Changing Transfers at once to 2, Automatic retries to 6 and turning on Tor for new downloads each announced the save, and `/system/config` then read `2 6 true`. A typed 750K limit saved on Enter, "fast" showed the alert, Escape put the old value back without saving. With `FLUX_MAX_CONCURRENT=4` the row showed 4, disabled, naming the variable. Against an engine from before this change, only the speed settings were offered and saving went through `/system/speed-limit`. Every control has an accessible name; at 900 × 600 nothing overflows. In demo, New download's Tor box starts checked once the default is on, and "settings privacy" in FLUX Command opens the Privacy tab.
+- Speed history after the list change, against the dev engine: the list carries no histories; opening a finished transfer drew its 60-reading graph ("Peak 871.2 KB/s · Last 60 readings") from one read of its record (two in development, where React runs effects twice).
 - Shift+arrows on the demo queue: three Shift+↓ from the second row selected rows 2–4 with selection mode on ("3 selected"); Shift+↑ shrank the range one row at a time back to the anchor; a plain ↓ moved the current row and kept the selection.
 
 ## Not run, and why

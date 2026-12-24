@@ -5,6 +5,7 @@ import { fileInfo, sessionJar, videoInfo } from '../services/source-info.js';
 import { inferType } from '../services/transfer.js';
 import { z } from 'zod';
 import { downloadManager } from '../services/download-manager.js';
+import { listed } from '../models/download.js';
 import { env } from '../utils/brand.js';
 import { convertMedia } from '../services/converter.js';
 
@@ -43,8 +44,10 @@ const fileMode = (value?: string) =>
   value === undefined || value === 'keep' ? 'keep' : value === 'completed' || value === 'all' ? value : undefined;
 
 export async function downloadRoutes(fastify: FastifyInstance) {
+  // Lists leave out the speed history, which only the inspector draws: GET /:id and progress
+  // messages carry it. At 10,000 records it was over half of the list's bytes.
   fastify.get('/', async () => {
-    return { downloads: downloadManager.getAll(), stats: downloadManager.getStats() };
+    return { downloads: downloadManager.getAll().map(listed), stats: downloadManager.getStats() };
   });
 
   fastify.patch<{Params:{id:string}}>('/:id/limits',async (request,reply)=>{

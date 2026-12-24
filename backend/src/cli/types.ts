@@ -8,7 +8,7 @@ export interface Download {
   size: number;
   downloaded: number;
   speed: number;
-  speedHistory: number[];
+  speedHistory?: number[];
   connections: number;
   eta: string;
   createdAt: string;

@@ -39,6 +39,7 @@ What FLUX does today, on which surface, and how it is verified. Updated 2026-12-
 | Extension pairing with a code; disconnect browsers | ✅ | `extension-handoff.test.mjs`; UI checked manually |
 | File routes confined to the download folder (links included) | ✅ | `security.test.mjs` |
 | Durable, owner-only state with a backup copy | ✅ | `security.test.mjs` |
+| Light on large queues: lists without speed histories; progress saved every 15 s, other changes within a second | ✅ | `state.test.mjs`, `transfers.test.mjs`; measured in [`PERFORMANCE_REPORT.md`](PERFORMANCE_REPORT.md) |
 | Settings saved in the engine state (version 2); version 1 files upgrade in place; an environment variable fixes a setting | ✅ | `settings.test.mjs` (synthetic version 1 fixture, restart, 409 for fixed settings) |
 | macOS quarantine attribute on downloaded files | ◐ | Code only (`utils/quarantine.ts`); not covered by a test |
 | Existing KELEX folders, variables and preferences keep working | ✅ | `brand-migration.test.mjs`, `layout-model.test.ts` |

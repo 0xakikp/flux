@@ -204,6 +204,12 @@ test('file and media transfers through the real queue', async (t) => {
       ranges.some((offset) => offset > 0),
       'expected HTTP range resume',
     );
+    // The list leaves the speed history out; the transfer's own record keeps what it measured.
+    const { downloads } = await api('');
+    assert.ok(downloads.length > 0);
+    for (const listed of downloads) assert.ok(!('speedHistory' in listed) && !('uploadHistory' in listed), 'history in the list');
+    const record = await api('/' + job.id);
+    assert.ok(record.speedHistory.length > 0, 'the record keeps its speed samples');
   });
   await t.test(
     'browser user agent, cookies and referer reach the source and cookies stay out of queue snapshots',

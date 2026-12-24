@@ -26,7 +26,7 @@ FLUX is four programs that talk over loopback HTTP and one WebSocket:
 
 - **Entry:** `src/index.ts` builds the Fastify app, registers the hooks in this order: Host and Origin check (`utils/access.ts`), CORS, then token check (`utils/auth.ts`). It also registers the routes and the `/ws/progress` WebSocket.
 - **Routes** (all under `/api/v1`):
-  - `downloads`: list, create, inspect, batch, pause and resume (single and all), retry, cancel, prioritize, logs, clear, delete.
+  - `downloads`: list (without speed histories, which only `GET /downloads/:id` and progress messages carry), create, inspect, batch, pause and resume (single and all), retry, cancel, prioritize, logs, clear, delete.
   - `torrents`: import a `.torrent`, add a magnet, search.
   - `convert`: Media Studio sources, frames and exports.
   - `files`: list, stream, thumbnail, delete (confined to the download folder through real paths).
@@ -34,7 +34,7 @@ FLUX is four programs that talk over loopback HTTP and one WebSocket:
   - `rss` and `settings` (site credentials): CLI-only for now.
   - `pair`, `clients` and `auth/ticket`: extension pairing and media tickets.
 - **Transfers:** `services/download-manager.ts` owns the queue, persistence and concurrency. `services/transfer.ts` turns a job into a child process: aria2c for files and torrents, yt-dlp for media pages, curl as a fallback. aria2 runs with `--no-conf` and `--stop-with-process`; curl with `-q`. `utils/children.ts` starts every long-running tool (transfers, Media Studio exports, yt-dlp lookups) in a process group of its own, so a cancel stops whatever the tool started, and keeps one `/bin/sh` watchdog per engine. The engine writes the group ids to the watchdog's input; when that pipe closes, because the engine ended in any way, the watchdog stops the groups still listed (TERM, then KILL after 2 s).
-- **State:** `<download folder>/.flux/state.json` (or an existing `.kelex/` used in place). Written through `utils/durable.ts` (owner-only, fsync, atomic rename, `.bak` kept, unreadable files set aside). The manager marks state dirty and flushes at most once a second. Version 2 adds `settings` (transfers at once, retries, Tor default); a version 1 file loads unchanged and takes the defaults.
+- **State:** `<download folder>/.flux/state.json` (or an existing `.kelex/` used in place). Written through `utils/durable.ts` (owner-only, fsync, atomic rename, `.bak` kept, unreadable files set aside). The manager saves within a second after any change except progress, which it saves at most every 15 seconds (a resumed transfer measures its partial file again), and saves everything at shutdown. Version 2 adds `settings` (transfers at once, retries, Tor default); a version 1 file loads unchanged and takes the defaults.
 - **Settings:** `utils/settings.ts` holds the defaults, ranges and validation. A setting's environment variable fixes it: the effective value is the variable's if set, otherwise the stored one, and `/system/config` reports which are fixed and by which variable. `updateSettings()` validates the whole change before saving any of it and starts queued transfers at once when the limit rises.
 - **Brand compatibility:** `utils/brand.ts` reads `FLUX_*` variables with `KELEX_*` fallbacks and finds the state and tools folders under either name. See [`BRAND_MIGRATION.md`](BRAND_MIGRATION.md).
 - **Auth:** `~/.flux/engine-token` (0600) or `FLUX_TOKEN`. Clients prove the engine first with `/health?challenge=`; the proof is an HMAC bound to the port the engine actually listens on. Paired extensions are stored as hashes in `~/.flux/clients.json` with the `capture` scope. Media elements that cannot send headers use short-lived tickets. Details in [`SECURITY_REVIEW.md`](SECURITY_REVIEW.md).
@@ -60,7 +60,7 @@ React 19 and TypeScript, built by Vite. No router and no state library.
 | Module | Role |
 |---|---|
 | `main.tsx`, `App.tsx` | Shell: top bar, workspaces (Downloads, Media Studio, Settings), toolbar, queue, status bar, dialog host, keyboard handling |
-| `downloads.ts` | `useEngine()`: snapshot fetch, WebSocket with per-frame batching, system polling. Job types and formatting helpers |
+| `downloads.ts`, `history.ts` | `useEngine()`: snapshot fetch, WebSocket with per-frame batching, system polling. Job types and formatting helpers. A snapshot keeps the speed histories progress messages brought |
 | `api.ts` | `request()` with deadlines and one response parser, token and media tickets, `jobPath()` |
 | `QueueTable.tsx`, `QueueRow.tsx`, `virtualRows.ts` | The queue: resizable columns, memoized rows, windowing above 120 rows |
 | `queueSelection.ts` | Selection mode, ranges (click and Shift+arrows), hidden selections |

@@ -82,6 +82,7 @@ const STATE_FILE = join(STATE_DIR, 'state.json');
 // 1: the queue and transfer limits. 2: adds `settings` (concurrency, retries, Tor default).
 // Version 1 files load as they are, with default settings.
 const STATE_VERSION = 2;
+const PROGRESS_SAVE_MS = 15000;
 
 /** A setting that cannot be changed, with the HTTP status that says why. */
 export class SettingError extends Error {
@@ -181,6 +182,11 @@ class DownloadManager {
 
   private loaded = false;
   private dirty = false;
+  // Progress alone (bytes, speed, peers) is saved at most every PROGRESS_SAVE_MS. After a crash a
+  // resumed transfer measures its partial file again, so stale progress costs nothing, while
+  // rewriting a large queue every second did. Anything else is saved within a second.
+  private moved = false;
+  private savedAt = 0;
   private highThroughput = true;
   private uploadLimit: string = env('MAX_UPLOAD') || '1K';
   private speedLimitBps = 0; // 0 = unlimited
@@ -334,10 +340,16 @@ class DownloadManager {
     this.dirty = true;
   }
 
-  private async flushState() {
-    if (!this.loaded || !this.dirty || this.flushing) return;
+  private noteProgress() {
+    this.moved = true;
+  }
+
+  private async flushState(force = false) {
+    if (!this.loaded || this.flushing) return;
+    if (!this.dirty && !(this.moved && (force || Date.now() - this.savedAt >= PROGRESS_SAVE_MS))) return;
     this.flushing = true;
     this.dirty = false;
+    this.moved = false;
     try {
       const data = {
         version: STATE_VERSION,
@@ -349,6 +361,7 @@ class DownloadManager {
         updatedAt: new Date().toISOString(),
       };
       await writeJsonDurably(STATE_FILE, data);
+      this.savedAt = Date.now();
     } catch (err) {
       this.dirty = true;
       logger.error({ err }, 'Failed to save download state');
@@ -542,6 +555,7 @@ class DownloadManager {
     );
     this.broadcast(download);
     let cookieDir: string | undefined;
+    let settled = '';
     try {
       const cookieFile = await sessionJar(download.url, this.sessions.get(download.id));
       if (cookieFile) cookieDir = dirname(cookieFile);
@@ -604,7 +618,14 @@ class DownloadManager {
               ...(download.uploadHistory || []).slice(-59),
               download.uploadSpeed,
             ];
-          this.broadcast(download);
+          // A tool's progress line can also bring a status (seeding) or a name; save those promptly.
+          const shape = download.status + '\n' + download.filename + '\n' + (download.mediaTitle ?? '');
+          broadcastProgress(download);
+          if (shape === settled) this.noteProgress();
+          else {
+            settled = shape;
+            this.saveState();
+          }
         },
       };
       let saved = await transfer(context);
@@ -1047,7 +1068,7 @@ class DownloadManager {
     while ((this.attempts.size || this.flushing) && Date.now() < deadline) {
       await new Promise((done) => setTimeout(done, 25));
     }
-    await this.flushState();
+    await this.flushState(true);
   }
 
   get(id: string): Download | undefined {
@@ -1078,6 +1099,13 @@ class DownloadManager {
   }
 
   // Allow external routes to inject directly tracked downloads (e.g., converter)
+  /** A progress reading for an injected job: shown at once, saved with the next progress save. */
+  injectProgress(download: Download) {
+    if (this.downloads.get(download.id) !== download) return this.injectDownload(download);
+    broadcastProgress(download);
+    this.noteProgress();
+  }
+
   injectDownload(download: Download, log?: string) {
     const created = !this.downloads.has(download.id);
     if (log) this.appendLog(download.id, log);

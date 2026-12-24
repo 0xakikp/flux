@@ -1,6 +1,7 @@
 import { useEffect, useEffectEvent, useState } from 'react';
 import { initApi, request, wsUrl } from './api';
 import { demo, demoConfig, demoOnline, demoSystem, subscribeDemo } from './demo';
+import { withKnownHistory } from './history';
 
 export interface Job {
   id: string;
@@ -234,7 +235,11 @@ export function useEngine(onAdded: (id:string)=>void) {
             if (job) merged.set(id, job);
             else merged.delete(id);
           }
-          setJobs([...merged.values()]);
+          // Lists come without speed histories; keep the ones progress messages already brought.
+          setJobs((list) => {
+            const known = new Map(list.map((job) => [job.id, job]));
+            return [...merged.values()].map((job) => withKnownHistory(job, known.get(job.id)));
+          });
         }
       } catch {
         if (!disposed && socket?.readyState !== WebSocket.OPEN) setConnection('Offline');

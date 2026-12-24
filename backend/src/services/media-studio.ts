@@ -328,7 +328,7 @@ export async function startExport(
               Math.min(99, ((Number(line.slice(12)) || 0) / 1e6 / duration) * 100),
             );
           if (line.startsWith('total_size=')) job.downloaded = Number(line.slice(11)) || 0;
-          if (line.startsWith('progress=')) downloadManager.injectDownload(job);
+          if (line.startsWith('progress=')) downloadManager.injectProgress(job);
         });
         child.once('close', (code) =>
           code === 0 && !failure
