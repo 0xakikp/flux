@@ -1,71 +1,167 @@
+// The FLUX Capture popup: this tab (its page, the media it loaded, a link field), the transfers in
+// FLUX grouped by what they need, pairing, and the extension's settings. Every figure shown is the
+// engine's own reading (see present.js); the popup renders with textContent only.
 const $ = (id) => document.getElementById(id);
+const SVG = 'http://www.w3.org/2000/svg';
 let tab,
   primaryMedia,
   view = 'page',
-  timer,
+  toastTimer,
+  poll,
   generation = 0,
-  lastRows = '',
-  lastMedia = '';
-const statuses = {
-  queued: 'Queued',
-  downloading: 'Downloading',
-  paused: 'Paused',
-  completed: 'Saved',
-  error: 'Failed',
-  seeding: 'Seeding',
-  converting: 'Converting',
+  lastMedia = '',
+  pairing = null,
+  // The engine as last seen: 'checking', 'online', 'pairing' or 'offline'.
+  engineState = 'checking',
+  // Failed attempts in a row while FLUX is away, and when the next one runs.
+  attempt = 0,
+  retryAt = 0,
+  retrying = false,
+  // The engine's total download rate, one reading per poll while the popup is open.
+  readings = [],
+  readAt = 0;
+
+function icon(name) {
+  const svg = document.createElementNS(SVG, 'svg');
+  const use = document.createElementNS(SVG, 'use');
+  use.setAttribute('href', '#i-' + name);
+  svg.setAttribute('aria-hidden', 'true');
+  svg.append(use);
+  return svg;
+}
+function el(tag, className, text) {
+  const node = document.createElement(tag);
+  if (className) node.className = className;
+  if (text !== undefined) node.textContent = text;
+  return node;
+}
+const setText = (node, value) => {
+  if (node.textContent !== value) node.textContent = value;
 };
 
-function bytes(n) {
-  if (!Number.isFinite(n) || n <= 0) return '0 B';
-  const units = ['B', 'KB', 'MB', 'GB', 'TB'];
-  const i = Math.min(units.length - 1, Math.floor(Math.log2(n) / 10));
-  return Number((n / 1024 ** i).toFixed(1)) + ' ' + units[i];
-}
 function message(value, error = false) {
-  clearTimeout(timer);
+  clearTimeout(toastTimer);
   $('toast').textContent = value;
   $('toast').className = error ? 'error' : '';
   $('toast').hidden = false;
-  timer = setTimeout(
+  toastTimer = setTimeout(
     () => {
       $('toast').hidden = true;
     },
     error ? 10000 : 3500,
   );
 }
+
 function changeView(next) {
   view = next;
-  for (const el of document.querySelectorAll('.view')) el.hidden = el.id !== next;
+  document.body.dataset.view = next;
+  for (const section of document.querySelectorAll('.view')) section.hidden = section.id !== next;
   for (const btn of document.querySelectorAll('[data-view]')) {
     if (btn.dataset.view === next) btn.setAttribute('aria-current', 'page');
     else btn.removeAttribute('aria-current');
   }
+  $('views').hidden = next === 'connect';
+  showNotice();
   void refresh();
 }
-function addRow(list, name, detail, action, label, run) {
-  const row = document.createElement('div'),
-    info = document.createElement('div'),
-    title = document.createElement('div'),
-    meta = document.createElement('div');
-  row.className = 'item';
-  info.className = 'item-info';
-  title.className = 'item-name';
-  meta.className = 'meta';
-  title.textContent = title.title = name;
-  meta.textContent = meta.title = detail;
-  info.append(title, meta);
-  row.append(info);
-  if (action) {
-    const btn = document.createElement('button');
-    btn.textContent = action;
-    btn.setAttribute('aria-label', label);
-    btn.addEventListener('click', () => run(btn));
-    row.append(btn);
-  }
-  list.append(row);
-  return { info, meta };
+
+// ── The engine's state in the header ──
+function setEngine(state, text) {
+  engineState = state;
+  $('engine').dataset.state = state;
+  setText($('engine-text'), text);
 }
+function drawPulse(stats) {
+  // A line needs a few readings to say anything; until then the figure stands alone.
+  const line = readings.length >= 3 ? sparkline(readings, 64, 20) : null;
+  const svg = $('pulse-line');
+  svg.toggleAttribute('hidden', !line);
+  svg.querySelector('.pulse-area').setAttribute('d', line ? line.area : '');
+  svg.querySelector('.pulse-stroke').setAttribute('d', line ? line.line : '');
+  const now = svg.querySelector('.pulse-now');
+  now.setAttribute('cx', line ? Math.min(62, line.x).toFixed(1) : '62');
+  now.setAttribute('cy', line ? line.y.toFixed(1) : '18');
+  const figure = rate(stats.totalSpeed);
+  setText($('pulse-rate'), figure);
+  const label =
+    'Total download rate reported by FLUX: ' +
+    figure +
+    '. The line shows its last ' +
+    readings.length +
+    (readings.length === 1 ? ' reading' : ' readings') +
+    ' while this popup was open.';
+  svg.setAttribute('aria-label', label);
+  $('pulse').title = label + ' ' + stats.active + ' active' + (stats.failed ? ' · ' + stats.failed + ' need attention' : '');
+}
+function showOnline(stats) {
+  const recovered = engineState === 'offline';
+  attempt = 0;
+  retrying = false;
+  const now = Date.now();
+  readings = pushReading(readings, stats.totalSpeed, now, readAt);
+  readAt = now;
+  const live = stats.active > 0;
+  $('pulse').hidden = !live;
+  $('engine').hidden = live;
+  setEngine('online', 'Connected');
+  if (live) drawPulse(stats);
+  setText($('transfer-count'), stats.active ? String(stats.active) : '');
+  $('views').dataset.alert = stats.failed > 0 ? 'true' : 'false';
+  $('views').querySelector('[data-view="transfers"]').setAttribute(
+    'aria-label',
+    'Transfers: ' + stats.active + ' active' + (stats.failed ? ', ' + stats.failed + ' need attention' : ''),
+  );
+  showNotice();
+  if (recovered) message('Connected to FLUX.');
+}
+function showAway(state, text) {
+  readings = [];
+  readAt = 0;
+  $('pulse').hidden = true;
+  $('engine').hidden = false;
+  setEngine(state, text);
+  setText($('transfer-count'), '');
+  $('views').dataset.alert = 'false';
+}
+
+// ── FLUX is not running: back off, count down, and offer to try at once ──
+let offlineReason = '';
+function showOffline(reason) {
+  offlineReason = reason;
+  showAway('offline', 'Offline');
+  const delay = retryDelay(attempt++);
+  retryAt = Date.now() + delay;
+  retrying = false;
+  showNotice();
+  return delay;
+}
+function showNotice() {
+  const away = engineState === 'offline' && ['page', 'transfers', 'connect'].includes(view);
+  $('offline').hidden = !away;
+  if (!away) return;
+  // locateEngine() says which: no FLUX on either port, or one too old to pair. Anything else is a
+  // request that failed on the way (the engine stopped, or answered with an error).
+  const outdated = offlineReason.startsWith('Update the FLUX desktop app');
+  const missing = !offlineReason || /^Open the FLUX desktop app|Failed to fetch|NetworkError|aborted|timed out/i.test(offlineReason);
+  setText($('offline-title'), outdated ? 'FLUX needs an update' : missing ? 'FLUX is not running' : 'FLUX did not answer');
+  setText(
+    $('offline-text'),
+    missing ? 'Open the FLUX desktop app on this computer. FLUX Capture connects again as soon as it answers.' : offlineReason,
+  );
+  tickClock();
+}
+function tickClock() {
+  if (!$('offline').hidden) {
+    $('btn-retry').disabled = retrying;
+    setText(
+      $('retry-in'),
+      retrying ? 'Looking for FLUX…' : 'Next try in ' + Math.max(1, Math.ceil((retryAt - Date.now()) / 1000)) + ' s',
+    );
+  }
+  if (pairing) setText($('pair-expiry'), countdown(pairing.expiresAt, Date.now()));
+}
+
+// ── This tab ──
 async function send(url, currentTab, button, media = false, page = false) {
   button.disabled = true;
   try {
@@ -78,7 +174,7 @@ async function send(url, currentTab, button, media = false, page = false) {
     });
     if (!result?.success) throw new Error(result?.error || 'Open FLUX and try again.');
     if (result.review) return true;
-    message(result.duplicate ? 'Already in your queue' : 'Added to your queue');
+    message(result.duplicate ? 'Already in your queue' : 'Added to FLUX');
     changeView('transfers');
     return true;
   } catch (err) {
@@ -104,8 +200,8 @@ async function sendList(text, button) {
     button.disabled = false;
   }
 }
+const kindIcon = { VIDEO: 'video', AUDIO: 'audio', STREAM: 'stream', FILE: 'file' };
 function renderMedia(entries) {
-  const list = $('media-list');
   const data = JSON.stringify(entries);
   if (data === lastMedia) return;
   lastMedia = data;
@@ -119,126 +215,254 @@ function renderMedia(entries) {
         ? 'Download video'
         : fileLink(tab.url)
           ? 'Download file'
-          : 'Download from page';
+          : 'Send page to FLUX';
   }
+  const list = $('media-list');
   list.replaceChildren();
-  $('media-count').textContent = entries.length;
+  setText($('media-count'), entries.length ? String(entries.length) : '');
   $('media-empty').hidden = !!entries.length;
   for (const item of entries) {
     const name = item.filename || 'Media';
-    addRow(
-      list,
-      name,
-      [item.kind, item.size ? bytes(item.size) : '', item.type].filter(Boolean).join(' · '),
-      item === primaryMedia ? null : 'Download',
-      'Download ' + name,
-      (btn) => send(item.url, tab, btn, true),
-    );
+    const row = el('div', 'item');
+    const tile = el('span', 'tile');
+    tile.append(icon(kindIcon[item.kind] || 'file'));
+    const text = el('div', 'item-text');
+    const title = el('span', 'item-name', name);
+    title.title = name;
+    const meta = el('span', 'meta', mediaLine(item));
+    text.append(title, meta);
+    const btn = el('button', 'round');
+    btn.append(icon('down'));
+    btn.setAttribute('aria-label', 'Download ' + name);
+    btn.title = 'Download with FLUX';
+    btn.addEventListener('click', () => send(item.url, tab, btn, true));
+    row.append(tile, text, btn);
+    list.append(row);
   }
 }
-function renderJobs(jobs) {
-  const list = $('job-list');
-  const rows = jobs.slice(0, 12).map((j) => ({
-    id: j.id,
-    filename: j.filename,
-    status: j.status,
-    type: j.type,
-    pct: Math.max(0, Math.min(100, Math.floor(j.progress || 0))),
-    size: j.size,
-    error: j.error,
-  }));
-  const data = JSON.stringify(rows);
-  $('jobs-empty').textContent = 'Your queue is empty.';
-  $('jobs-empty').hidden = !!rows.length;
-  if (data === lastRows) return;
-  const focused = list.contains(document.activeElement)
-    ? document.activeElement.getAttribute('aria-label')
-    : null;
-  lastRows = data;
-  list.replaceChildren();
-  for (const j of rows) {
-    const verb =
-      j.type === 'convert'
-        ? null
-        : { queued: 'Pause', downloading: 'Pause', seeding: 'Pause', paused: 'Resume', error: 'Retry' }[
-            j.status
-          ];
-    const status = statuses[j.status] || j.status;
-    const text =
-      j.status === 'error'
-        ? [status, j.error].filter(Boolean).join(' · ')
-        : [status, j.size ? bytes(j.size) : '', j.status === 'downloading' ? j.pct + '%' : '']
-            .filter(Boolean)
-            .join(' · ');
-    const { info, meta } = addRow(list, j.filename, text, verb, verb + ' ' + j.filename, async (btn) => {
-      btn.disabled = true;
-      try {
-        await engineRequest('downloads/' + encodeURIComponent(j.id) + '/' + verb.toLowerCase(), {});
-        await refresh();
-      } catch (err) {
-        message(err.message, true);
-      } finally {
-        btn.disabled = false;
-      }
-    });
-    if (j.status === 'error') meta.classList.add('error');
-    if (j.status === 'downloading') {
-      const bar = document.createElement('progress');
-      bar.max = 100;
-      bar.value = j.pct;
-      bar.setAttribute('aria-label', j.filename + ' progress');
-      info.append(bar);
+async function refreshMedia(current) {
+  if (tab?.id === undefined) return;
+  try {
+    const res = await chrome.runtime.sendMessage({ action: 'getSniffedMedia', tabId: tab.id });
+    if (current === generation) renderMedia(res?.entries || []);
+  } catch {
+    /* The next poll retries the service worker. */
+  }
+}
+
+// ── Transfers, grouped by what they need ──
+const rows = new Map();
+const heads = new Map();
+const kindOf = (job) => {
+  if (job.type === 'torrent' || job.type === 'magnet') return 'magnet';
+  if (job.type === 'youtube' || /\.(mp4|webm|mkv|mov|m4v|avi)$/i.test(job.filename || '')) return 'video';
+  if (/\.(mp3|m4a|ogg|opus|flac|wav|aac)$/i.test(job.filename || '')) return 'audio';
+  if (/\.(zip|rar|7z|tar|gz|bz2|xz|zst|iso|dmg|pkg)$/i.test(job.filename || '')) return 'archive';
+  return 'file';
+};
+function groupHead(group) {
+  let head = heads.get(group.group);
+  if (!head) {
+    head = el('h3', 'group-label flow-head');
+    head.dataset.group = group.group;
+    head.append(el('span', '', group.name), el('span', 'group-count'));
+    heads.set(group.group, head);
+  }
+  setText(head.lastChild, String(group.total));
+  return head;
+}
+async function act(job, verb, btn) {
+  btn.disabled = true;
+  try {
+    await engineRequest('downloads/' + encodeURIComponent(job.id) + '/' + verb.toLowerCase(), {});
+    await refresh();
+  } catch (err) {
+    message(err.message, true);
+  } finally {
+    btn.disabled = false;
+  }
+}
+function jobRow(job) {
+  let row = rows.get(job.id);
+  if (!row) {
+    const node = el('div', 'row');
+    const tile = el('span', 'tile');
+    const text = el('div', 'row-text');
+    const name = el('span', 'row-name');
+    const meta = el('span', 'meta');
+    const state = el('span', 'state');
+    const detail = el('span', 'detail');
+    meta.append(state, detail);
+    const lane = el('span', 'lane');
+    lane.append(el('i'));
+    text.append(name, meta, lane);
+    const figures = el('span', 'figures');
+    const speed = el('span', 'figure rate');
+    const left = el('span', 'figure left');
+    figures.append(speed, left);
+    node.append(tile, text, figures);
+    row = { node, tile, name, meta, state, detail, lane, figures, speed, left, kind: '', verb: undefined, button: null, job };
+    rows.set(job.id, row);
+  }
+  row.job = job;
+  const group = groupOf(job);
+  if (row.node.dataset.group !== group) row.node.dataset.group = group;
+  if (row.node.dataset.status !== job.status) row.node.dataset.status = job.status;
+  const kind = kindOf(job);
+  if (row.kind !== kind) {
+    row.kind = kind;
+    row.tile.replaceChildren(icon(kind));
+  }
+  setText(row.name, job.filename || 'Download');
+  row.name.title = job.filename || '';
+  const line = transferLine(job);
+  setText(row.state, line.label || '');
+  row.state.hidden = !line.label;
+  if (line.state) row.state.dataset.state = line.state;
+  setText(row.detail, line.text || '');
+  row.detail.hidden = !line.text;
+  row.meta.title = job.status === 'error' ? job.error || '' : '';
+  const laned = ['downloading', 'converting', 'paused'].includes(job.status) && job.progress > 0;
+  row.lane.hidden = !(laned || job.status === 'downloading');
+  const width = percent(job) + '%';
+  if (row.lane.firstChild.style.width !== width) row.lane.firstChild.style.width = width;
+  row.lane.setAttribute('role', 'progressbar');
+  row.lane.setAttribute('aria-label', (job.filename || 'Download') + ' progress');
+  row.lane.setAttribute('aria-valuenow', String(percent(job)));
+  const moving = job.status === 'downloading';
+  const seeding = job.status === 'seeding' && job.uploadSpeed !== undefined;
+  row.figures.hidden = !(moving || seeding);
+  setText(row.speed, moving ? rate(job.speed) : seeding ? '↑ ' + rate(job.uploadSpeed) : '');
+  setText(row.left, moving ? timeLeft(job.eta) : '');
+  const verb = transferAction(job);
+  if (verb !== row.verb) {
+    row.verb = verb;
+    row.button?.remove();
+    row.button = null;
+    if (verb) {
+      const retry = verb === 'Retry';
+      const btn = el('button', retry ? 'btn primary small' : 'round');
+      btn.append(icon({ Pause: 'pause', Resume: 'play', Retry: 'retry' }[verb]));
+      if (retry) btn.append(document.createTextNode('Retry'));
+      btn.title = verb;
+      btn.addEventListener('click', () => act(row.job, verb, btn));
+      row.node.append(btn);
+      row.button = btn;
     }
   }
-  if (focused)
-    Array.from(list.querySelectorAll('button'))
-      .find((b) => b.getAttribute('aria-label') === focused)
-      ?.focus();
+  if (row.button) {
+    const label = verb + ' ' + (job.filename || 'download');
+    if (row.button.getAttribute('aria-label') !== label) row.button.setAttribute('aria-label', label);
+    row.button.dataset.key = job.id + ':' + verb;
+  }
+  return row.node;
+}
+function renderJobs(jobs) {
+  const groups = groupJobs(jobs);
+  const empty = $('jobs-empty');
+  setText(empty, 'Nothing in FLUX yet. Links and media you send appear here.');
+  empty.hidden = groups.length > 0;
+  const nodes = [];
+  const seen = new Set();
+  for (const group of groups) {
+    nodes.push(groupHead(group));
+    for (const job of group.jobs) {
+      seen.add(job.id);
+      nodes.push(jobRow(job));
+    }
+    if (group.more) {
+      const more = el('p', 'more', group.more + ' more in FLUX');
+      more.dataset.group = group.group;
+      nodes.push(more);
+    }
+  }
+  for (const id of rows.keys()) if (!seen.has(id)) rows.delete(id);
+  const list = $('job-list');
+  const same = nodes.length === list.children.length && nodes.every((node, i) => list.children[i] === node);
+  if (same) return;
+  const focused = list.contains(document.activeElement) ? document.activeElement.dataset.key : null;
+  list.replaceChildren(...nodes);
+  if (focused) Array.from(list.querySelectorAll('button')).find((b) => b.dataset.key === focused)?.focus();
+}
+function clearJobs() {
+  rows.clear();
+  $('job-list').replaceChildren();
+}
+
+// ── Polling: every second while something moves, every 2.5 s when idle, backing off while away ──
+function schedule(ms) {
+  clearTimeout(poll);
+  poll = setTimeout(() => void refresh(), ms);
 }
 async function refresh() {
+  clearTimeout(poll);
   const current = ++generation;
+  let next = 2500;
   try {
     if (view === 'connect') {
-      if (!pairing) await locateEngine(); // throws until paired
-      else return;
+      if (pairing) return; // The pairing loop drives this view.
+      await locateEngine(); // Throws until paired.
+      if (current !== generation) return;
+      setEngine('online', 'Connected');
       changeView('page');
       return;
     }
+    if (view === 'settings') {
+      const { base } = await locateEngine();
+      if (current !== generation) return;
+      setText($('connection-detail'), 'Connected to FLUX at ' + base.replace(/^https?:\/\//, '') + '.');
+    }
     const data = await engineRequest(view === 'transfers' ? 'downloads' : 'downloads/stats');
     if (current !== generation) return;
-    $('status-pill').className = 'online';
-    $('status-text').textContent = 'Connected';
-    $('status-pill').title = 'Connected to the desktop engine';
     const stats = data.stats || data;
-    $('queue-summary').textContent =
-      stats.active + ' active · ' + bytes(stats.totalSpeed * 1048576) + '/s';
-    if (view === 'transfers') renderJobs(data.downloads);
+    showOnline(stats);
+    if (view === 'transfers') renderJobs(data.downloads || []);
+    if (stats.active > 0) next = 1000;
   } catch (err) {
     if (current !== generation) return;
-    $('status-pill').className = 'offline';
     if (err.name === 'PairingRequired') {
-      $('status-text').textContent = 'Not connected';
-      $('queue-summary').textContent = '';
-      if (view !== 'connect' && view !== 'settings') changeView('connect');
-      return;
+      showAway('pairing', 'Not connected');
+      setText($('connection-detail'), 'Not connected. Choose Connect to FLUX to pair this browser.');
+      showNotice();
+      clearJobs();
+      if (view !== 'connect' && view !== 'settings') {
+        changeView('connect');
+        return;
+      }
+    } else {
+      next = showOffline(err.message);
+      setText(
+        $('connection-detail'),
+        err.message.startsWith('Update the FLUX') ? err.message : 'FLUX is not running. FLUX Capture keeps looking for it.',
+      );
+      if (view === 'transfers') {
+        $('jobs-empty').hidden = true;
+        clearJobs();
+      }
     }
-    $('status-text').textContent = 'Open FLUX';
-    $('queue-summary').textContent = '';
-    $('jobs-empty').hidden = false;
-    $('jobs-empty').textContent = err.message;
-    $('job-list').replaceChildren();
-    lastRows = '';
   }
-  if (current === generation && view === 'page' && tab?.id !== undefined) {
-    try {
-      const res = await chrome.runtime.sendMessage({ action: 'getSniffedMedia', tabId: tab.id });
-      if (current === generation) renderMedia(res?.entries || []);
-    } catch {
-      /* The next poll retries the service worker. */
-    }
-  }
+  if (current !== generation) return;
+  if (view === 'page') await refreshMedia(current);
+  if (current === generation) schedule(next);
 }
-let pairing = null;
+
+// ── Pairing ──
+function pairingView(state) {
+  const waiting = state === 'waiting';
+  $('pair').hidden = !waiting;
+  $('connect-steps').hidden = waiting || state === 'denied' || state === 'expired';
+  $('btn-connect').hidden = waiting;
+  $('connect').dataset.state = state;
+  const copy = {
+    start: ['Connect to FLUX', 'FLUX Capture needs your permission in FLUX before it can send links.', 'Connect to FLUX'],
+    waiting: ['Allow it in FLUX', 'FLUX shows “Connect a browser?” with this code. Allow it there if the codes match.', ''],
+    denied: ['Not connected', 'FLUX did not allow this connection.', 'Try again'],
+    expired: ['Not connected', 'The request expired before it was allowed. Try again.', 'Try again'],
+  }[state];
+  setText($('connect-title'), copy[0]);
+  setText($('connect-text'), copy[1]);
+  if (copy[2]) setText($('btn-connect').querySelector('span'), copy[2]);
+}
 async function connect() {
   const button = $('btn-connect');
   button.disabled = true;
@@ -246,53 +470,35 @@ async function connect() {
     const request = await requestPairing();
     if (request.paired) return changeView('page');
     pairing = request;
-    $('connect-code').textContent = request.code;
-    $('connect-code').hidden = false;
-    $('connect-text').textContent = 'Allow this request in FLUX if it shows the same code.';
+    setText($('connect-code'), request.code);
+    $('connect-code').setAttribute('aria-label', 'Connection code ' + request.code);
+    pairingView('waiting');
+    tickClock();
     while (pairing === request) {
       await new Promise((resolve) => setTimeout(resolve, 1000));
       const status = await pairingProgress(request.base, request.id);
       if (status === 'pending') continue;
       pairing = null;
-      $('connect-code').hidden = true;
       if (status === 'approved') {
+        pairingView('start');
         message('Connected to FLUX.');
         changeView('page');
-      } else {
-        $('connect-text').textContent =
-          status === 'denied' ? 'FLUX did not allow this connection.' : 'The request expired. Try again.';
-      }
+      } else pairingView(status === 'denied' ? 'denied' : 'expired');
     }
   } catch (err) {
     pairing = null;
-    $('connect-code').hidden = true;
+    pairingView('start');
     message(err.message, true);
   } finally {
     button.disabled = false;
+    // Keep watching while this view stays: FLUX may close, or this browser may be paired elsewhere.
+    if (view === 'connect' && !pairing) schedule(2500);
   }
 }
-async function start() {
-  $('btn-connect').addEventListener('click', () => void connect());
-  for (const btn of document.querySelectorAll('[data-view]'))
-    btn.addEventListener('click', () => changeView(btn.dataset.view));
-  $('btn-download-tab').addEventListener('click', (e) => {
-    if (primaryMedia) return send(primaryMedia.url, tab, e.currentTarget, true);
-    return send(tab.url, tab, e.currentTarget, false, true);
-  });
-  $('link-form').addEventListener('submit', async (e) => {
-    e.preventDefault();
-    const field = $('url-input');
-    const value = field.value.trim();
-    if (!value || $('btn-add-url').disabled) return;
-    const sent =
-      linksIn(value).length > 1 ? await sendList(value, $('btn-add-url')) : await send(value, null, $('btn-add-url'));
-    if (sent) field.value = '';
-  });
-  const settings = await chrome.storage.local.get([
-    'forwardCookies',
-    'captureFileLinks',
-    'showPlayerButton',
-  ]);
+
+// ── Settings ──
+async function settingsStart() {
+  const settings = await chrome.storage.local.get(['forwardCookies', 'captureFileLinks', 'showPlayerButton']);
   for (const [id, key, initial] of [
     ['toggle-cookies', 'forwardCookies', false],
     ['toggle-capture', 'captureFileLinks', false],
@@ -313,6 +519,45 @@ async function start() {
       }
     });
   }
+  const choices = Array.from(document.querySelectorAll('[data-theme-choice]'));
+  const mark = () => {
+    const current = storedTheme();
+    for (const choice of choices) choice.setAttribute('aria-checked', String(choice.dataset.themeChoice === current));
+  };
+  for (const choice of choices)
+    choice.addEventListener('click', () => {
+      saveTheme(choice.dataset.themeChoice);
+      mark();
+    });
+  addEventListener('storage', mark);
+  mark();
+  setText($('version'), chrome.runtime.getManifest().version);
+}
+
+async function start() {
+  $('btn-connect').addEventListener('click', () => void connect());
+  $('btn-retry').addEventListener('click', () => {
+    retrying = true;
+    tickClock();
+    void refresh();
+  });
+  for (const btn of document.querySelectorAll('[data-view]'))
+    btn.addEventListener('click', () => changeView(btn.dataset.view === view && view === 'settings' ? 'page' : btn.dataset.view));
+  $('btn-download-tab').addEventListener('click', (e) => {
+    if (primaryMedia) return send(primaryMedia.url, tab, e.currentTarget, true);
+    return send(tab.url, tab, e.currentTarget, false, true);
+  });
+  $('link-form').addEventListener('submit', async (e) => {
+    e.preventDefault();
+    const field = $('url-input');
+    const value = field.value.trim();
+    if (!value || $('btn-add-url').disabled) return;
+    const sent =
+      linksIn(value).length > 1 ? await sendList(value, $('btn-add-url')) : await send(value, null, $('btn-add-url'));
+    if (sent) field.value = '';
+  });
+  setInterval(tickClock, 500);
+  await settingsStart();
   [tab] = await chrome.tabs.query({ active: true, currentWindow: true });
   if (tab?.url && /^(https?:|magnet:)/i.test(tab.url)) {
     const target = new URL(tab.url);
@@ -320,13 +565,22 @@ async function start() {
     $('tab-url').textContent = target.hostname || 'Magnet link';
     $('btn-download-tab').disabled = false;
     renderMedia([]);
+    // Site access withheld ("On click" or "On specific sites"): the extension cannot see what this
+    // page loads, so say that rather than "nothing yet".
+    if (target.protocol !== 'magnet:') {
+      const allowed = await chrome.permissions.contains({ origins: [target.origin + '/*'] }).catch(() => true);
+      if (!allowed) {
+        $('media-empty').dataset.state = 'blocked';
+        $('media-empty').textContent =
+          'FLUX Capture has no access to this site, so it cannot see the media it loads. Allow it in your browser’s extension settings, or right-click a link and choose Download with FLUX.';
+      }
+    }
   } else {
     $('tab-title').textContent = 'Paste a link below';
     $('tab-url').textContent = 'Browser page';
     $('btn-download-tab').hidden = true;
-    $('media-empty').textContent = 'No media on this tab.';
+    $('media-empty').textContent = 'Pages like this one have no media to detect.';
   }
-  void refresh();
-  setInterval(refresh, 2500);
+  changeView('page');
 }
 start().catch((err) => message(err.message, true));
