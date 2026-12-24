@@ -59,8 +59,10 @@ function deadline(path: string, signal?: AbortSignal) {
   return signal && 'any' in AbortSignal ? AbortSignal.any([signal, timeout]) : (signal ?? timeout);
 }
 
-export async function importTorrent(file: File): Promise<{ duplicate: boolean; download: {id:string} }> {
-  const response = await fetch(apiUrl('/api/v1/torrents/import?filename=' + encodeURIComponent(file.name)), {
+/** `useTor: false` is a confirmed direct choice for this torrent (New download asks for it while Tor is on). */
+export async function importTorrent(file: File, useTor?: false): Promise<{ duplicate: boolean; download: {id:string} }> {
+  const query = 'filename=' + encodeURIComponent(file.name) + (useTor === false ? '&useTor=false' : '');
+  const response = await fetch(apiUrl('/api/v1/torrents/import?' + query), {
     method: 'POST', headers: { ...authHeaders(), 'Content-Type': 'application/x-bittorrent' }, body: file,
     signal: deadline('/torrents/import'),
   });

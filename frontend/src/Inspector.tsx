@@ -23,7 +23,7 @@ import {
 } from 'lucide-react';
 import { isTauri, openFile, reveal } from './api';
 import { canOpen } from './openable';
-import { diagnosis, downloadAgain, host, isActive, isWaiting, kind, remaining, size, speed, statusLabel, waitingDetail, waitingNote, type Job } from './downloads';
+import { diagnosis, downloadAgain, host, isActive, isWaiting, kind, remaining, routeLabel, size, speed, statusLabel, waitingDetail, waitingNote, type Job } from './downloads';
 import { useNow } from './useNow';
 import FilePreview from './FilePreview';
 import { EngineLog, SpeedHistory } from './TransferActivity';
@@ -70,7 +70,7 @@ function Details({ job }: { job: Job }) {
     ['Speed', speed(job.speed)],
     ['Time left', job.eta || '—'],
     ['Connections', job.connections],
-    ['Route', job.useTor ? 'Tor proxy' : job.proxy ? 'Proxy' : 'Direct'],
+    ['Route', routeLabel(job)],
   ];
   if (torrent) {
     if (live && job.seeds !== undefined) facts.push(['Connected seeds', job.seeds]);

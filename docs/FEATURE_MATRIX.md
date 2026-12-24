@@ -240,7 +240,7 @@ The biggest gaps, by the owner's own priorities:
 | Resume after restart | Verified | `torrents.test.mjs` (restart keeps a paused torrent and its limits). |
 | Clear diagnostics for dead torrents | Verified | `torrents.test.mjs` / `queue.test.mjs` (stops after 10 minutes with a clear message). |
 | Storage management | Partial | Storage breakdown chart. No torrent-specific tools. |
-| Tor refused for torrents | Verified | `security.test.mjs` (Tor refused); `settings.test.mjs`: with Tor as the default, a magnet without a route choice, with Tor or with a proxy is refused with the reason, and one that chooses a direct connection (`useTor: false`) is added. The interface cannot send that choice yet ([`KNOWN_ISSUES.md`](KNOWN_ISSUES.md)). |
+| Tor refused for torrents | Verified | `security.test.mjs` (Tor refused); `settings.test.mjs`: with Tor as the default, a magnet without a route choice, with Tor or with a proxy is refused with the reason, and one that chooses a direct connection (`useTor: false`) is added. New download asks for that choice for the one torrent and a confirmation, with Add disabled until both (`newDownloadModel.test.ts`; checked in headless Chrome against an isolated engine, Obsidian and Light: nothing sent before the confirmation, aria2 given no proxy, the Tor setting unchanged). Retries keep the route, and a paired browser cannot choose direct (`torrent-direct.test.mjs`). The inspector names the route (`transferStatus.test.ts`). |
 | Torrent search through the route | Verified | `network-routing.test.mjs`: through Tor by the default or `useTor=true` (names resolved by Tor), directly with `useTor=false`, and refused (502) when Tor is down. Only from the API and `flx search`. |
 
 ## 7. Media Studio

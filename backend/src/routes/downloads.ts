@@ -37,6 +37,15 @@ const createSchema = z.object({
   force: z.boolean().optional(),
 });
 
+/**
+ * A paired browser (capture scope) sends links; it cannot opt out of the Tor default. While Tor is
+ * on for new downloads, a direct connection is chosen and confirmed in FLUX itself, per transfer.
+ */
+const directRefusal = (scope: string | undefined, useTor: boolean | undefined) =>
+  useTor === false && scope !== 'full' && downloadManager.settings().torDefault
+    ? 'Tor is on for new downloads. A direct connection for this download can be chosen only in FLUX itself.'
+    : undefined;
+
 const batchSchema = z.object({
   action: z.enum(['pause', 'resume', 'retry', 'remove']),
   ids: z.array(z.string().min(1).max(128)).min(1).max(250),
@@ -68,6 +77,8 @@ export async function downloadRoutes(fastify: FastifyInstance) {
       return reply.code(400).send({ error: 'Enter a single HTTP or HTTPS link.' });
     const { proxy, proxyCredential, ...input } = parsed.data;
     if (proxyCredential !== undefined) return reply.code(400).send({ error: 'Enter the proxy address with its login to look a source up through it.' });
+    const refusedDirect = directRefusal(request.fluxScope, input.useTor);
+    if (refusedDirect) return reply.code(403).send({ error: refusedDirect });
     const controller = new AbortController();
     reply.raw.once('close', () => {
       if (!reply.raw.writableEnded) controller.abort();
@@ -123,6 +134,8 @@ export async function downloadRoutes(fastify: FastifyInstance) {
     // Reusing a stored proxy login is for FLUX itself, not for a paired extension.
     if (body.proxyCredential !== undefined && request.fluxScope !== 'full')
       return reply.code(403).send({ error: 'Only FLUX itself can reuse a stored proxy login.' });
+    const refusedDirect = directRefusal(request.fluxScope, body.useTor);
+    if (refusedDirect) return reply.code(403).send({ error: refusedDirect });
     
     // Split input URL string by newlines or spaces to support batch downloads
     const urls = body.url.split(/[\r\n\s]+/).map(u => u.trim()).filter(u => {
