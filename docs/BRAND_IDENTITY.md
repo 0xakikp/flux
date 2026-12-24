@@ -103,7 +103,7 @@ Motion comes from the mark: things move *along* a lane, not around it. All motio
 
 ## Command line
 
-The CLI installs as **`flx`**, with **`fluxctrl`** as a longer alias. `kelex`, `kelex-cli` and `kelexd-cli` keep working as deprecated aliases. A bare `flux` is linked only when no other `flux` command exists on the machine, because Flux CD's `flux` manages Kubernetes clusters and a mix-up there could be destructive.
+The CLI installs as **`flx`**, with **`fluxctrl`** as a longer alias. `kelex`, `kelex-cli` and `kelexd-cli` keep working as deprecated aliases. A bare `flux` is never linked by default, because Flux CD's `flux` manages Kubernetes clusters and a mix-up there could be destructive; `FLUX_LINK_FLUX=1 ./install.sh` adds it, and only when no other `flux` command exists. The reasons and the evidence are in [`CLI_NAMING.md`](CLI_NAMING.md).
 
 ## Where the identity appears
 
