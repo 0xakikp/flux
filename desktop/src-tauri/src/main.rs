@@ -24,6 +24,8 @@ use std::time::{Duration, Instant};
 use sha2::{Digest, Sha256};
 use tauri::{Manager, RunEvent};
 
+mod menu;
+
 const DEFAULT_PORT: u16 = 3001;
 const STARTUP_TIMEOUT: Duration = Duration::from_secs(30);
 
@@ -320,6 +322,11 @@ fn connect_backend(backend: &Backend, log_dir: &Path) -> Result<String, String> 
     ))
 }
 
+/// Waits for a helper program in the background, so it does not linger as a zombie.
+fn reap(mut child: Child) {
+    thread::spawn(move || child.wait());
+}
+
 fn show_in_folder(path: &Path) -> Result<(), String> {
     #[cfg(target_os = "macos")]
     let result = Command::new("open").arg("-R").arg(path).spawn();
@@ -335,7 +342,109 @@ fn show_in_folder(path: &Path) -> Result<(), String> {
             path.parent().unwrap_or(path)
         })
         .spawn();
-    result.map(|_| ()).map_err(|err| err.to_string())
+    result.map(reap).map_err(|err| err.to_string())
+}
+
+/// Opens a file with its default app, or a folder in the file manager.
+fn open_path(path: &Path) -> Result<(), String> {
+    #[cfg(target_os = "macos")]
+    let result = Command::new("open").arg(path).spawn();
+    #[cfg(target_os = "windows")]
+    let result = Command::new("explorer.exe").arg(path).spawn();
+    #[cfg(all(unix, not(target_os = "macos")))]
+    let result = Command::new("xdg-open").arg(path).spawn();
+    result.map(reap).map_err(|err| err.to_string())
+}
+
+/// Programs, scripts, installers and shortcuts. FLUX shows these in their folder instead of
+/// opening them, so nothing in FLUX runs a file that came from the internet. The interface hides
+/// "Open" for the same list (frontend/src/openable.ts; a test keeps the two equal).
+const PROGRAM_TYPES: &[&str] = &[
+    "action",
+    "app",
+    "applescript",
+    "application",
+    "appimage",
+    "appref-ms",
+    "appx",
+    "appxbundle",
+    "bash",
+    "bat",
+    "cmd",
+    "com",
+    "command",
+    "cpl",
+    "csh",
+    "deb",
+    "desktop",
+    "dmg",
+    "exe",
+    "fileloc",
+    "fish",
+    "flatpakref",
+    "gadget",
+    "hta",
+    "inetloc",
+    "inf",
+    "jar",
+    "jnlp",
+    "js",
+    "jse",
+    "kext",
+    "ksh",
+    "lnk",
+    "mpkg",
+    "msc",
+    "msi",
+    "msix",
+    "msixbundle",
+    "osax",
+    "pif",
+    "pkg",
+    "pl",
+    "plugin",
+    "prefpane",
+    "ps1",
+    "psm1",
+    "py",
+    "pyw",
+    "rb",
+    "reg",
+    "rpm",
+    "run",
+    "scpt",
+    "scptd",
+    "scr",
+    "sh",
+    "snap",
+    "tcsh",
+    "terminal",
+    "tool",
+    "url",
+    "vbe",
+    "vbs",
+    "webloc",
+    "workflow",
+    "wsf",
+    "wsh",
+    "zsh",
+];
+
+fn is_program(path: &Path) -> bool {
+    let named = path
+        .extension()
+        .and_then(|e| e.to_str())
+        .is_some_and(|e| PROGRAM_TYPES.contains(&e.to_ascii_lowercase().as_str()));
+    #[cfg(unix)]
+    {
+        use std::os::unix::fs::PermissionsExt;
+        // An executable file without a telling name, such as one unpacked from an archive.
+        let runnable =
+            fs::metadata(path).is_ok_and(|m| m.is_file() && m.permissions().mode() & 0o111 != 0);
+        named || runnable
+    }
+    #[cfg(not(unix))]
+    named
 }
 
 /// Mirrors the engine's downloadRoot(): FLUX_DOWNLOAD_DIR, DOWNLOAD_DIR, an existing
@@ -355,8 +464,8 @@ fn download_root(home: &Path) -> PathBuf {
     }
 }
 
-#[tauri::command]
-fn reveal_download(app: tauri::AppHandle, path: Option<PathBuf>) -> Result<(), String> {
+/// `path`, or the download folder itself, with links resolved, if it lies in the download folder.
+fn confined(app: &tauri::AppHandle, path: Option<PathBuf>) -> Result<PathBuf, String> {
     let root = download_root(&app.path().home_dir().map_err(|e| e.to_string())?)
         .canonicalize()
         .map_err(|e| e.to_string())?;
@@ -367,7 +476,21 @@ fn reveal_download(app: tauri::AppHandle, path: Option<PathBuf>) -> Result<(), S
     if !target.starts_with(root) {
         return Err("File is outside the download folder.".into());
     }
-    show_in_folder(&target)
+    Ok(target)
+}
+
+#[tauri::command]
+fn reveal_download(app: tauri::AppHandle, path: Option<PathBuf>) -> Result<(), String> {
+    show_in_folder(&confined(&app, path)?)
+}
+
+#[tauri::command]
+fn open_download(app: tauri::AppHandle, path: PathBuf) -> Result<(), String> {
+    let target = confined(&app, Some(path))?;
+    if is_program(&target) {
+        return Err("FLUX does not open programs, scripts or installers. Show it in its folder and open it yourself if you trust it.".into());
+    }
+    open_path(&target)
 }
 
 #[tauri::command]
@@ -408,12 +531,23 @@ fn set_dock_icon() {
 }
 
 fn main() {
-    let app = tauri::Builder::default()
-        .manage(Backend::default())
+    let builder = tauri::Builder::default().manage(Backend::default());
+    #[cfg(target_os = "macos")]
+    let builder = builder.menu(|handle| {
+        let (bar, items) = menu::build(handle)?;
+        handle.manage(items);
+        Ok(bar)
+    });
+    #[cfg(not(target_os = "macos"))]
+    let builder = builder.manage(menu::MenuItems::default());
+    let app = builder
+        .on_menu_event(menu::on_event)
         .invoke_handler(tauri::generate_handler![
             engine_connection,
             reveal_download,
-            show_extension
+            open_download,
+            show_extension,
+            menu::menu_state
         ])
         .build(tauri::generate_context!())
         .expect("error while building FLUX");
@@ -447,5 +581,40 @@ mod tests {
             expected_proof(&"a".repeat(64), 3001, "00112233445566778899aabbccddeeff"),
             "83c983ba5d2c0601e13f5b399f80aead750275b8e1f19dee6f5ea206ab8fc761"
         );
+    }
+
+    #[test]
+    fn programs_are_not_opened() {
+        let dir = std::env::temp_dir().join(format!("flux-open-{}", std::process::id()));
+        fs::create_dir_all(&dir).unwrap();
+        for name in [
+            "Setup.EXE",
+            "install.sh",
+            "Thing.app",
+            "run.command",
+            "a.tar.gz.pkg",
+        ] {
+            assert!(is_program(&dir.join(name)), "{name}");
+        }
+        for name in [
+            "movie.mkv",
+            "paper.pdf",
+            "archive.tar.gz",
+            ".profile",
+            "README",
+        ] {
+            assert!(!is_program(&dir.join(name)), "{name}");
+        }
+        #[cfg(unix)]
+        {
+            use std::os::unix::fs::PermissionsExt;
+            let tool = dir.join("unpacked-tool");
+            fs::write(&tool, b"#!/bin/sh\n").unwrap();
+            fs::set_permissions(&tool, fs::Permissions::from_mode(0o755)).unwrap();
+            assert!(is_program(&tool));
+            fs::set_permissions(&tool, fs::Permissions::from_mode(0o644)).unwrap();
+            assert!(!is_program(&tool));
+        }
+        fs::remove_dir_all(&dir).unwrap();
     }
 }

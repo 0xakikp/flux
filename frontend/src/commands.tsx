@@ -62,11 +62,23 @@ export interface CommandContext {
 const verbLabel: Record<TransferAction, string> = { pause: 'Pause', resume: 'Resume', retry: 'Retry' };
 const themeIcon: Record<Theme, typeof Sun> = { system: SunMoon, obsidian: Moon, graphite: Monitor, light: Sun };
 
+/** What the queue-wide actions would act on. FLUX Command and the menu bar offer only these. */
+export function queueActions(jobs: Job[]) {
+  let pausable = false;
+  let resumable = false;
+  const failed: Job[] = [];
+  for (const job of jobs) {
+    const verb = transferAction(job);
+    if (verb === 'pause') pausable = true;
+    else if (verb === 'retry') failed.push(job);
+    if (job.status === 'paused') resumable = true;
+  }
+  return { pausable, resumable, failed };
+}
+
 export function buildCommands(ctx: CommandContext): Command[] {
   const { jobs, layout } = ctx;
-  const pausable = jobs.some((j) => transferAction(j) === 'pause');
-  const resumable = jobs.some((j) => j.status === 'paused');
-  const failed = jobs.filter((j) => transferAction(j) === 'retry');
+  const { pausable, resumable, failed } = queueActions(jobs);
   const list: Command[] = [
     { id: 'new', group: 'Actions', label: 'New download', hint: keys('N'), keywords: 'add link url magnet torrent paste', icon: <Plus size={15} />, run: ctx.newDownload },
   ];

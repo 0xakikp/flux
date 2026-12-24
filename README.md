@@ -41,8 +41,8 @@ The bundle is named **FLUX Desktop**. A bare `FLUX.app` would collide with f.lux
 
 - **New download** takes one link or many. Paste a video link to see its title and the qualities the source reports before adding it.
 - **The queue** has tabs for All, Active, Queued, Paused, Completed and Failed, with counts, plus a file-type filter and search. Click a row to inspect it; right-click for every action on it.
-- **Selection:** ⌘/Ctrl-click and Shift-click select rows; Pause, Resume, Retry, Copy links and Remove act on the selection. Removing entries keeps downloaded files unless you choose to delete completed ones.
-- **Details pane:** live speed history, the engine log, the source, the save location and file actions.
+- **Selection:** ⌘/Ctrl-click and Shift-click select rows, and Shift+↑↓ extends a selection from the keyboard; Pause, Resume, Retry, Copy links and Remove act on the selection. Removing entries keeps downloaded files unless you choose to delete completed ones.
+- **Details pane:** live speed history, the engine log, the source, the save location and file actions. In the desktop app, **Open** opens a finished file with its default app. FLUX never opens programs, scripts or installers; it offers **Show in folder** for those instead.
 - **Status bar:** engine and Tor state, download folder, total throughput and free disk space. **Graphs** opens resizable charts.
 - **Appearance and layout:** theme, density, columns, charts and pane sizes. Saved on this device.
 - **Engine settings:** speed and upload limits, bandwidth mode, and the video extractor. **About FLUX** shows the version of every installed component.
@@ -56,12 +56,15 @@ The bundle is named **FLUX Desktop**. A bare `FLUX.app` would collide with f.lux
 | ⌘, | Engine settings |
 | ⌘1 / ⌘2 | Downloads / Media Studio |
 | ↑ ↓ | Move through the queue |
+| Shift+↑ ↓ | Extend the selection |
+| ⌘O | Open the finished file (desktop app) |
+| ⌥⌘R | Show it in Finder (macOS menu bar) |
 | Space | Pause, resume or retry the focused transfer |
 | ⌘⌫ | Remove the focused transfer (asks first) |
 | ⌘A | Select all shown |
 | Esc | Close the inspector or leave selection |
 
-On Windows and Linux, use Ctrl instead of ⌘.
+On Windows and Linux, use Ctrl instead of ⌘. In the macOS app the menu bar lists these too. Its items are disabled when they would do nothing, for example Open when the current transfer has not finished.
 
 Engine logs are written to `~/Library/Logs/com.kelex.downloadengine/engine.log` on macOS. The identifier is unchanged from Kelex on purpose; see the migration notes.
 

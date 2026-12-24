@@ -57,10 +57,11 @@ import {
   views as navigation,
   type Job,
 } from './downloads';
-import { isMacDesktop, isTauri, jobPath, request, reveal } from './api';
+import { isMacDesktop, isTauri, jobPath, openFile, request, reveal } from './api';
 import { demo } from './demo';
 import { transferAction, useQueueSelection, type TransferAction } from './queueSelection';
 import { useWorkspaceLayout, useViewport, clamp } from './layout';
+import { densityOf } from './layout-model';
 import { LayoutDialog } from './LayoutDialog';
 import { useTheme } from './theme';
 import { AboutDialog } from './About';
@@ -71,7 +72,9 @@ import { QueueRow, type RowEvents } from './QueueRow';
 import { useVirtualRows } from './virtualRows';
 import { useAnnouncements } from './announce';
 import { CommandPalette } from './CommandPalette';
-import { buildCommands, findTransfers, type CommandContext } from './commands';
+import { buildCommands, findTransfers, queueActions, type CommandContext } from './commands';
+import { useNativeMenu } from './nativeMenu';
+import { canOpen } from './openable';
 import './App.css';
 
 const mac = /Mac|iPhone|iPad/.test(navigator.platform);
@@ -197,6 +200,14 @@ function App() {
     setSnack(message);
     clearTimeout(timer.current);
     timer.current = setTimeout(() => setSnack(''), 4500);
+  }
+  /** Opens a finished file with its default app (the desktop app only; programs are refused). */
+  function openJob(job: Job) {
+    if (job.status !== 'completed' || !job.outputPath) {
+      notify('Only finished transfers can be opened.');
+      return;
+    }
+    void openFile(job.outputPath).catch((err) => notify(String(err)));
   }
   function select(target: string) {
     selection.setSelecting(false);
@@ -369,6 +380,13 @@ function App() {
     const targets = selection.ids?.has(menuJob.id) && selected.length > 1 ? selected : [menuJob];
     const single = targets.length === 1;
     if (single) {
+      if (isTauri && menuJob.status === 'completed') {
+        if (canOpen(menuJob)) menuActions.push({ label: 'Open', run: () => openJob(menuJob) });
+        menuActions.push({
+          label: 'Show in folder',
+          run: () => void reveal(menuJob.outputPath).catch((e) => notify(String(e))),
+        });
+      }
       for (const tab of ['Activity', 'Details'] as const)
         menuActions.push({
           label: 'Show ' + tab.toLowerCase(),
@@ -398,11 +416,6 @@ function App() {
         menuActions.push({
           label: 'Download next',
           run: () => void action(menuJob.id, 'prioritize', 'POST', 'Moved to the front of the queue.'),
-        });
-      if (isTauri && menuJob.status === 'completed')
-        menuActions.push({
-          label: 'Show in folder',
-          run: () => void reveal(menuJob.outputPath).catch((e) => notify(String(e))),
         });
     }
     for (const verb of ['pause', 'resume', 'retry'] as const) {
@@ -487,6 +500,8 @@ function App() {
       const at = detailJob ? items.indexOf(detailJob) : -1;
       const index = clamp(at + (event.key === 'ArrowDown' ? 1 : -1), 0, items.length - 1);
       const next = items[index];
+      // Shift+arrows select from the row where the range began to the new row, as in Finder.
+      if (event.shiftKey) selection.extend(at >= 0 ? items[at].id : next.id, next.id);
       setDetail(next.id);
       // In a long queue the row may not be rendered yet: scroll to it, then focus it.
       rows.reveal(index);
@@ -507,6 +522,20 @@ function App() {
     ) {
       event.preventDefault();
       selection.selectAll(true);
+    } else if (
+      isTauri &&
+      (event.ctrlKey || event.metaKey) &&
+      !event.altKey &&
+      !event.shiftKey &&
+      event.key.toLowerCase() === 'o'
+    ) {
+      // ⌘O opens the focused row's file, or the current transfer's.
+      const id =
+        event.target instanceof Element ? event.target.closest<HTMLElement>('[data-job]')?.dataset.job : undefined;
+      const job = jobs.find((j) => j.id === id) ?? detailJob;
+      if (!job) return;
+      event.preventDefault();
+      openJob(job);
     } else if (event.key === 'Escape' && selection.selecting) {
       selection.setSelecting(false);
       selectButton.current?.focus({ preventScroll: true });
@@ -621,6 +650,88 @@ function App() {
     );
   }, [revealId, items, rows]);
 
+  /** What FLUX Command and the menu bar act through: the same functions as the toolbar. */
+  function commandContext(): CommandContext {
+    return {
+      jobs,
+      workspace,
+      theme,
+      layout,
+      views: navigation,
+      viewCounts: Object.fromEntries(
+        navigation.map((name) => [name, jobs.filter((j) => matchesView(j, name)).length]),
+      ),
+      canReveal: isTauri,
+      newDownload: () => setModal('add'),
+      open: (dialog) => setModal(dialog),
+      goDownloads: () => setWorkspace('Downloads'),
+      goStudio: () => openStudio(),
+      focusSearch: () => {
+        setWorkspace('Downloads');
+        requestAnimationFrame(() => search.current?.focus());
+      },
+      showView: (target) => {
+        setWorkspace('Downloads');
+        showView(target);
+      },
+      setTheme,
+      change,
+      pauseAll: () => void action(null, 'pause-all', 'POST', 'Queue paused.'),
+      resumeAll: () => void action(null, 'resume-all', 'POST', 'Paused downloads resumed.'),
+      retry: (targets) => void batch('retry', targets),
+      selectTransfers: () => {
+        setWorkspace('Downloads');
+        selection.setSelecting(true);
+      },
+      showTransfer: (job) => {
+        showAdded(job.id);
+        setRevealId(job.id);
+      },
+      act: (job, verb) => void action(job.id, verb),
+      reveal: (job) => void reveal(job.outputPath).catch((err) => notify(String(err))),
+    };
+  }
+  // The macOS menu bar: its items are FLUX Command entries, plus Open, Show in Finder,
+  // Select All and FLUX Command itself.
+  useNativeMenu(
+    () => {
+      const actions = queueActions(jobs);
+      const current = !studio && isTauri && detailJob?.status === 'completed' ? detailJob : undefined;
+      return {
+        blocked: Boolean(modal || palette || deletion || limitJob),
+        workspace,
+        theme,
+        density: densityOf(layout),
+        graphs: layout.graphsOpen,
+        pane: layout.paneOpen,
+        transfers: jobs.length,
+        pausable: actions.pausable,
+        resumable: actions.resumable,
+        failed: actions.failed.length,
+        open: !!current && canOpen(current),
+        reveal: !!current?.outputPath,
+      };
+    },
+    (id) => {
+      if (id === 'select-all') {
+        // Text fields keep their own Select All; elsewhere it selects every listed transfer.
+        const field = document.activeElement;
+        if (
+          (field instanceof HTMLInputElement || field instanceof HTMLTextAreaElement) &&
+          field.matches('textarea, input:not([type="checkbox"]):not([type="radio"]):not([type="range"])')
+        )
+          field.select();
+        else if (!studio && !document.querySelector('dialog[open]') && items.length) selection.selectAll(true);
+        return;
+      }
+      if (document.querySelector('dialog[open]')) return;
+      if (id === 'command') setPalette(true);
+      else if (id === 'open' && detailJob) openJob(detailJob);
+      else if (id === 'reveal' && detailJob?.outputPath)
+        void reveal(detailJob.outputPath).catch((err) => notify(String(err)));
+      else buildCommands(commandContext()).find((command) => command.id === id)?.run();
+    },
+  );
   return (
     <div
       className={
@@ -1148,53 +1259,13 @@ function App() {
       )}
       {modal === 'extension' && <Integration close={() => setModal(null)} />}
       {modal === 'about' && <AboutDialog close={() => setModal(null)} />}
-      {palette && (() => {
-        const context: CommandContext = {
-          jobs,
-          workspace,
-          theme,
-          layout,
-          views: navigation,
-          viewCounts: Object.fromEntries(
-            navigation.map((name) => [name, jobs.filter((j) => matchesView(j, name)).length]),
-          ),
-          canReveal: isTauri,
-          newDownload: () => setModal('add'),
-          open: (dialog) => setModal(dialog),
-          goDownloads: () => setWorkspace('Downloads'),
-          goStudio: () => openStudio(),
-          focusSearch: () => {
-            setWorkspace('Downloads');
-            requestAnimationFrame(() => search.current?.focus());
-          },
-          showView: (target) => {
-            setWorkspace('Downloads');
-            showView(target);
-          },
-          setTheme,
-          change,
-          pauseAll: () => void action(null, 'pause-all', 'POST', 'Queue paused.'),
-          resumeAll: () => void action(null, 'resume-all', 'POST', 'Paused downloads resumed.'),
-          retry: (targets) => void batch('retry', targets),
-          selectTransfers: () => {
-            setWorkspace('Downloads');
-            selection.setSelecting(true);
-          },
-          showTransfer: (job) => {
-            showAdded(job.id);
-            setRevealId(job.id);
-          },
-          act: (job, verb) => void action(job.id, verb),
-          reveal: (job) => void reveal(job.outputPath).catch((err) => notify(String(err))),
-        };
-        return (
-          <CommandPalette
-            commands={buildCommands(context)}
-            find={(query) => findTransfers(context, query)}
-            close={() => setPalette(false)}
-          />
-        );
-      })()}
+      {palette && (
+        <CommandPalette
+          commands={buildCommands(commandContext())}
+          find={(query) => findTransfers(commandContext(), query)}
+          close={() => setPalette(false)}
+        />
+      )}
       <PairingPrompt notify={notify} />
       <footer className="statusbar" aria-label="Status bar">
         <span className="engine-state">

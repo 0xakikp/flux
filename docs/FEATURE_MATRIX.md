@@ -54,7 +54,7 @@ What FLUX does today, on which surface, and how it is verified. Updated 2026-12-
 | Graphs panel | ✅ | Off by default |
 | Media Studio: convert, cut audio, reframe video | ✅ | `media-studio.test.mjs` |
 | Keyboard: ⌘K palette, ⌘N, ⌘F search, ⌘, settings, ⌘1/⌘2, arrows, Space pause/resume, ⌘⌫ remove, ⌘A, Esc | ✅ | Checked in the browser, 2026-12-24 |
-| Keyboard: Shift+arrows to extend a selection, native menu bar | ○ | |
+| Keyboard: Shift+arrows extend a selection, ⌘O opens a finished file | ✅ | Shift+arrows checked in the browser and `rangeSelection.test.ts`; ⌘O is desktop-only, see below |
 | Screen reader grid semantics, one tab stop, announcements | ✅ | Checked in the DOM (roles, indexes, tab stops, live region), `announce.test.ts`; not yet tried with VoiceOver |
 
 ## Programme features
@@ -77,7 +77,9 @@ Names from [`BRAND_IDENTITY.md`](BRAND_IDENTITY.md). Each is listed only for wha
 |---|---|
 | Sidecar engine with proof check and reuse | ✅ (`engine-lifecycle.test.mjs` needs a built app; not run in this session) |
 | Reveal in Finder | ✅ |
-| App menu bar items, tray icon, completion notifications | ○ |
+| Open a finished file; programs, scripts and installers refused | ◐ built, the refusal unit-tested in Rust and TypeScript; not yet used in the running app |
+| macOS menu bar with every action, enabled only when it applies | ◐ built, its ids and rules unit-tested; not yet clicked through in the running app |
+| Tray icon, completion notifications | ○ |
 | `magnet:` and `.torrent` associations | ○ (must not be registered during development testing) |
 | Launch at login, auto-update | ○ |
 

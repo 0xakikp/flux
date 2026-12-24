@@ -20,12 +20,14 @@ Open problems in FLUX 3.0 development builds, newest first. Each links to the au
 | Media Studio preview paths assume `/` | Preview fails on Windows | Planned |
 | Inspector, layout and chart tabs are toggle buttons rather than tabs | Screen readers do not announce them as tabs | Planned |
 | Not yet tried with VoiceOver | The semantics are checked in the DOM only | Planned |
+| The macOS menu bar and Open have not been used in the running app | They compile, and their rules are unit-tested; clicking through them waits for a scratch build that does not touch the installed app | Planned (release candidate) |
 | "Download again" for a signed-in source cannot reuse the browser session | The repeat may be refused by the site | Planned |
 | The hidden Media Studio and the Graphs panel still re-render on progress updates | Extra work while downloading | Planned |
 
 ## Platforms
 
 - macOS (Apple silicon) is the only platform tested at runtime. Windows and Linux bundles are configured but have not been built or run.
+- Open on Windows passes the file to `explorer.exe`, which may misread a name that contains a comma. Untested, like the rest of Windows.
 - Release builds are ad-hoc signed. Developer ID signing and notarization need a paid Apple account, which is the owner's decision.
 
 ## Engine API hardening

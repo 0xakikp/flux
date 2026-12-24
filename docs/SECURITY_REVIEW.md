@@ -29,6 +29,7 @@ The review predates the FLUX rename and keeps the names it reviewed. Fixes are o
 | F-16 | Open | A fixed extension ID (`key`) and narrower permissions are planned. Tokens are already bound to the pairing origin. |
 | F-17 | Open | Signing and notarization need a paid Apple account, which is the owner's decision. |
 | F-18 | Fixed | The engine refuses a non-loopback `HOST` unless `FLUX_ALLOW_REMOTE=1` is set, and tokens are still required. |
+| New | Control | Open (desktop app) accepts only paths inside the download folder after resolving links, and refuses programs, scripts, installers and shortcuts by name, and any executable file, so FLUX never starts downloaded code. The interface hides Open for the same names. |
 | F-19 | Partly fixed | `trustProxy` is off, CORS credentials are off, and aria2 and curl ignore personal config files. |
 
 ---
