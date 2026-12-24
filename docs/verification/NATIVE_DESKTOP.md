@@ -24,7 +24,7 @@ The evidence is in `design/review/native/`, which git ignores. It holds window c
 **Status counts:** 24 Verified, 17 Not verified, 3 Failed. Of the three failures:
 - the FLUX Command list is fixed and checked in the app;
 - the ⌘N focus is fixed in code only;
-- the network outage is open.
+- the network outage is fixed in the engine (transfers wait for the network) and checked again in the Direction D review builds below, which recovered from an outage with a byte-identical file.
 
 Status key:
 - **Verified:** observed in the packaged app.
@@ -97,7 +97,7 @@ Status key:
 |---|---|---|---|
 | Engine crash: `kill -9` of the app's own engine | Verified | The app started a new engine on its own: the log shows a second "Server listening". The interface stayed "Engine online". | `12-engine-killed-3s.png`, `13-engine-killed-15s.png`, `engine-scratch-run.log` |
 | Sleep, approximated: SIGSTOP for 60 s, then SIGCONT | Verified | The app, engine, aria2c and fixture server were stopped. After SIGCONT the transfer continued from 7 % to 15 % within 15 s, at about 194 KB/s, with no error. | `14-sleep-before.png`, `15-sleep-after-2s.png`, `16-sleep-after-15s.png` |
-| Network outage of 40 s (fixture server stopped) | Failed | The transfer retried after 2, 4 and 8 s and was then marked as an error ("curl: (7) Failed to connect"). It did not resume when the server came back. Retry resumed it from the partial file (20 % → 23 %). Any outage longer than about 15 s, such as Wi-Fi rejoining after a real sleep, therefore needs a manual Retry. | `17-network-down-40s.png`, `18-network-restored.png` |
+| Network outage of 40 s (fixture server stopped) | Failed | The transfer retried after 2, 4 and 8 s and was then marked as an error ("curl: (7) Failed to connect"). It did not resume when the server came back. Retry resumed it from the partial file (20 % → 23 %). Any outage longer than about 15 s, such as Wi-Fi rejoining after a real sleep, therefore needs a manual Retry. **Since fixed:** after their retries transfers now wait for the network and continue from the partial file; see [Direction D review builds](#direction-d-review-builds). | `17-network-down-40s.png`, `18-network-restored.png` |
 | Quit and relaunch | Verified | The queue was restored. The transfer that was running came back paused at 32 %; it was not resumed. | `20-relaunch-queue-restored.png` |
 | Hidden app (⌘H) keeps downloading | Not verified | Needs a person at the window. | none |
 | Close the window (red button, ⌘W) | Not verified | Needs a person at the window. By the code, nothing keeps the app open, so closing the window quits FLUX and stops downloads. | none |
@@ -183,6 +183,34 @@ The profile folder is `FLUX_DEV_HOME`, or `desktop/.dev-profile` (git-ignored) i
 
 `cargo test` in `desktop/src-tauri` passes: 8 tests, 6 of them for the profile.
 
+## Direction D review builds
+
+Run on 2026-12-24 to see Direction D in the real desktop window, and to check network recovery in the packaged app. Evidence: `design/review/kelex-next/d/native/` (git-ignored).
+
+- **Builds.** Two review builds of `c61ad04` with the scratch identifier `com.flux.dreviewtest` ("FLUX D Review"), `CARGO_TARGET_DIR` in a scratch folder and `--bundles app`:
+  - Flow: `VITE_FLUX_REVIEW=1 VITE_FLUX_REVIEW_DIRECTION=d`, the shipped window size (1280 × 820);
+  - Table: the same plus `VITE_FLUX_REVIEW_PRESENTATION=table`, and `app.windows[0]` overridden to 1080 × 760 with its other fields kept. macOS opened it at 1074 × 837.
+  - Both `Info.plist` files declare no document types and no URL schemes, so nothing was registered.
+- **Isolation.** Each run launched the app with `open -g -n` (never brought to the front) and `--env` for a scratch `HOME` and `DOWNLOAD_DIR`, `FLUX_ISOLATED=1`, a random `FLUX_TOKEN` and port 3211. The engine's `Data folders` line named only the run's scratch folders, with `isolated: true` (`d-flow-data-folders.json`, `d-table-data-folders.json`). Before each launch the script refused to start if any macOS folder for the identifier already existed, or if the port was taken.
+- **No input.** State was set only through the engine API, and only the app's own window was captured (`screencapture -l`, the window number from a read-only `CGWindowList` lookup). No input was posted, and no window was moved, raised or focused.
+- **Sources.** The review fixture on 3199 (FFmpeg-made media and rate-limited files), a refused port (3198), a 404, and a restartable source on 3197 serving 24 MiB of pseudo-random bytes at 520 KB/s, whose control port takes it down and up.
+
+| Check | Flow | Table | Evidence |
+|---|---|---|---|
+| D renders in WebKit: rail sidebar, Pulse, Flow groups or the table, the inspector | Verified | Verified | `d-flow-transfers.png`, `d-table-transfers.png` |
+| The Pulse rate stays on one line (it wrapped in WebKit before `75da8c5`) | Verified | Verified | same |
+| A source that goes away: after its retries the transfer shows "Waiting for network" with the next check's countdown, in its row and in Up next (Flow) or the Status column (Table) | Verified | Verified | `d-flow-waiting.png`, `d-table-waiting.png` |
+| The source comes back: the transfer continues by itself, without Retry | Verified | Verified | `d-flow-recovery.mp4`, `d-table-recovery.mp4`, `d-*-recovered.png` |
+| The resumed file is byte-identical to the source | Verified: sha256 `68af52d5…` both sides | Verified: same | `d-flow-integrity.txt`, `d-table-integrity.txt` |
+| After the source returned, the transfer continued with range requests | Verified: 9 GETs, 8 at a later byte, 1 from byte 0 (aria2's first request) | Verified: same | same |
+| Quitting the app (SIGTERM to its process) stops its engine | Verified | Verified | the port was free afterwards |
+
+The single request from byte 0 after recovery was checked against a scratch engine on another port, sampling aria2's process IDs every half second. One aria2 process handled the file from recovery to the end, so two writers never shared it. It requested each 1 MiB segment from where it had stopped (409600 = 400 KiB into the first segment, 1409024 = 1 MiB + 352 KiB, and so on), then finished with the same sha256 (`recheck-aria2-processes.txt`).
+
+**What the builds wrote outside the scratch home:** `~/Library/WebKit/com.flux.dreviewtest`, `~/Library/Caches/com.flux.dreviewtest`, and the identifier's folders in the per-user temporary and cache folders (`getconf DARWIN_USER_TEMP_DIR`, `DARWIN_USER_CACHE_DIR`). The script deleted all four after each run. `Application Support`, `Saved Application State`, `Preferences`, `HTTPStorages` and `Logs` for the identifier were checked absent afterwards.
+
+Still not verified in these builds, for the same reason as above (a person at the window): drags, file pickers, playback, Open and Reveal. A relaunch with resume at launch on was not tried in the app.
+
 ## Bugs found and fixed
 
 1. **Debug builds ran on the owner's real data.** They used the real `HOME`, engine token, port 3001 and download folder, and the installed app's log folder. Fixed by the development profile above. Commit `6fb46a1`.
@@ -191,8 +219,8 @@ The profile folder is `FLUX_DEV_HOME`, or `desktop/.dev-profile` (git-ignored) i
 
 ## Open issues found
 
-- **A network outage longer than about 15 s fails transfers.** The engine allows `maxRetries` (3) retries, 2, 4 and 8 s apart, then marks the transfer as an error. Nothing resumes it when the network returns. Worth considering: retry network errors until the network returns, or resume such transfers when it does. Setting the maximum retries to 10 already gives about 3.5 minutes.
-- **Relaunch leaves transfers paused.** A transfer that was running when FLUX quit comes back paused.
+- ~~A network outage longer than about 15 s fails transfers.~~ Fixed: after its retries a transfer waits for the network (5, 10, 20, 40 s, then every minute, up to 30 minutes by default) and continues from its partial file ([`design/NETWORK_RECOVERY.md`](../design/NETWORK_RECOVERY.md)). Checked in the packaged app below.
+- **Relaunch leaves transfers paused** by default. Resuming them at launch is now a setting (`resumeOnLaunch`, off by default); a relaunch with it on was tested in the engine (`launch.test.mjs`), not in the packaged app.
 - **Title bar spacing.** The FLUX mark starts 3–4 px after the zoom button, and the traffic-light centres are 1–1.5 px above the top bar's centre line.
 - **App menu name.** The application menu is titled by `productName` ("FLUX Desktop"), while its items say "About FLUX", "Hide FLUX" and "Quit FLUX".
 - **File pickers do not filter by type.** They offer every file type, because wry ignores `accept`.

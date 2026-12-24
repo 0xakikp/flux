@@ -1,16 +1,14 @@
 # Test report
 
-Latest full run: 2026-12-24, branch `feat/kelex-next` at the commit that adds this file.
+Latest full run: 2026-12-24, branch `feat/kelex-next` after `c61ad04`.
 
 **Environment:** macOS 26.5.2 on Apple M1 Max · Node 22.23.1 · aria2 1.37.0 · yt-dlp 2026.07.04 · FFmpeg 9.0.1 · Rust 1.95.0 · Chrome 159 (headless, for interface measurements).
 
 Every run used a temporary `HOME`, temporary download folders, random loopback ports and local fixture servers, with `FLUX_ISOLATED=1`. Isolation is proven from the scratch side: `npm test` runs through `scripts/run-tests.mjs` (scratch `HOME` and `DOWNLOAD_DIR`), every test file imports `backend/test/isolation-guard.mjs` first and refuses the real home, and engines log their `Data folders`. The owner's folders are not opened, not even to list them ([`INCIDENT_2026-12-24.md`](INCIDENT_2026-12-24.md)).
 
-## Automated suite: 143 passed, 0 failed, 0 skipped
+## Automated suite: 185 passed, 0 failed, 0 skipped
 
-Latest count: 2026-12-24 on the Direction D Media Studio branch (based on `3b45c5b`), which adds the two Studio files below. `frontend/test/sort-model.test.ts` (7 tests, column sorting) came with `3b45c5b` and has no row yet.
-
-`npm test` (builds the engine, then runs everything in a scratch home; about 45 s). Run on 2026-12-24 after merging the credential store, the total download limit and the extension fixes.
+Latest count: 2026-12-24 on `feat/kelex-next` after merging Direction D's Media Studio, its Settings and dialogs and the extension redesign (175 tests, 10 of them with subtests: 185 results). `npm test` builds the engine, then runs everything in a scratch home with a scratch `TMPDIR`; about 57 s. The desktop lifecycle test (`desktop/test/engine-lifecycle.test.mjs`) needs a built app and runs on its own (`npm run test:desktop`).
 
 | File | Tests | Covers |
 |---|---|---|
@@ -23,6 +21,11 @@ Latest count: 2026-12-24 on the Direction D Media Studio branch (based on `3b45c
 | `backend/test/media-studio.test.mjs` | 1 | Export, trim, frames, names and sources |
 | `backend/test/studio-media.test.mjs` | 3 | Waveform buckets (split chunks, the last bucket, interleaved stereo, folding); a decode stopped by its time limit says so, and one stopped by the engine closing does not; an engine with synthetic media: metadata (size, container, bit rate, frame rate, sample rate, channels), the waveform of silence then a tone, one decode served for every size, 400 for bad `points` or no audio, thumbnail widths, the quality table, `resolution`, a trimmed video export, Stop ending a running export with nothing published, and a finished export that cannot be cancelled |
 | `backend/test/settings.test.mjs` | 4 | Environment variables fix settings (FLUX_ over KELEX_, unprefixed `MAX_CONCURRENT`); a synthetic version 1 state keeps its queue and limits and gains defaults; invalid and partly invalid changes are refused whole; settings survive a restart; a fixed setting answers 409 and keeps the stored choice; raising transfers at once starts a queued transfer at once; an explicit Tor choice wins and torrents skip the Tor default |
+| `backend/test/launch.test.mjs` | 3 | Resume at launch: a version 4 state keeps its preferences and running transfers come back paused by default; with `resumeOnLaunch` on they resume in saved order within transfers at once; a variable turns it on and a crash-left version 4 file resumes oldest first |
+| `backend/test/network.test.mjs` | 5 | Waiting for the network: curl, aria2, yt-dlp and gate messages for a lost network told apart from other failures; a transfer that loses its network waits without its slot, keeps its place and resumes from its partial file; a waiting transfer frees its slot, pauses and is removed at once, and gives up after the wait with a clear message; the checks go through the transfer's own route; with the total limit on, a gate that cannot reach its proxy reads as a lost network |
+| `backend/test/resume-integrity.test.mjs` | 2 | Recovery checked on the bytes (random data, sha256): an 8 MiB segmented transfer loses its source twice (at 30% and 65%), waits, and finishes byte-identical with every reconnection a range request and under 1.25× the size sent; a 3 MiB transfer through a SOCKS route loses the route, sends nothing while it is down, then continues with a range request through the route only |
+| `backend/test/media-route.test.mjs` | 3 | Media streams keep their route: the yt-dlp format filter keeps only protocols a proxy can carry; a live HLS stream over Tor, which yt-dlp hands to FFmpeg, reaches the source only through the SOCKS proxy (failed before the fix: FFmpeg went direct); a proxy FLUX cannot carry for every media tool (socks4) refuses the job before any request |
+| `backend/test/torrent-route.test.mjs` | 1 | A web download through a proxy or Tor that turns out to be a torrent saves the `.torrent` file instead of starting BitTorrent around the route; without a route it still follows |
 | `backend/test/processes.test.mjs` | 3 | The watchdog stops the groups it holds when its input ends, ignores signals and malformed lines, and never touches an unlisted group; cancelling a video transfer stops yt-dlp; SIGKILL on the engine while aria2c, curl and yt-dlp run leaves none of them running (this part fails with process groups turned off); an engine whose output backs up and whose pipes then all break, as when the desktop app is killed, exits (fails 3 of 3 with the previous buffered log writer) |
 | `backend/test/queue.test.mjs` | 3 | A version 2 state resumes oldest first, a version 3 state in its saved order, and "Download next" survives a restart; a seeding torrent (a trackerless torrent whose file is already there) leaves the only slot to the next transfer; a trackerless magnet stops after the timeout with a clear message and no automatic retry. All three fail on the previous build |
 | `backend/test/state.test.mjs` | 1 | While a transfer moves, progress alone does not rewrite `state.json`; a pause is saved within a second with the latest progress (fails if progress is saved every second) |
@@ -30,15 +33,20 @@ Latest count: 2026-12-24 on the Direction D Media Studio branch (based on `3b45c
 | `backend/test/rate.test.mjs` | 3 | Engine and app parse limits identically; decimals for upload limits; aria2 notation |
 | `backend/test/version.test.mjs` | 1 | One version across packages |
 | `backend/test/cli-qualities.test.mjs` | 2 | The CLI lists only qualities the source reports; `--quality` validation |
-| `desktop/test/extension-handoff.test.mjs` | 8 | The extension sends nothing to an engine that cannot prove the token, trusts only FLUX or KELEX engines, asks to pair, saves and forgets tokens; link parsing, batch send, and a multi-link selection through the real `background.js` (the last three fail on the previous code) |
-| `frontend/test/layout-model.test.ts` | 8 | Layout preferences: fresh defaults, v1 migration that keeps customized values, corrupt values, KELEX keys |
+| `desktop/test/extension-handoff.test.mjs` | 16 | The extension sends nothing to an engine that cannot prove the token, trusts only FLUX or KELEX engines, asks to pair, saves and forgets tokens; link parsing, batch send, and a multi-link selection through the real `background.js` (these three failed on the previous code); the redesigned popup's readings come from the engine, formatted and never invented; lifecycle groups, state sentences with the diagnosis, the header rate line, the reconnect back-off, detected media, the appearance choice, and no remote loads or new permissions |
+| `frontend/test/layout-model.test.ts` | 9 | Layout preferences: fresh defaults, v1 migration that keeps customized values, corrupt values, KELEX keys; a moved column lands next to its target and hidden columns keep their places |
 | `frontend/test/rate.test.ts` | 3 | Limit formatting round trip and parsing |
 | `frontend/test/announce.test.ts` | 1 | Wording of screen reader announcements |
 | `frontend/test/match.test.ts` | 4 | FLUX Command ranking: prefix, word start, substring, every word; punctuation and regex characters |
 | `frontend/test/openable.test.ts` | 2 | The app and the shell refuse the same file types; what Open is offered for |
 | `frontend/test/nativeMenu.test.ts` | 3 | The menu bar's ids match the app's, FLUX Command's, the themes and densities; items disabled when they would do nothing or a dialog is open; check marks |
-| `frontend/test/tabs.test.ts` | 2 | Tab keys wrap, Home and End; panels labelled by their tab |
+| `frontend/test/tabs.test.ts` | 3 | Tab keys wrap, Home and End; a vertical list moves with ↑ and ↓; panels labelled by their tab |
 | `frontend/test/capture.test.ts` | 3 | Links from a URI list (comments and repeats dropped) or from text (sentence punctuation cut, brackets kept when the link opens them, other schemes ignored); `.torrent` names; which drags are offered |
+| `frontend/test/sort-model.test.ts` | 8 | Column sorting: natural first direction and reversal, names as people read them, unknown values last in both directions, status in lifecycle order, a transfer waiting for its network keeps its place, stable ties, time left only while moving, filter menu values |
+| `frontend/test/transferStatus.test.ts` | 3 | A transfer waiting for its network counts under Active and is not moving data; rows show a countdown to the next try; the inspector says since when, through which route and when FLUX gives up |
+| `frontend/test/settingsModel.test.ts` | 8 | Network wait steps; FLUX Command finds the network settings; Direction D's Settings: groups in order, search ranking (name, group, explanation), empty search, long explanations fold after their first sentence, the match marked, every section summarised |
+| `frontend/test/newDownloadModel.test.ts` | 4 | New download's reading of pasted text: one link per word with what it names, hosts and broken escapes, torrents and magnets told apart, lengths |
+| `frontend/test/dialogModel.test.ts` | 3 | Torrent limits say what a typed value means and when they take effect; About copies the versions as plain lines |
 | `frontend/test/studio-model.test.ts` | 11 | Media Studio rules shared by both layouts: times, which tools fit a source, the engine's crop maths, framing from a dragged box, trims, sizes and `resolution`, the shipped layout's export body unchanged, D's export body, contextual presets, encoder settings and labels, waveform folding, ruler and thumbnail times, the export queue |
 | `frontend/test/history.test.ts` | 2 | A list refresh keeps known speed histories, never replaces one the engine sent, and keeps the same object when there is nothing to add |
 | `frontend/test/diagnosis.test.ts` | 2 | Engine messages (404, refused connection, timeout, unresolved host, 403) map to a sentence a person can act on; counts read naturally ("1 seed") |
@@ -89,7 +97,7 @@ Done against an isolated dev engine on port 3101 with a scratch download folder,
 
 A scratch build (`com.flux.nativetest`, "FLUX Native Test") ran with a scratch `HOME` and download folder, `FLUX_ISOLATED=1` and port 3201, against a local fixture server. It was driven through the Accessibility API, and only its own window was captured. 44 checks: 24 verified, 17 not verified, 3 failed.
 - **Failed and fixed:** FLUX Command showed an empty list in WebKit (fix checked in the app); ⌘N focused Close (fixed in code only).
-- **Failed and open:** a 40 s network outage left the transfer failed.
+- **Failed then, fixed since:** a 40 s network outage left the transfer failed. Transfers now wait for the network; the D review builds below recovered from an outage in the packaged app.
 - **Not verified:** these need a person at the window (drag and drop, file pickers, Media Studio playback, Open, Hide, Close Window).
 - **Also measured:** where a packaged app writes when `HOME` is changed. WebKit and AppKit still use the real `~/Library`.
 
@@ -97,11 +105,24 @@ Details and evidence: [`verification/NATIVE_DESKTOP.md`](verification/NATIVE_DES
 
 ## Browser extension (Chrome 159 headless, scratch engine, 2026-12-24)
 
-FLUX Capture was loaded unpacked into a fresh scratch profile (`--use-mock-keychain`, so no keychain was read) as a scratch copy with its ports moved to a scratch engine, and driven over DevTools. 38 checks: 35 verified, 1 partial (Chrome's cookie-permission dialog: headless Chrome grants it without one), 2 not implemented (light theme, interception of downloads not started by a link click). Every request was logged: only the scratch engine, the local fixture site and Chrome's internal pages were contacted, and nothing reached ports 3001, 3002 or 5173. Method, table and evidence: [`verification/EXTENSION.md`](verification/EXTENSION.md); screenshots and recordings in the git-ignored `design/review/extension/`.
+FLUX Capture was loaded unpacked into fresh scratch profiles (`--use-mock-keychain`, so no keychain was read) as a scratch copy with its ports moved to scratch engines, and driven over DevTools. Every request was logged: only the scratch engines, the local fixture site and Chrome's internal pages were contacted, and nothing reached ports 3001, 3002 or 5173.
+- **Direction D redesign:** 50 checks, 49 verified, 1 partial (Chrome's cookie-permission dialog: headless Chrome grants it without one). 18 popup and review states captured in dark and light, and recordings of capture, pairing, pause and resume, and reconnection.
+- **First pass, before the redesign:** 38 checks, 35 verified, 1 partial, 2 not implemented then (light theme, now done; interception of downloads not started by a link click, still open).
+
+Method, tables and evidence: [`verification/EXTENSION.md`](verification/EXTENSION.md); captures in the git-ignored `design/review/kelex-next/d/extension/` and `design/review/extension/`.
 
 ## Design directions (headless Chrome, scratch engine, 2026-12-24)
 
 The current design and directions A, B and C were captured on the real components against a scratch engine fed by a local fixture server (FFmpeg-made video, audio and images, rate-limited filler files, a 404 and a refused connection) and a loopback tracker with one aria2 seed: 160 screenshots (every direction at 900 × 600, 1280 × 800 and 1440 × 900 in Obsidian, Graphite and Light, and each state in Obsidian and Light) and recordings of real interactions, in the git-ignored `design/review/kelex-next/explore/`. The empty queue used a second, empty scratch engine. A release build was checked to contain none of the review styles or fonts (432 KB, against 852 KB with them).
+
+## Direction D (headless Chrome and packaged review builds, 2026-12-24)
+
+- **Captures:** 68 of D (900 × 600, 1280 × 800 and 1440 × 900 in Obsidian, Graphite and Light, plus D-only states: Table, sorted, the Pulse monitor, sidebar rail and hidden, a folded group) beside 160 of the current design and A–C, all against one scratch engine with local fixtures; the empty queue against a second, empty engine.
+- **Recordings:** 19, made from the CDP screencast with real frame timing: inspect, views and workspaces for every design, and for D also Flow and Table (selection kept across a switch, header sort, the monitor), the adaptive layout, and a network outage with recovery in Flow and in Table (the finished file's sha256 matched the source).
+- **Settings and dialogs:** 19 of 19 interactions against a scratch engine (a setting saves and survives a reload; settings fixed by `FLUX_MAX_RETRIES=4` and `FLUX_NETWORK_WAIT=15` are read-only and named; New download inspects a fixture link and adds it with ⌘↵). The current design's 20 Settings and dialog screens render the same DOM as before.
+- **Media Studio:** the export summary checked at 1440 × 900 and 1100 × 760 in both themes, for Reframe and Audio cutter: it ends where the Export button starts.
+- **Packaged app:** two review builds (`com.flux.dreviewtest`, Flow and Table) on a scratch home: D renders in WebKit, a transfer waits through an outage and continues by itself, the file matches the source's sha256, and the engine stops with the app ([`verification/NATIVE_DESKTOP.md`](verification/NATIVE_DESKTOP.md#direction-d-review-builds)).
+- **Release build:** no review styles, fonts or Studio chunk; the review components' code is present but never renders ([`KNOWN_ISSUES.md`](KNOWN_ISSUES.md)).
 
 ## Not run, and why
 
@@ -115,5 +136,5 @@ The current design and directions A, B and C were captured on the real component
 ## Coverage gaps
 
 - macOS quarantine attribute and the `socks5h` Tor default: code only, no test.
-- Transfers that were active when the engine crashed coming back paused (only a restart with a paused torrent is covered).
+- Resume at launch is tested in the engine (`launch.test.mjs`), not in the packaged app.
 - Interface components have no rendering tests; interface behaviour is checked manually and through the layout and rate unit tests.

@@ -1,6 +1,6 @@
 # Feature matrix
 
-Every capability the owner asked for, and what the code actually does. Audited on 2026-12-24 against `feat/kelex-next` at `333f3ef`, and updated the same day for the credential store, the total download limit, the extension verification and the design directions (merged up to `9322454`). The requirements are the four owner briefs: the original autonomous programme, the FLUX rebrand, the consolidation and verification brief, and the design refinement brief.
+Every capability the owner asked for, and what the code actually does. Audited on 2026-12-24 against `feat/kelex-next` at `333f3ef`, and updated the same day for the credential store, the total download limit, the extension verification, the design directions, network recovery and Direction D (merged up to `c61ad04`). The requirements are the five owner briefs: the original autonomous programme, the FLUX rebrand, the consolidation and verification brief, the design refinement brief, and Direction D: Adaptive Flow.
 
 The code was read for every row. A row counts as verified only when a passing test or a recorded run exercised it. A plan, a design note or a document is never counted as a feature.
 
@@ -15,7 +15,7 @@ The code was read for every row. A row counts as verified only when a passing te
 | **Deferred** | Not implemented on purpose, for the technical or ownership reason given. |
 
 The Evidence column gives the proof for each row:
-- **Test file** (`*.test.*`): from the suite run for this audit. All 83 tests passed with a scratch `HOME` on 2026-12-24.
+- **Test file** (`*.test.*`): from the suite run for this audit. The first audit ran 83 tests; the latest run passed all 185 with a scratch `HOME` on 2026-12-24 ([`TEST_REPORT.md`](TEST_REPORT.md)).
 - **Audit run**: exercised for this audit against a scratch engine on port 3601, with a local fixture server on port 3699.
 - **Browser**: a headless-Chrome check against an isolated engine, recorded in [`TEST_REPORT.md`](TEST_REPORT.md). It shows the web layer, not the packaged app.
 - **Scratch app**: the packaged scratch build (`com.flux.rctest`).
@@ -25,12 +25,14 @@ The Evidence column gives the proof for each row:
 
 | Status | Rows |
 |---|---:|
-| Verified | 130 |
-| Not verified | 31 |
-| Partial | 66 |
-| Missing | 72 |
-| Deferred | 11 |
-| **Total** | **310** |
+| Verified | 148 |
+| Not verified | 29 |
+| Partial | 70 |
+| Missing | 66 |
+| Deferred | 12 |
+| **Total** | **325** |
+
+Counted from the rows below on 2026-12-24, after Direction D (section 19) and the network recovery work. Rows marked "review builds only" are not in a release: the current design ships until the owner chooses a direction.
 
 The biggest gaps, by the owner's own priorities:
 
@@ -44,8 +46,8 @@ The biggest gaps, by the owner's own priorities:
   - torrent file selection;
   - notifications and a tray;
   - a right-docked inspector in the current design (the review directions have one);
-  - the Media Studio waveform, presets and batch export.
-- **Design directions:** built for review (A, B, C); the owner has not chosen one, so the current design is unchanged.
+  - the Media Studio waveform, timeline and presets in the shipped design (Direction D has them in review builds), and batch export.
+- **Design directions:** built for review (A, B, C and D); the owner has not chosen one, so the current design is unchanged.
 
 ---
 
@@ -71,7 +73,7 @@ The biggest gaps, by the owner's own priorities:
 | Capability | Status | Evidence and notes |
 |---|---|---|
 | Native-style title bar: overlay, traffic lights, drag region | Verified | In a scratch build, the window dragged by its top bar, zoomed on double-click, resized to its 900×600 minimum, and minimised and restored with the traffic lights. The mark sits 3–4 px from the zoom button ([`verification/NATIVE_DESKTOP.md`](verification/NATIVE_DESKTOP.md)). |
-| Collapsible navigation sidebar | Deferred | Removed at the owner's request; the views and type filters moved into the toolbar. Direction B of the design brief revisits it as an option. |
+| Collapsible navigation sidebar | Deferred | Removed from the current design at the owner's request; the views and type filters moved into the toolbar. Directions B and D have one in review builds (D because its brief asked for B's sidebar), with rail and hidden modes. |
 | Transfer categories: state views with counts, file types | Verified | `downloads.ts` categories by extension and type; views in the review shots (browser). |
 | Search | Verified | Browser: selection plus search ("2 selected · 10 hidden"). |
 | Filters: status, file type, sort | Not verified | Filter menu in `App.tsx`; not recorded in a check. |
@@ -87,7 +89,7 @@ The biggest gaps, by the owner's own priorities:
 | Right-click transfer menu | Not verified | `QueueRow.tsx` `onContextMenu` and `TransferMenu.tsx`; not recorded. |
 | Optional inspector | Verified | Browser: inspector view in the review shots; Esc returns focus to the row. |
 | Full-width mode | Not verified | The `fullWidth` layout option lifts the 1,450 px cap. There is no focus mode that hides the rest of the window. |
-| Empty and offline states | Partial | "No downloads yet" and the engine-offline state exist (`?demo=empty`, `?demo=offline`), but neither is in the review shots. There is no distinct loading or recovery screen. |
+| Empty and offline states | Partial | "No downloads yet" is in the review shots of every design, taken against a second, empty scratch engine. A transfer that waits for its network shows a countdown in its row and inspector (`transferStatus.test.ts`; recordings of D). The engine-offline state (`?demo=offline`) is not in the shots, and there is no separate loading screen. |
 | Thousands of transfers stay responsive | Verified | [`PERFORMANCE_REPORT.md`](PERFORMANCE_REPORT.md): 10,015 rows, 24 rows in the DOM, first rows in 133 ms; browser check at 1,015 rows. |
 
 ## 3. Inspector and transfer visualization
@@ -126,7 +128,7 @@ The biggest gaps, by the owner's own priorities:
 | Engine health | Verified | Status-bar engine state, and the offline state. |
 | Disk availability | Verified | Status-bar free space. Audit run: `/system/info` reported the disk total and free space. |
 | Expandable detailed view | Verified | Graphs panel (network, overview, history, storage); review shots. |
-| A compact Pulse surface of its own | Partial | Built in the review directions only: a status-bar line (A), a sidebar meter (B) and a strip that folds away when idle (C), from the engine's own total rate. The current design still spreads the readings across the status bar and the Graphs panel. |
+| A compact Pulse surface of its own | Partial | Built in the review directions only: a status-bar line (A), a sidebar meter (B), a strip that folds away when idle (C), and in D a strip in the canvas with a Monitor that opens the activity charts. All read the engine's own total rate. The current design shows the rate in its status bar. |
 
 ### FLUX Capture
 
@@ -252,21 +254,21 @@ The biggest gaps, by the owner's own priorities:
 | Video preview | Verified | Browser; not tried in the packaged app. |
 | Audio playback | Not verified | |
 | Frame scrubbing | Verified | Engine frames (`media-studio.test.mjs`); range slider in the UI. |
-| Timeline | Partial | Start and end fields for the audio cutter. No timeline. |
-| Waveform from real audio | Missing | |
-| Trim handles | Partial | Numeric start and end only. |
+| Timeline | Partial | Direction D (review builds only): a ruler, a filmstrip from the engine's frames, the waveform, trim handles and a playhead (`StudioTimeline.tsx`, `studio-model.test.ts`; browser captures in `design/review/kelex-next/d/studio/`). The shipped Studio still has start and end fields. |
+| Waveform from real audio | Partial | The engine route `GET /convert/source/:id/waveform` (peak and RMS per bucket from one FFmpeg decode) is verified by `studio-media.test.mjs`. It is drawn only in Direction D (review builds only). |
+| Trim handles | Partial | Direction D (review builds only): handles on the timeline that are the cutter's start and end, plus Start here and End here. The shipped Studio has numeric start and end only. |
 | Crop and reposition with aspect presets (9:16, square and others) | Verified | `media-studio.test.mjs` (reframe); drag and zoom in the UI. |
 | Resolution and quality settings | Not verified | `quality` and `resolution` in the export schema. |
 | Output size estimate | Missing | |
-| Export progress | Partial | The export runs as a transfer in Downloads. The studio shows only Encoding, Saved or Export failed. |
-| Export history | Partial | Exports appear in Downloads. There is no history in the studio. |
+| Export progress | Partial | Direction D (review builds only) lists the engine's conversions with their FFmpeg progress and a Stop that ends FFmpeg and removes the partial output (`studio-media.test.mjs`). The shipped Studio shows Encoding, Saved or Export failed, and the export runs as a transfer in Downloads. |
+| Export history | Partial | Exports appear in Downloads; Direction D (review builds only) also lists them in the Studio with Show in Downloads and Open as source. |
 | Batch conversion | Missing | |
-| Reusable export presets | Missing | |
+| Reusable export presets | Partial | Direction D (review builds only) offers presets that fit the source and tool, each a real format, quality and size (`studio-model.test.ts`). They are fixed; people cannot save their own. |
 | Video compression | Partial | Quality levels and resolution only. No compression to a target size. |
 | Audio extraction | Verified | `media-studio.test.mjs` audio exports. |
 | Video to GIF | Missing | |
 | Image conversion | Missing | |
-| Metadata inspection | Partial | ffprobe reads duration and dimensions. There is no metadata view. |
+| Metadata inspection | Partial | ffprobe now reads size, container, bit rate, frame rate, sample rate and channels as well as duration and dimensions (`studio-media.test.mjs`); Direction D shows them under the file name. There is no metadata editor. |
 | Metadata removal | Missing | |
 | Thumbnail generation | Partial | Preview frames and the engine's thumbnail route. No thumbnail export. |
 | Several clips from one source | Missing | |
@@ -280,8 +282,8 @@ Extension rows were checked on 2026-12-24 in a scratch Chrome profile against a 
 
 | Capability | Status | Evidence and notes |
 |---|---|---|
-| Redesign in the FLUX design system | Verified | Scratch Chrome 159 (`verification/EXTENSION.md`); leftover Kelex colours fixed in `b2e2278`. |
-| Light and dark themes | Missing | The popup is dark only (`color-scheme: dark`). |
+| Redesign in the FLUX design system | Verified | Direction D redesign of the popup and review window: lifecycle groups, state sentences with the diagnosis, a live rate line, detected media (`extension-handoff.test.mjs`, 16 tests); 50 checks in a scratch Chrome 159, 49 verified and 1 partial ([`verification/EXTENSION.md`](verification/EXTENSION.md)). No remote loads and no new permissions. |
+| Light and dark themes | Verified | The redesigned popup and review window follow the system theme or a chosen Appearance (System, Dark, Light). 18 states captured in both themes in a scratch Chrome ([`verification/EXTENSION.md`](verification/EXTENSION.md)). |
 | FLUX branding and icons | Verified | Name, menus, icons and notifications in a scratch Chrome (`verification/EXTENSION.md`). |
 | Link capture (context menu on links, images, video, audio, selection, page) | Verified | Paste, context menu, file-link click, `<a download>` and fallback to Chrome when the engine is down (`verification/EXTENSION.md`). |
 | Media detection (`webRequest` sniffing, page players) | Verified | MP4, MP3 and HLS, badge and player button, against a local fixture site (`verification/EXTENSION.md`). |
@@ -456,7 +458,7 @@ Status per finding in [`SECURITY_REVIEW.md`](SECURITY_REVIEW.md).
 | Capability | Status | Evidence and notes |
 |---|---|---|
 | AGENTS.md, CLAUDE.md and the 14 docs, plus the brand docs | Verified | All present. |
-| Offline review board with baseline, alternatives, selected design, before and after, recordings, features, architecture, performance, security, tests, limitations and decisions | Partial | `screens/rc/index.html` shows the current design across sizes and themes. It has no alternatives, recordings or before-and-after board; the rest is in the docs. |
+| Offline review board with baseline, alternatives, selected design, before and after, recordings, features, architecture, performance, security, tests, limitations and decisions | Partial | `design/review/kelex-next/d/index.html` and its ZIP: the current design and A–D side by side or in place at three sizes and themes, recordings, the Studio, Settings, extension and packaged-app captures, and the feature matrix, test report, known issues and verification notes as pages. No design is selected yet, so there is no before-and-after of a chosen design. |
 | ZIP in Downloads | Verified | `flux-review-2026-12-24.zip`, made by the main session (SESSION_HANDOFF). |
 | Locally runnable macOS release candidate | Verified | Scratch build `FLUX RC Test.app` (ad-hoc signed), lifecycle test 3 of 3. |
 | Dedicated branch, pushed checkpoints, no force push, `main` untouched | Verified | `origin/feat/kelex-next` = `333f3ef` at the start of this audit; `main` = `359679e`. |
@@ -468,15 +470,36 @@ The main session and its forks are working on these. Each row gives the state at
 | Capability | Status | Evidence and notes |
 |---|---|---|
 | Isolation incident: root cause, safeguards, regression tests | Verified | `891c53f`: `isolation.test.mjs` (6 tests), the guard in every test file, `scripts/run-tests.mjs`; [`INCIDENT_2026-12-24.md`](INCIDENT_2026-12-24.md). |
-| Isolated paths for test and development builds, checked where macOS really writes them | Missing | In progress. |
-| Native verification of the packaged app (the list in brief task 2) | Missing | In progress. |
+| Isolated paths for test and development builds, checked where macOS really writes them | Verified | Debug builds run on a development profile (`desktop/src-tauri/src/dev_profile.rs`, 9 `cargo test` cases); test apps use scratch identifiers, and the paths macOS writes despite `HOME` are measured and deleted after each run ([`verification/NATIVE_DESKTOP.md`](verification/NATIVE_DESKTOP.md)). |
+| Native verification of the packaged app (the list in brief task 2) | Partial | A scratch build passed 24 of 44 checks; the rest need a person at the window ([`verification/NATIVE_DESKTOP.md`](verification/NATIVE_DESKTOP.md)). Direction D was also run as a packaged review app on isolated data, including a network outage and its recovery. |
 | Extension verification in an isolated Chromium | Verified | 38 checks: 35 verified, 1 partial, 2 not implemented ([`verification/EXTENSION.md`](verification/EXTENSION.md)). |
 | Global bandwidth limit behind a reversible flag | Partial | `totalLimit`, off by default, for web downloads; torrents not yet held to a share ([`design/GLOBAL_BANDWIDTH.md`](design/GLOBAL_BANDWIDTH.md)). |
 | Credential migration against a mock credential store | Verified | `credentials.test.mjs` (11 tests, including SIGKILL mid-move); [`design/CREDENTIAL_STORE.md`](design/CREDENTIAL_STORE.md). |
-| Final quality pass with independent reviewers | Missing | Pending. |
+| Final quality pass with independent reviewers | Partial | Independent reviews of the directions (`98e3788`), the total limit (`7c34c22`), isolation and debug builds, and Direction D (nine findings, all fixed and checked in `c44c7e4`). There has been no review of the branch as a whole before a merge. |
 | Design directions A (Refined Precision), B (Adaptive Workspace), C (FLUX Flow), with a comparison board including the baseline | Verified | Browser shots and recordings on the offline board (`design/review/kelex-next/explore/`). Review builds only; production unchanged until the owner chooses. |
 | Inspector content that adapts to completed, active and failed transfers | Partial | Built in the review directions (browser shots). The current design's Details pane does not change layout with the state. |
 | Row content that depends on state, with stable alignment | Partial | Built in the review directions (contextual cells in A and B, groups in C); not in the current design. |
+
+## 19. Direction D, Adaptive Flow (review builds only)
+
+The brief "FLUX — Direction D: Adaptive Flow". D runs on the real components in the dev server and in builds with `VITE_FLUX_REVIEW=1`; release builds ship the current design ([`design/DIRECTION_D.md`](design/DIRECTION_D.md)). Captures are in `design/review/kelex-next/d/` (local, git-ignored).
+
+| Capability | Status | Evidence and notes |
+|---|---|---|
+| B's collapsible sidebar, C's Pulse and Flow groups and A's table in one design | Verified | Browser: 68 captures of D at 900, 1280 and 1440 px in Obsidian, Graphite and Light against a scratch engine, beside 160 of the current design and A–C. |
+| Flow and Table read one state: view, search, filters, sort and selection carry across a switch | Verified | Recording `d-modes.mp4`; a review probe found Flow empty after a switch (0 rows), fixed in `c44c7e4` (14 rows). |
+| Table: sortable and movable columns, densities, multi-select | Verified | `sort-model.test.ts` (8), `layout-model.test.ts` (a moved column); header sort and column drag in `d-modes.mp4`; a drag that loses the button is cancelled (`c44c7e4`). Resizing uses the shared handle (see section 2). |
+| Sidebar expanded, rail and hidden, adapting to the window | Verified | Captures `sidebar-rail` and `sidebar-hidden`; recording `d-adaptive.mp4`; the title-bar button opens it on the first press (`c44c7e4`). |
+| Pulse: the engine's total rate, a Monitor with the activity charts, folded when idle or offline | Verified | Captures `monitor` and `empty`; the rate stays on one line in WebKit (`75da8c5`). |
+| Inspector right, bottom, one line or hidden | Verified | Captures `dock-bottom` and `dock-collapsed`; docking below leaves the sidebar open (`c44c7e4`). |
+| Waiting for the network shown with its countdown, in Flow, Table and the inspector | Verified | `transferStatus.test.ts`, `sort-model.test.ts`; recordings `d-recovery-flow.mp4` and `d-recovery-table.mp4` against a source that was stopped and restarted (the file's sha256 matched). |
+| Media Studio as an editor: timeline, waveform, trim, crop, presets, export summary, export queue with Stop | Verified | `studio-model.test.ts` (11), `studio-media.test.mjs` (3); captures in `d/studio/`. The summary sits beside Export (`c61ad04`). |
+| Settings: section navigation, groups, search, settings fixed by a variable named, Saved beside the row | Verified | `settingsModel.test.ts`; 19 of 19 interactions against a scratch engine (values survive a reload); captures in `d/settings/`. |
+| New download in three stages; Remove, Torrent limits, Appearance and layout and About rebuilt | Verified | `newDownloadModel.test.ts`, `dialogModel.test.ts`; New download inspected a fixture link and added it with ⌘↵; captures in `d/settings/`. The current design's 20 dialog and Settings screens render the same DOM as before. |
+| FLUX Command, the extension setup and pairing in D | Partial | Restyled only: their structure already fits D ([`design/DIRECTION_D.md`](design/DIRECTION_D.md)). |
+| Browser extension redesign, dark and light | Verified | See section 8. |
+| D as a packaged desktop app on isolated data | Verified | Review builds `com.flux.dreviewtest` (Flow at 1280 × 820, Table at 1080 × 760) with scratch `HOME`, download folder and port; captured window-only, with an outage and recovery ([`verification/NATIVE_DESKTOP.md`](verification/NATIVE_DESKTOP.md)). |
+| D in release builds | Deferred | Waits for the owner's choice of direction. The release bundle has no D styles or fonts (checked after each merge). |
 
 ## Platforms
 

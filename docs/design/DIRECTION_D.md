@@ -89,6 +89,28 @@ All dialogs in D: a 16 px radius and no border, the title with a one-line subtit
 - **About** (`AboutD`): the mark and wordmark, the version, the components (a missing one in amber, as something waiting), and Copy versions, which puts them on the clipboard as plain lines (`versionsText`) for a report.
 - **FLUX Command, the browser extension and pairing** keep their structure, which already fits D. They take D's surfaces and type: in FLUX Command the current option carries the lane, and the extension's setup steps read as a numbered stepper.
 
+## Media Studio
+
+`explore/StudioD.tsx`, `explore/StudioTimeline.tsx`, `explore/studio-d.css`. `MediaStudio.tsx` renders it when the shown direction is D, lazily, so a release bundle does not contain it. Both layouts read one state (`useStudio.ts`) and one set of rules (`studioModel.ts`, tested in `studio-model.test.ts`); the shipped layout sends the same export body as before.
+
+- **Editor, not a form.** The source's name and facts (length, size, frame rate, codecs, sample rate, channels, bit rate, from ffprobe) head the canvas. Under them: the preview (a playable video, or the engine's frames), then a transport (Play, Play selection, the time, Start here, End here, Full length) and the timeline.
+- **Timeline.** A ruler, a filmstrip of the engine's frames, the source's real waveform (peak and RMS per bucket from one FFmpeg decode, `GET /convert/source/:id/waveform`), trim handles that are the cutter's start and end, and a playhead. Handles and the playhead are dragged with the pointer or moved with the arrow keys.
+- **Crop.** For Reframe, a crop box over the preview that moves and resizes from its corners, with ratio choices (9:16, 4:5, 1:1, 16:9, 4:3, 3:2, 2:3), zoom and position. The figures it shows are the engine's crop arithmetic.
+- **Inspector.** The tools that fit the source (Convert, Audio cutter, Reframe) as tabs; presets that fit the source and tool, each a real format, quality and size; Output (format, quality, size, where a size sends `resolution`). In D, the trim also applies to video exports.
+- **What Export makes** sits in the footer directly above the Export button: encoder and quality setting (CRF or bit rate), output size, length and the folder. It stays in view however far the settings above it scroll.
+- **Export queue.** The engine's conversion jobs, newest first, with FFmpeg's progress, Stop (which ends FFmpeg and removes the partial output), Show in Downloads and Open as source.
+
+No control is decorative: each one changes what the engine is asked to do, or what is shown of the source.
+
+## Browser extension (FLUX Capture)
+
+`extension/popup.*`, `extension/present.js`, `extension/theme.js`, `extension/review.*`. The popup and the review window are redesigned in D's language for everyone who installs the extension; it has no separate review build. [`verification/EXTENSION.md`](../verification/EXTENSION.md) records the checks (50: 49 verified, 1 partial).
+
+- **Dark and light.** Both complete; the extension follows the system unless Dark or Light is chosen in its settings, and open popups and review windows follow a change live.
+- **The queue in lifecycle groups**, as in Flow, with each transfer's state as a sentence and the engine's message turned into the same diagnosis the app uses. A header line draws the engine's total rate, one reading per poll, never interpolated.
+- **Detected media** shows its kind, size and a short format name before it is sent.
+- Nothing is loaded from the network (fonts are packaged with their licence), and no permission was added.
+
 ## Production changes that came with D
 
 - **Sortable headers** (all designs): see D-22. `frontend/src/sortModel.ts`, tests in `frontend/test/sort-model.test.ts`.
@@ -101,7 +123,15 @@ All dialogs in D: a 16 px radius and no border, the title with a one-line subtit
 - In a development build: the switcher at the foot of the window, `?direction=d` in the address, or the stored `flux.review.direction`.
 - A packaged review app opens on D when it is built with `VITE_FLUX_REVIEW=1 VITE_FLUX_REVIEW_DIRECTION=d` (add `VITE_FLUX_REVIEW_PRESENTATION=table` to start in Table). A stored choice still wins. Release builds ignore these variables.
 
+## Verification
+
+- **Browser:** 68 captures of D (900, 1280 and 1440 px; Obsidian, Graphite and Light) beside 160 of the current design and A–C, all against a scratch engine fed by local fixtures; recordings of Flow and Table, the adaptive layout, inspection, views, the workspaces, and a network outage and its recovery in Flow and in Table. Local board: `design/review/kelex-next/d/index.html`.
+- **Packaged app:** review builds with a scratch identifier (`com.flux.dreviewtest`), one opening in Flow at the default window size and one in Table at 1080 × 760, run on a scratch home, download folder and port, captured window by window. The run includes a network outage and recovery ([`verification/NATIVE_DESKTOP.md`](../verification/NATIVE_DESKTOP.md#direction-d-review-builds)).
+- **Tests:** `sort-model.test.ts`, `transferStatus.test.ts`, `settingsModel.test.ts`, `newDownloadModel.test.ts`, `dialogModel.test.ts`, `studio-model.test.ts`, `studio-media.test.mjs`, `extension-handoff.test.mjs` ([`TEST_REPORT.md`](../TEST_REPORT.md)).
+
 ## Not covered yet
 
-- Media Studio and the browser extension get D layouts in separate changes; until then they only take D's colours and type. FLUX Command, the extension's setup dialog and pairing are restyled only (see above).
+- FLUX Command, the extension's setup dialog and pairing are restyled only (see above).
 - D's Table has no column menu of its own. Column visibility is in the Layout dialog, as in the current design.
+- D's Media Studio keeps its inspector at a fixed width; the shipped layout's draggable split does not apply to it ([`KNOWN_ISSUES.md`](../KNOWN_ISSUES.md)).
+- Nothing of D is in a release build until the owner chooses a direction.

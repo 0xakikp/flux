@@ -152,6 +152,8 @@ The file is written back as version 5 on the next save. `launch.test.mjs` checks
 - An 8 MiB transfer, which aria2 splits into 1 MiB segments in high-throughput mode, loses its source at 30 % and again at 65 %. It waits each time, continues every segment from where it was, and the saved file matches the source byte for byte. The source sends less than 1.25 times the file's size in all, so nothing started over.
 - A 3 MiB transfer over a SOCKS route continues its partial file with a byte-range request once the route is back, and matches.
 
+The same cycle was run in the packaged app: Direction D review builds (Flow and Table) on a scratch home lost a 24 MiB source mid-transfer, showed the wait with its countdown, continued by themselves when the source returned, and finished with the source's sha256. A recheck of the same cycle against a scratch engine, sampling aria2's processes, found one aria2 process handling the file from the recovery to the end, resuming each segment where it stopped ([`verification/NATIVE_DESKTOP.md`](../verification/NATIVE_DESKTOP.md#direction-d-review-builds)).
+
 ## Known limits
 
 - RSS feed checks and the torrent search use a direct connection, also when Tor is the default for new downloads. Neither is a download; both behaved this way before.
