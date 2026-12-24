@@ -217,8 +217,7 @@
   background: var(--ink);
 }
 .xd-side .xb-count {
-  font-family: var(--mono);
-  font-size: 11.5px;
+  font-size: 12px;
   font-weight: 400;
   color: var(--muted);
 }
@@ -386,10 +385,19 @@
   font-weight: 600;
   letter-spacing: -0.02em;
 }
+/* Counts are tabular Geist; Geist Mono is kept for live figures (rates, times left). */
 [data-direction='d'] .xb-title-count {
-  font-family: var(--mono);
-  font-size: 12px;
-  font-weight: 400;
+  font-size: 13px;
+  font-weight: 450;
+}
+[data-direction='d'] .text-btn {
+  color: var(--text);
+  font-weight: 500;
+}
+[data-direction='d'] .text-btn:hover {
+  color: var(--text);
+  text-decoration: underline;
+  text-underline-offset: 3px;
 }
 [data-direction='d'] .type-picker select {
   font-size: 12.5px;
@@ -448,7 +456,9 @@
   color: var(--muted);
 }
 [data-direction='d'] .xf-count {
+  font-family: inherit;
   font-size: 11px;
+  font-variant-numeric: tabular-nums;
   letter-spacing: 0;
 }
 [data-direction='d'] .xf-count::before {

@@ -2,6 +2,14 @@
 
 Each entry records a decision, why it was made and what it rules out. Newest first. Change a decision by adding a new entry that replaces it, not by editing the old one.
 
+## D-23 · Columns move by dragging their title, or with Alt and an arrow (2026-12-24)
+
+A column title dragged sideways moves the column, with a marker where it will land; Alt with ← or → moves the focused column one place. The Layout dialog's list stays the full editor, with visibility. Hidden columns keep their place in the order, so a column shown again returns where it was. A drag starts only after 6 px of movement, so an ordinary click still sorts.
+
+## D-22 · Column titles sort the queue; one sort for menu and titles (2026-12-24)
+
+Clicking a column title sorts by it, and clicking again reverses; the header carries `aria-sort`. Each column starts in the direction people look for first: names A to Z, sizes, progress and speed largest first, time left soonest first, status in lifecycle order (moving, waiting, paused, failed, finished). The filter menu and the titles set the same value, so the menu names a title's sort while it is in use. An unknown size, speed or time left sorts last in both directions, and ties keep newest first, so rows with equal values never trade places as progress messages arrive. The sort is not stored between launches, as before.
+
 ## D-21 · A drop fills in New download; it never starts a transfer (2026-12-24)
 
 Links or one `.torrent` file dropped on Downloads open New download with them filled in, where the person sees the links, the Tor choice and the qualities before anything is added, the same as after pasting. Starting straight from a drop would let a careless drag queue a page of links. Other files get a sentence pointing to Media Studio, several `.torrent` files a request to drop one at a time, and text fields keep their own drops. Drops are taken only on Downloads with no dialog open; Media Studio keeps its own drop zone.
