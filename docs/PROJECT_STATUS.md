@@ -1,0 +1,43 @@
+# Project status
+
+**2026-12-24 · branch `feat/kelex-next` · version 3.0.0 (development, unreleased)**
+
+`main` is at `359679e` (KELEX 2.3.5). Everything below is on `feat/kelex-next` and waits for the owner's review. Nothing has been merged, tagged or released.
+
+## Where things stand
+
+| Area | State |
+|---|---|
+| Brand (FLUX) | Done: name, mark, icons, themes, About, docs. Existing KELEX installs, folders, variables and the CLI name keep working |
+| Security | Done for the high-risk findings: loopback boundary, token auth, engine proof, extension pairing, file confinement, durable state. Open: Keychain passwords, CSP, process groups, extension ID ([`SECURITY_REVIEW.md`](SECURITY_REVIEW.md)) |
+| Downloads workspace | Redesigned: one top bar, one toolbar, the queue, a bottom inspector, a status bar. No sidebar |
+| Performance | Queue windowing, memoized rows, batched updates. Measured in [`PERFORMANCE_REPORT.md`](PERFORMANCE_REPORT.md) |
+| Interface correctness | Audit bugs 1, 2, 4–7 and 9–17 fixed; 3 and 8 open |
+| Accessibility | Contrast and minimum text size fixed. Grid semantics, roving focus and announcements open |
+| Programme features | Command palette, Settings workspace, Flow, deeper Lens and Pulse not started ([`FEATURE_MATRIX.md`](FEATURE_MATRIX.md)) |
+| Desktop integration | Not started (menus, notifications, tray, associations) |
+| Platforms | macOS Apple silicon only. Windows and Linux never built |
+
+## Verification
+
+52 automated tests pass ([`TEST_REPORT.md`](TEST_REPORT.md)). The desktop lifecycle test and the extension popup in a real browser have not been run in this session.
+
+## Decisions waiting for the owner
+
+1. Review `feat/kelex-next` and decide when to merge it into `main`.
+2. Upload `brand/export/social-preview.png` as the repository's social preview (a GitHub setting, not done automatically).
+3. Developer ID signing and notarization need a paid Apple account.
+4. Whether to rename the local checkout folder. It changes the unpacked extension's ID, so a paired browser would need to pair again.
+
+## Commits on this branch since `main`
+
+See `git log main..feat/kelex-next`. The recent ones:
+
+| Commit | Change |
+|---|---|
+| `8707f6c` | Dialogs keep input, selections survive filters, one "Download again", contrast |
+| `ed3726b` | Queue performance |
+| `68354ce` | Token authentication, engine proof, extension pairing |
+| `362b9f4` | Local-only boundary, safe file routes, durable state, files kept on remove |
+| `3b23442`, `9fe5310`, `b3883cd`, `9b5ac67` | FLUX brand and compatibility |
+| `7e922ae`, `95f0c47`, `0ace317`, `90ce289` | Themes, demo mode, layout migration, lighter Downloads workspace |

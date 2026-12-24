@@ -61,6 +61,7 @@ export async function youtubeSearch(query: string): Promise<void> {
 }
 
 import { renderDownloadCard } from './downloads.js';
+import { offeredQualities } from '../qualities.js';
 
 export async function youtubeDownload(
   url: string,
@@ -77,7 +78,8 @@ export async function youtubeDownload(
         console.log();
         console.log(chalk.bold.cyan(`🎬 ${info.title}`));
         if (info.uploader) console.log(chalk.gray(`   Uploader: ${info.uploader}`));
-        console.log(chalk.gray('   Available Qualities: 1080p · 720p · 480p · audio (mp3) · best'));
+        const offered = offeredQualities(info.formats);
+        if (offered.length) console.log(chalk.gray('   Qualities: ' + [...offered, 'best'].join(' · ') + '   (choose with --quality)'));
       }
     } catch {
       // Fallback cleanly if info probe times out

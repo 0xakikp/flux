@@ -1,0 +1,89 @@
+# Architecture
+
+FLUX is four programs that talk over loopback HTTP and one WebSocket:
+
+```
+┌───────────────────────┐   invoke    ┌──────────────────────────┐
+│ FLUX Desktop (Tauri 2)│────────────▶│ React UI (frontend/)     │
+│ desktop/src-tauri     │  engine URL │ WKWebView on macOS       │
+│ starts the sidecar    │  + token    └────────────┬─────────────┘
+└──────────┬────────────┘                          │ HTTP + WS, Bearer token
+           │ spawns flux-engine                    ▼
+           │                         ┌──────────────────────────────┐
+           └────────────────────────▶│ FLUX Engine (backend/)       │
+                                     │ Fastify 5 on 127.0.0.1:3001  │
+┌───────────────────────┐  paired    │ aria2c · yt-dlp · curl ·     │
+│ FLUX Capture          │───────────▶│ FFmpeg child processes       │
+│ extension/ (MV3)      │  token     └──────────────────────────────┘
+└───────────────────────┘                          ▲
+┌───────────────────────┐  token from ~/.flux      │
+│ flx CLI               │──────────────────────────┘
+│ backend/src/cli       │
+└───────────────────────┘
+```
+
+## Engine (`backend/`)
+
+- **Entry:** `src/index.ts` builds the Fastify app, registers the hooks in this order: Host and Origin check (`utils/access.ts`), CORS, then token check (`utils/auth.ts`). It also registers the routes and the `/ws/progress` WebSocket.
+- **Routes** (all under `/api/v1`):
+  - `downloads`: list, create, inspect, batch, pause and resume (single and all), retry, cancel, prioritize, logs, clear, delete.
+  - `torrents`: import a `.torrent`, add a magnet, search.
+  - `convert`: Media Studio sources, frames and exports.
+  - `files`: list, stream, thumbnail, delete (confined to the download folder through real paths).
+  - `system`: info, config, health, Tor status, storage breakdown, speed limits, extractor update.
+  - `rss` and `settings` (site credentials): CLI-only for now.
+  - `pair`, `clients` and `auth/ticket`: extension pairing and media tickets.
+- **Transfers:** `services/download-manager.ts` owns the queue, persistence and concurrency. `services/transfer.ts` turns a job into a child process: aria2c for files and torrents, yt-dlp for media pages, curl as a fallback. aria2 runs with `--no-conf` and `--stop-with-process`; curl with `-q`.
+- **State:** `<download folder>/.flux/state.json` (or an existing `.kelex/` used in place). Written through `utils/durable.ts` (owner-only, fsync, atomic rename, `.bak` kept, unreadable files set aside). The manager marks state dirty and flushes at most once a second.
+- **Brand compatibility:** `utils/brand.ts` reads `FLUX_*` variables with `KELEX_*` fallbacks and finds the state and tools folders under either name. See [`BRAND_MIGRATION.md`](BRAND_MIGRATION.md).
+- **Auth:** `~/.flux/engine-token` (0600) or `FLUX_TOKEN`. Clients prove the engine first with `/health?challenge=`; the proof is an HMAC bound to the port the engine actually listens on. Paired extensions are stored as hashes in `~/.flux/clients.json` with the `capture` scope. Media elements that cannot send headers use short-lived tickets. Details in [`SECURITY_REVIEW.md`](SECURITY_REVIEW.md).
+- **Live updates:** `websocket/progress.ts` broadcasts `download.progress`, `download.removed` and `pair.request`.
+
+## Desktop shell (`desktop/src-tauri`)
+
+`src/main.rs`:
+
+- Picks port 3001 or 3002. It reuses an engine there only if that engine proves it holds the token. Otherwise it starts the bundled `flux-engine` sidecar on the first free port, with logs in the app log folder.
+- Gives the UI the engine URL and token through the `engine_connection` command. Nothing else in the webview can read the token file.
+- Reveals files in Finder and shows the extension folder.
+- Stops the sidecar it started when the app quits.
+
+`tauri.conf.json`: product "FLUX Desktop", window "FLUX", minimum 900 × 600, bundle ID `com.kelex.downloadengine` (kept so existing installs upgrade in place).
+
+## Interface (`frontend/`)
+
+React 19 and TypeScript, built by Vite. No router and no state library.
+
+| Module | Role |
+|---|---|
+| `main.tsx`, `App.tsx` | Shell: top bar, Downloads workspace, toolbar, queue, status bar, dialog host, keyboard handling |
+| `downloads.ts` | `useEngine()`: snapshot fetch, WebSocket with per-frame batching, system polling. Job types and formatting helpers |
+| `api.ts` | `request()` with deadlines and one response parser, token and media tickets, `jobPath()` |
+| `QueueTable.tsx`, `QueueRow.tsx`, `virtualRows.ts` | The queue: resizable columns, memoized rows, windowing above 120 rows |
+| `queueSelection.ts` | Selection mode, ranges, hidden selections |
+| `TransferPane.tsx`, `Activity.tsx`, `ChartPicker.tsx` | Inspector (activity, details, log) and the Graphs panel |
+| `MediaStudio.tsx` | Convert, cut and reframe with FFmpeg through the engine |
+| `Dialogs.tsx`, `LayoutDialog.tsx`, `About.tsx`, `Pairing.tsx` | Dialogs, appearance and layout, pairing prompt and connected browsers |
+| `layout-model.ts`, `layout.ts`, `theme.ts` | Versioned layout preferences (with migration from the KELEX keys) and themes |
+| `rate.ts` | Speed-limit parsing and formatting, mirrored by `backend/src/utils/rate.ts` |
+| `demo.ts` | Synthetic queues for review and measurement; only in development builds or with `VITE_FLUX_DEMO=1` |
+
+**Data flow:** `useEngine` keeps one `Job[]`. Socket messages go into a map and are applied once per animation frame. The full list is refetched every 30 s while the socket is open, and every 5 s when it is not. `App` derives the visible list (view, type, status, search, sort) with `useMemo`. Rows are memoized, and their handlers go through a stable ref, so a progress update re-renders only the rows whose job object changed.
+
+## Extension (`extension/`)
+
+Manifest V3 for Chromium browsers. `engine.js` discovers the engine on 3001 and 3002 and checks the proof before sending anything. It pairs (code shown in the popup and in FLUX), then sends Bearer requests. `background.js` sniffs media requests and handles link capture (opt-in). `player.js` adds the on-video button. `popup.*` lists detected sources and recent transfers.
+
+## CLI (`backend/src/cli`)
+
+Commander program installed as `flx` (alias `fluxctrl`, legacy `kelex`). `client.ts` reads the token and verifies the engine before any request. It reads `FLUX_PORT` on purpose, not the generic `PORT`. `flx server` starts a detached engine when none is running.
+
+## Tests
+
+`npm test` builds the engine, then runs `node --test` on:
+
+- `backend/test/*.test.mjs`: engines on random loopback ports with temporary HOME and download folders, and local fixture servers.
+- `desktop/test/extension-handoff.test.mjs`: the extension's discovery and pairing against fake engines.
+- `frontend/test/*.test.ts`: layout model and rate parsing.
+
+`desktop/test/engine-lifecycle.test.mjs` needs a built app and runs separately (`npm run test:desktop`). See [`TEST_REPORT.md`](TEST_REPORT.md).

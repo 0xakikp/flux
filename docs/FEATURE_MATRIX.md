@@ -1,0 +1,91 @@
+# Feature matrix
+
+What FLUX does today, on which surface, and how it is verified. Updated 2026-12-24 on `feat/kelex-next`. The detailed baseline (with code references) is [`audit/FEATURE_INVENTORY.md`](audit/FEATURE_INVENTORY.md).
+
+**Legend:** ✅ works and is covered by an automated test or a recorded manual check · ◐ partial (the note says what is missing) · — not on this surface · ○ planned, not started.
+
+## Transfers
+
+| Capability | Desktop | CLI `flx` | Extension | Verified by |
+|---|---|---|---|---|
+| Add HTTP(S) file links, several at once | ✅ | ✅ | ✅ | `transfers.test.mjs` |
+| Add video pages (yt-dlp) | ✅ | ✅ | ✅ | `transfers.test.mjs` with local HLS and DASH fixtures; real sites not tested |
+| Add magnet links | ✅ | ✅ | ✅ | `torrents.test.mjs` (local tracker and seed) |
+| Import a `.torrent` file | ✅ | — | — | `torrents.test.mjs` |
+| Preview a source before adding (name, size, qualities) | ✅ | ◐ `info` | ✅ | `transfers.test.mjs` (inspect) |
+| Choose quality, audio only, container | ✅ | ✅ `youtube download -q -f` | ◐ quality and MP3 | `cli-qualities.test.mjs`; desktop manual |
+| Review pasted links one by one | ✅ | — | — | Manual (2026-12-24) |
+| Pause, resume, retry | ✅ | ✅ | ✅ (paired) | `transfers.test.mjs` |
+| Pause all, resume all | ✅ | — | — | Manual |
+| Bulk actions on a selection | ✅ | — | — | Manual (2026-12-24) |
+| Download next (move to front) | ✅ | — | — | Manual |
+| Download again (adds a new record) | ✅ | — | — | Manual |
+| Remove, keeping files (default everywhere) | ✅ | ✅ | — | `security.test.mjs` |
+| Remove and delete files | ✅ opt-in | ✅ `--delete-files` | — | `security.test.mjs` |
+| Per-torrent download and upload limits | ✅ | — | — | `torrents.test.mjs` |
+| Global speed and upload limit, bandwidth mode | ✅ | ◐ speed only | — | `rate.test.*`, `torrents.test.mjs` |
+| Tor routing (`socks5h`; refused for torrents) | ✅ | ✅ | — | `security.test.mjs` (torrent refusal); the `socks5h` default is not covered by a test |
+| Engine log per transfer | ✅ | ✅ | — | Manual |
+| Recover after a restart (active transfers come back paused) | ✅ | ✅ | — | `torrents.test.mjs` restarts the engine and checks a paused torrent and its limits survive; recovery of transfers that were active at a crash is not covered by a test |
+
+## Engine and safety
+
+| Capability | Status | Verified by |
+|---|---|---|
+| Loopback only; Host and Origin checks | ✅ | `security.test.mjs` |
+| Token on every request; engine proves itself before clients send it | ✅ | `security.test.mjs`, `extension-handoff.test.mjs`, Rust unit test |
+| Extension pairing with a code; disconnect browsers | ✅ | `extension-handoff.test.mjs`; UI checked manually |
+| File routes confined to the download folder (links included) | ✅ | `security.test.mjs` |
+| Durable, owner-only state with a backup copy | ✅ | `security.test.mjs` |
+| macOS quarantine attribute on downloaded files | ◐ | Code only (`utils/quarantine.ts`); not covered by a test |
+| Existing KELEX folders, variables and preferences keep working | ✅ | `brand-migration.test.mjs`, `layout-model.test.ts` |
+| Child processes stop with the engine | ◐ aria2 yes; yt-dlp, curl and FFmpeg not yet | `security.test.mjs` (aria2) |
+| Site passwords in the macOS Keychain | ○ (owner-only file today) | |
+
+## Interface
+
+| Capability | Status | Notes |
+|---|---|---|
+| Themes: System, Obsidian, Graphite, Light | ✅ | |
+| Density presets with custom row height and list font | ✅ | `layout-model.test.ts` |
+| Resizable, reorderable, hideable columns | ✅ | |
+| Large queues (windowing, memoized rows, batched updates) | ✅ | [`PERFORMANCE_REPORT.md`](PERFORMANCE_REPORT.md) |
+| Inspector: activity graph, details, log | ✅ | |
+| Graphs panel | ✅ | Off by default |
+| Media Studio: convert, cut audio, reframe video | ✅ | `media-studio.test.mjs` |
+| Keyboard: ⌘N new, ⌘K search, arrows, ⌘A select all, Esc, Delete in selection | ✅ | |
+| Keyboard: ⌘, settings, ⌘1/⌘2 workspaces, Space pause/resume, Enter open | ○ | |
+| Screen reader grid semantics, roving focus | ○ | `FRONTEND_AUDIT.md` A1, A2 |
+
+## Programme features
+
+Names from [`BRAND_IDENTITY.md`](BRAND_IDENTITY.md). Each is listed only for what exists.
+
+| Feature | Meaning | Status |
+|---|---|---|
+| FLUX Engine | The local engine | ✅ |
+| FLUX Capture | Browser extension and every other intake | ◐ extension, paste and `.torrent` import work; drop onto the window and opt-in clipboard detection are not built |
+| FLUX Pulse | Live transfer readings | ◐ status bar readings, inspector graph and Graphs panel; no connections or disk-throughput readings yet |
+| FLUX Command | ⌘K command palette | ○ (⌘K focuses search today) |
+| FLUX Flow | Local rules and automation | ◐ RSS feeds and rules in the CLI only; no desktop UI |
+| FLUX Lens | Source inspection before download | ◐ the New download preview (name, size, qualities); nothing deeper yet |
+| Media Studio | Local media tools | ✅ |
+
+## Native desktop
+
+| Capability | Status |
+|---|---|
+| Sidecar engine with proof check and reuse | ✅ (`engine-lifecycle.test.mjs` needs a built app; not run in this session) |
+| Reveal in Finder | ✅ |
+| App menu bar items, tray icon, completion notifications | ○ |
+| `magnet:` and `.torrent` associations | ○ (must not be registered during development testing) |
+| Launch at login, auto-update | ○ |
+
+## Platforms
+
+| Platform | Status |
+|---|---|
+| macOS, Apple silicon | Built and run |
+| macOS, Intel | Not tested |
+| Windows | Configured, never built or run |
+| Linux | Configured, never built or run |

@@ -1,0 +1,61 @@
+# Test report
+
+Latest full run: 2026-12-24, branch `feat/kelex-next` at the commit that adds this file.
+
+**Environment:** macOS 26.5.2 on Apple M1 Max · Node 22.23.1 · aria2 1.37.0 · yt-dlp 2026.07.04 · FFmpeg 9.0.1 · Rust 1.95.0 · Chrome 159 (headless, for interface measurements).
+
+Every run used a temporary `HOME`, temporary download folders, random loopback ports and local fixture servers. The owner's own folders were listed before and after the run and were unchanged.
+
+## Automated suite: 52 passed, 0 failed, 0 skipped
+
+`HOME=$(mktemp -d) npm test` (about 42 s):
+
+| File | Tests | Covers |
+|---|---|---|
+| `backend/test/security.test.mjs` | 12 | Loopback Host and Origin checks, the remote-listen refusal, path confinement through links, Media Studio source checks, damaged state recovery, removal keeps files, private state, torrents refuse Tor, opt-in extraction, token on every request, owner-only token file, extension pairing and revocation |
+| `backend/test/transfers.test.mjs` | 11 | Real queue transfers from local fixtures: duplicates, pause and resume of partial files, parallel byte ranges, single-connection fallback, retry after recovery, batch actions, certificate rejection, server filenames, HLS and DASH inspection and muxing, MP3 extraction, YouTube link normalization |
+| `backend/test/torrents.test.mjs` | 1 | `.torrent` file, torrent URL and magnet against a local tracker and seed, peers and seeds, upload limits, a paused torrent and its limits surviving an engine restart |
+| `backend/test/media-studio.test.mjs` | 1 | Export, trim, frames, names and sources |
+| `backend/test/brand-migration.test.mjs` | 5 | KELEX folders used in place, `.flux` for new folders, default folder choice, `FLUX_` over `KELEX_` variables, health compatibility |
+| `backend/test/rate.test.mjs` | 3 | Engine and app parse limits identically; decimals for upload limits; aria2 notation |
+| `backend/test/version.test.mjs` | 1 | One version across packages |
+| `backend/test/cli-qualities.test.mjs` | 2 | The CLI lists only qualities the source reports; `--quality` validation |
+| `desktop/test/extension-handoff.test.mjs` | 5 | The extension sends nothing to an engine that cannot prove the token, trusts only FLUX or KELEX engines, asks to pair, saves and forgets tokens |
+| `frontend/test/layout-model.test.ts` | 8 | Layout preferences: fresh defaults, v1 migration that keeps customized values, corrupt values, KELEX keys |
+| `frontend/test/rate.test.ts` | 3 | Limit formatting round trip and parsing |
+
+## Other checks
+
+| Check | Result |
+|---|---|
+| `cargo test --offline` (desktop shell) | 1 passed: the engine proof matches the engine's HMAC |
+| Engine `tsc --noEmit` | Clean |
+| Interface `tsc -b --noEmit`, `oxlint src`, `vite build` | Clean |
+| `npm audit` (engine production dependencies, interface, root) | 0 vulnerabilities (as of `362b9f4`) |
+
+## Manual checks (2026-12-24)
+
+Done against an isolated dev engine on port 3101 with a scratch download folder, in headless Chrome at 1280 × 800:
+
+- Queue with 12 synthetic transfers loads with the token; arrow keys move the current row.
+- 1,015-row demo queue: rows correct at top, middle and bottom; about 35 rows in the DOM at any scroll position.
+- Pairing prompt shows the code; allowing it lists the browser under Browser extension, with Disconnect.
+- Engine settings shows limits in whole units; form field borders visible.
+- New download: "Review each link" and the leave prompt (keep reviewing, discard, add without review); an outside click does not close it.
+- Selection: 12 selected, a search shows "2 selected · 10 hidden", no results keeps selection mode, clearing the search restores 12.
+
+## Not run, and why
+
+| Test | Reason |
+|---|---|
+| `desktop/test/engine-lifecycle.test.mjs` | Needs a built FLUX Desktop app; no release build was made in this session so the installed app is not replaced |
+| Extension popup in a real browser | Testing in the owner's browser would touch their profile; covered only by `extension-handoff.test.mjs` with fake storage |
+| Windows and Linux | Not available; nothing is claimed for them |
+| Real video sites | Tests use local fixtures only, by design |
+| VoiceOver | Not done yet |
+
+## Coverage gaps
+
+- macOS quarantine attribute and the `socks5h` Tor default: code only, no test.
+- Transfers that were active when the engine crashed coming back paused (only a restart with a paused torrent is covered).
+- Interface components have no rendering tests; interface behaviour is checked manually and through the layout and rate unit tests.

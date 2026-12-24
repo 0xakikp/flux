@@ -17,12 +17,10 @@ Open problems in FLUX 3.0 development builds, newest first. Each links to the au
 
 | Issue | Impact | Status |
 | --- | --- | --- |
-| Every progress message re-renders the whole queue, and the list is not virtualized | Slows down with thousands of transfers | Planned (performance phase) |
-| Clicking outside a dialog closes it, including New download with pasted links | Lost input | Planned |
-| One in-flight request disables the whole queue's actions | Clicks are ignored while a request runs | Planned |
-| The two "Download again" actions behave differently | Confusing history | Planned |
 | Media Studio preview paths assume `/` | Preview fails on Windows | Planned |
-| Some faint text is below 4.5:1 contrast | Readability | Planned (design system) |
+| The queue has no grid semantics for screen readers, and every row adds tab stops | Hard to use with assistive technology | Planned (accessibility) |
+| "Download again" for a signed-in source cannot reuse the browser session | The repeat may be refused by the site | Planned |
+| The hidden Media Studio and the Graphs panel still re-render on progress updates | Extra work while downloading | Planned |
 
 ## Platforms
 
@@ -48,5 +46,12 @@ The engine listens on loopback only, answers only requests addressed to this mac
 - Any program or account on the machine could control the engine, and clients trusted whatever answered on port 3001. Every request now needs a token, clients verify the engine before sending it, and the extension pairs with a code.
 - Site passwords were passed to yt-dlp on the command line.
 - Stopping the engine could hang while a refused WebSocket connection stayed open.
+- The queue re-rendered every row on every progress message and drew every row. Rows are now memoized, long queues render only the visible window, and progress messages are merged per frame ([`PERFORMANCE_REPORT.md`](PERFORMANCE_REPORT.md)).
+- One in-flight request disabled every row's actions, and a hung engine kept them disabled. Pending state is per transfer, and requests time out.
+- Clicking outside New download, Engine settings or Torrent limits closed them and lost the input. Only read-only dialogs close that way now, and links waiting for review are never dropped silently.
+- A search or filter removed hidden transfers from the selection for good.
+- The two "Download again" actions behaved differently. Both now add a new record.
+- The inspector jumped to another transfer when the one it showed finished.
+- Some text was below 4.5:1 contrast, and form field borders were below 3:1.
 
 Sources: [`audit/ENGINE_AUDIT.md`](audit/ENGINE_AUDIT.md), [`audit/FRONTEND_AUDIT.md`](audit/FRONTEND_AUDIT.md), [`audit/FEATURE_INVENTORY.md`](audit/FEATURE_INVENTORY.md) and [`SECURITY_REVIEW.md`](SECURITY_REVIEW.md).

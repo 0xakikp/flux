@@ -7,6 +7,7 @@ import { ensureBackend, stopBackend } from './client.js';
 import { startRepl } from './repl.js';
 import { printAnimatedBanner } from './intro.js';
 import { setDebug } from './debug.js';
+import { qualityPattern } from './qualities.js';
 import {
   listDownloads,
   showStats,
@@ -177,9 +178,16 @@ youtube
   .alias('dl')
   .description('Add a YouTube download')
   .option('--cookies-from-browser <browser>', 'browser to load cookies from (chrome, firefox, safari, edge, brave)')
+  .option('-q, --quality <quality>', 'best, audio, or a height such as 720p (the source decides what exists)')
+  .option('-f, --format <ext>', 'output container or audio format, such as mp4, mkv or mp3')
   .action(async (url, options) => {
+    if (options.quality && !qualityPattern.test(options.quality)) {
+      console.error(chalk.red('Use --quality best, audio, or a height such as 720p.'));
+      process.exitCode = 1;
+      return;
+    }
     await ensureBackend();
-    await youtubeDownload(url, options.cookiesFromBrowser);
+    await youtubeDownload(url, options.cookiesFromBrowser, options.quality, options.format);
   });
 
 program
