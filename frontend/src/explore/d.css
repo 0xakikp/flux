@@ -298,6 +298,8 @@
   display: grid;
   gap: 1px;
   min-width: 150px;
+  /* WebKit (the desktop app) would shrink the figure and wrap "855.4 KB/s"; it keeps its width. */
+  flex: none;
 }
 .xd-pulse .pulse-label {
   font-size: 11px;
@@ -309,6 +311,7 @@
 .xd-pulse .pulse-rate {
   font-size: 19px;
   line-height: 1.1;
+  white-space: nowrap;
 }
 .xd-pulse .pulse-figure {
   grid-template-columns: auto auto;
