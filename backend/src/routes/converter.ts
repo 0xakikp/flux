@@ -15,6 +15,7 @@ import {
   qualities,
   startExport,
   stopExports,
+  sweepPartialExports,
   waveform,
   type MediaInfo,
 } from '../services/media-studio.js';
@@ -32,6 +33,8 @@ interface Source {
   waveform?: Promise<Awaited<ReturnType<typeof waveform>>>;
 }
 export async function convertRoutes(app: FastifyInstance) {
+  // Working folders an earlier engine left when it was killed mid-export: partial files only.
+  await sweepPartialExports().catch((err) => app.log.warn(err));
   const sources = new Map<string, Source>();
   const decoding = new AbortController();
   async function clean(source: Source) {
@@ -41,7 +44,8 @@ export async function convertRoutes(app: FastifyInstance) {
   }
   function get(id: string) {
     const s = sources.get(id);
-    if (!s || s.released) throw app.httpErrors.notFound('Reopen the source file in Media Studio.');
+    if (!s || s.released)
+      throw app.httpErrors.notFound('The engine no longer has this source open (FLUX may have restarted). Open it again.');
     s.touched = Date.now();
     return s;
   }
