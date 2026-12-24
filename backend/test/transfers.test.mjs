@@ -6,9 +6,9 @@ import http from 'node:http';
 import https from 'node:https';
 import { spawn, execFileSync } from 'node:child_process';
 import { once } from 'node:events';
-import { mkdir, mkdtemp, readFile, writeFile, rename, rm, stat, unlink } from 'node:fs/promises';
+import { mkdir, readFile, writeFile, rename, stat, unlink } from 'node:fs/promises';
 import { join } from 'node:path';
-import { tmpdir } from 'node:os';
+import { scratchDir } from './scratch.mjs';
 import { setTimeout as delay } from 'node:timers/promises';
 
 async function listen(server) {
@@ -27,8 +27,7 @@ async function until(read, accept, message, ms = 35000) {
   throw new Error(message + ': ' + JSON.stringify(value));
 }
 test('file and media transfers through the real queue', async (t) => {
-  const dir = await mkdtemp(join(tmpdir(), 'flux-integration-'));
-  t.after(() => rm(dir, { recursive: true, force: true }));
+  const dir = await scratchDir('flux-integration-');
   const buffer = Buffer.alloc(8 * 1024 * 1024);
   for (let i = 0; i < buffer.length; i++) buffer[i] = i % 251;
   const ranges = [];

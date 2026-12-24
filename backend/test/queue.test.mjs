@@ -8,9 +8,9 @@ import http from 'node:http';
 import { spawn } from 'node:child_process';
 import { once } from 'node:events';
 import { createHash, randomBytes, randomUUID } from 'node:crypto';
-import { mkdir, mkdtemp, readFile, rm, unlink, writeFile } from 'node:fs/promises';
+import { mkdir, readFile, unlink, writeFile } from 'node:fs/promises';
 import { dirname, join } from 'node:path';
-import { tmpdir } from 'node:os';
+import { scratchDir } from './scratch.mjs';
 import { setTimeout as delay } from 'node:timers/promises';
 import { authEnv } from './auth-env.mjs';
 
@@ -43,8 +43,7 @@ async function slowSource(t) {
 }
 
 async function scratch(t) {
-  const dir = await mkdtemp(join(tmpdir(), 'flux-queue-'));
-  t.after(() => rm(dir, { recursive: true, force: true }));
+  const dir = await scratchDir('flux-queue-');
   await mkdir(join(dir, 'home'));
   await mkdir(join(dir, 'downloads', '.flux'), { recursive: true });
   return { dir, state: join(dir, 'downloads', '.flux', 'state.json') };

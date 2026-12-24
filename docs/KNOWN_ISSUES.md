@@ -35,6 +35,7 @@ The engine listens on loopback only, answers only requests addressed to this mac
 
 ## Fixed in 3.0 development
 
+- Every test run left a few temporary folders behind: a folder was removed before its engine stopped, and the engine saved its state into it on the way out. Engine tests now take folders from `backend/test/scratch.mjs`, which removes them after every engine in the file has stopped.
 - If the desktop app was killed or crashed while its engine still had log lines to write, the engine could stay running forever with its port closed, retrying the write to the app that was gone. Log lines are now written at once, and the engine exits.
 - Dead magnets and seeding torrents held queue slots indefinitely. A torrent that receives nothing for 10 minutes now stops with a clear message, and seeding no longer counts toward transfers at once.
 - After a restart the queue resumed newest first and forgot "Download next". Its order is now saved.

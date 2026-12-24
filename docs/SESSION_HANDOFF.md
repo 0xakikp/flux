@@ -38,6 +38,8 @@ In order ([`ROADMAP.md`](ROADMAP.md) has the detail):
 
 ## Practical notes
 
+- The review package is local and git-ignored: `design/review/kelex-next/README.md` explains it, and `screens/rc/index.html` has the current interface at four sizes in every theme. To redo the screenshots, run the dev engine and Vite as in `AGENTS.md`, with transfers from a local fixture server.
+
 - Isolated development: see the `AGENTS.md` snippet. The UI dev server needs `VITE_FLUX_TOKEN` (same as the engine's `FLUX_TOKEN`) and `VITE_KELEX_API` pointing at your test port. The engine needs `FLUX_ALLOWED_ORIGINS` for the Vite origin.
 - `?demo=1000` exercises windowing without an engine. Production builds need `VITE_FLUX_DEMO=1` for demo mode.
 - `scripts/perf/queue.mjs` and `scripts/perf/engine.mjs` reproduce the performance numbers.

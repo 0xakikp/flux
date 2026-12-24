@@ -7,9 +7,9 @@ import http from 'node:http';
 import { spawn } from 'node:child_process';
 import { once } from 'node:events';
 import { existsSync } from 'node:fs';
-import { mkdir, mkdtemp, readFile, rm, writeFile } from 'node:fs/promises';
+import { mkdir, readFile, writeFile } from 'node:fs/promises';
 import { join } from 'node:path';
-import { tmpdir } from 'node:os';
+import { scratchDir } from './scratch.mjs';
 import { setTimeout as delay } from 'node:timers/promises';
 
 async function freePort() {
@@ -51,8 +51,7 @@ async function startEngine(t, vars) {
 }
 
 async function scratch(t, prefix) {
-  const dir = await mkdtemp(join(tmpdir(), prefix));
-  t.after(() => rm(dir, { recursive: true, force: true }));
+  const dir = await scratchDir(prefix);
   const home = join(dir, 'home');
   await mkdir(home);
   return { dir, home };
