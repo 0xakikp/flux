@@ -8,7 +8,9 @@ interface RssFeed {
   url: string;
   checkIntervalMins: number;
   enabled: boolean;
+  useTor?: boolean;
   lastCheckedAt?: string;
+  lastError?: string;
   createdAt: string;
 }
 
@@ -38,20 +40,35 @@ export async function listRssFeeds(): Promise<void> {
     const last = f.lastCheckedAt ? new Date(f.lastCheckedAt).toLocaleString() : 'never';
     console.log(`  ${chalk.bold(f.name)} ${chalk.gray(`(${f.id})`)}`);
     console.log(`    ${chalk.cyan(f.url)}`);
-    console.log(`    ${chalk.gray(`every ${f.checkIntervalMins}m`)} · ${state} · ${chalk.gray(`last checked: ${last}`)}`);
+    const route = f.useTor === true ? 'through Tor' : f.useTor === false ? 'direct' : 'Tor default';
+    console.log(`    ${chalk.gray(`every ${f.checkIntervalMins}m`)} · ${state} · ${chalk.gray(route)} · ${chalk.gray(`last checked: ${last}`)}`);
+    if (f.lastError) console.log(`    ${chalk.yellow(f.lastError)}`);
     console.log();
   }
 }
 
-export async function addRssFeed(name: string, url: string, interval?: number, disabled?: boolean): Promise<void> {
+export async function addRssFeed(name: string, url: string, interval?: number, disabled?: boolean, useTor?: boolean): Promise<void> {
   const body: Record<string, unknown> = { name, url };
   if (interval != null) body.checkIntervalMins = interval;
   if (disabled) body.enabled = false;
+  if (useTor !== undefined) body.useTor = useTor;
 
   const feed: RssFeed = await apiPost('/api/v1/rss/feeds', body);
   console.log();
   console.log(chalk.green(`✓ Feed added: ${feed.name} ${chalk.gray(`(${feed.id})`)}`));
   console.log();
+}
+
+/** How a feed is fetched and its items downloaded: tor, direct, or default (the Tor default decides). */
+export async function setRssRoute(id: string, route: string): Promise<void> {
+  const choice = { tor: true, direct: false, default: null }[route.toLowerCase()];
+  if (choice === undefined) throw new Error('Choose tor, direct or default.');
+  await api(`/api/v1/rss/feeds/${id}`, {
+    method: 'PATCH',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({ useTor: choice }),
+  });
+  console.log(chalk.green(`✓ Feed ${id} now ${choice === null ? 'follows the Tor default' : choice ? 'goes through Tor' : 'connects directly'}.`));
 }
 
 export async function removeRssFeed(id: string): Promise<void> {

@@ -46,6 +46,7 @@ import {
   listRssFeeds,
   addRssFeed,
   removeRssFeed,
+  setRssRoute,
   checkRssFeed,
   listRssRules,
   addRssRule,
@@ -78,18 +79,20 @@ program
   .option('-t, --type <type>', 'download type (http, youtube, magnet, torrent)')
   .option('-n, --filename <name>', 'custom filename')
   .option('--cookies-from-browser <browser>', 'browser to load cookies from (chrome, firefox, safari, edge, brave)')
-  .option('--proxy <proxy>', 'proxy URL (e.g. http://127.0.0.1:8080)')
+  .option('--proxy <proxy>', 'proxy URL (e.g. http://127.0.0.1:8080); give user@ without a password to type it')
   .option('--tor', 'route download through Tor')
+  .option('--direct', 'connect directly, even when Tor is the default (torrents need this then)')
   .option('--seed-time <minutes>', 'minutes to keep seeding after completion', (v: string) => Number(v))
   .option('--force', 'add even if the URL/magnet is already queued')
   .action(async (url, options) => {
+    if (options.tor && options.direct) throw new Error('Choose --tor or --direct, not both.');
     await ensureBackend();
     await addDownload(url, {
       type: options.type,
       filename: options.filename,
       cookiesFromBrowser: options.cookiesFromBrowser,
       proxy: options.proxy,
-      useTor: options.tor,
+      useTor: options.tor ? true : options.direct ? false : undefined,
       seedTime: options.seedTime,
       force: options.force,
     });
@@ -193,9 +196,10 @@ youtube
 program
   .command('torrent <url>')
   .description('Add a torrent or magnet link')
-  .action(async (url) => {
+  .option('--direct', 'connect to peers directly; needed when Tor is the default, since torrents cannot use Tor')
+  .action(async (url, options) => {
     await ensureBackend();
-    await addTorrent(url);
+    await addTorrent(url, Boolean(options.direct));
   });
 
 program
@@ -320,10 +324,13 @@ program
 
 program
   .command('search <query>')
-  .description('Search public torrents directly from terminal')
-  .action(async (query) => {
+  .description('Search public torrents from the terminal (through Tor when it is the default)')
+  .option('--tor', 'search through Tor')
+  .option('--direct', 'search directly, even when Tor is the default')
+  .action(async (query, options) => {
+    if (options.tor && options.direct) throw new Error('Choose --tor or --direct, not both.');
     await ensureBackend();
-    await searchTorrentsCLI(query);
+    await searchTorrentsCLI(query, options.tor ? true : options.direct ? false : undefined);
   });
 
 program
@@ -382,9 +389,20 @@ rss
   .description('Add an RSS feed')
   .option('--interval <mins>', 'check interval in minutes', (v: string) => Number(v))
   .option('--disabled', 'add feed in disabled state')
+  .option('--tor', 'fetch the feed and download its items through Tor')
+  .option('--direct', 'fetch the feed and download its items directly, even when Tor is the default')
   .action(async (name, url, options) => {
+    if (options.tor && options.direct) throw new Error('Choose --tor or --direct, not both.');
     await ensureBackend();
-    await addRssFeed(name, url, options.interval, options.disabled);
+    await addRssFeed(name, url, options.interval, options.disabled, options.tor ? true : options.direct ? false : undefined);
+  });
+
+rss
+  .command('route <feedId> <route>')
+  .description('Set how a feed is fetched and its items downloaded: tor, direct, or default (follow the Tor default)')
+  .action(async (feedId, route) => {
+    await ensureBackend();
+    await setRssRoute(feedId, route);
   });
 
 rss
