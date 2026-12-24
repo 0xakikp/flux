@@ -1,12 +1,23 @@
 import { join } from 'path';
 import { randomUUID } from 'node:crypto';
 import { logger } from '../utils/logger.js';
-import { downloadManager } from './download-manager.js';
+import { downloadManager, RouteRefusal } from './download-manager.js';
 import { stateDir } from '../utils/brand.js';
 import { readJsonState, writeJsonDurably } from '../utils/durable.js';
+import { loggableUrl, redactText } from '../utils/redact.js';
+import { FetchError, RouteError, routedFetch } from './routed-fetch.js';
 
 const STATE_DIR = stateDir();
 const RSS_FILE = join(STATE_DIR, 'rss.json');
+// 1 (no version field): feeds, rules and the links seen per feed. 2: a feed may carry `useTor`
+// (true: through Tor, false: direct). Feeds from version 1 have none, so they follow the Tor
+// default for new downloads, as every request FLUX makes for the person now does.
+const RSS_VERSION = 2;
+// A feed is text: 8 MB is far beyond any real one, and the limit holds on every route.
+const FEED_MAX_BYTES = 8 * 1024 * 1024;
+// 10 s before routing; a Tor circuit to a new host can take most of that, so 20 s on every route.
+const FEED_TIMEOUT_MS = 20_000;
+const FEED_MAX_REDIRECTS = 5;
 
 export interface RssFeed {
   id: string;
@@ -14,8 +25,26 @@ export interface RssFeed {
   url: string;
   checkIntervalMins: number;
   enabled: boolean;
+  /**
+   * How the feed is fetched and its items downloaded: true through Tor, false directly. Without
+   * it, the Tor default for new downloads decides. Torrent items never go through Tor (their peer
+   * traffic cannot), so they are added only when this is false or Tor is not the default.
+   */
+  useTor?: boolean;
   lastCheckedAt?: string;
   createdAt: string;
+}
+
+/** A feed as the API shows it: with why its last check failed or added nothing, in this run. */
+export type ListedFeed = RssFeed & { lastError?: string };
+
+/** The outcome of one check. `status` is the HTTP status an API reply should use for `error`. */
+export interface FeedCheck {
+  /** The feed was fetched (through its route) and read. */
+  fetched: boolean;
+  matched: number;
+  error?: string;
+  status?: number;
 }
 
 export interface RssRule {
@@ -27,6 +56,7 @@ export interface RssRule {
 }
 
 interface RssState {
+  version?: number;
   feeds: RssFeed[];
   rules: RssRule[];
   // persisted seen item links per feed so restarts don't re-queue
@@ -94,6 +124,8 @@ class RssManager {
   private invalidRuleWarned: Set<string> = new Set();
   private dirty = false;
   private checking = false;
+  /** Why each feed's last check failed or left matches out, kept in memory for the API. */
+  private problems = new Map<string, string>();
 
   private started = false;
 
@@ -116,7 +148,10 @@ class RssManager {
     try {
       const parsed = (await readJsonState<Partial<RssState>>(RSS_FILE, (d, m) => logger.error(d, m))) ?? {};
       if (Array.isArray(parsed.feeds)) {
-        for (const f of parsed.feeds) this.feeds.set(f.id, f);
+        for (const f of parsed.feeds) {
+          if (f.useTor !== undefined && typeof f.useTor !== 'boolean') delete f.useTor;
+          this.feeds.set(f.id, f);
+        }
       }
       if (Array.isArray(parsed.rules)) {
         for (const r of parsed.rules) this.rules.set(r.id, r);
@@ -143,6 +178,7 @@ class RssManager {
         seen[feedId] = [...links].slice(-MAX_SEEN_PER_FEED);
       }
       const data: RssState = {
+        version: RSS_VERSION,
         feeds: [...this.feeds.values()],
         rules: [...this.rules.values()],
         seen,
@@ -160,21 +196,27 @@ class RssManager {
 
   // ---- Feed CRUD ----
 
-  listFeeds(): RssFeed[] {
-    return [...this.feeds.values()];
+  listFeeds(): ListedFeed[] {
+    return [...this.feeds.values()].map((feed) => this.listed(feed));
+  }
+
+  listed(feed: RssFeed): ListedFeed {
+    const problem = this.problems.get(feed.id);
+    return problem ? { ...feed, lastError: problem } : feed;
   }
 
   getFeed(id: string): RssFeed | undefined {
     return this.feeds.get(id);
   }
 
-  addFeed(input: { name: string; url: string; checkIntervalMins?: number; enabled?: boolean }): RssFeed {
+  addFeed(input: { name: string; url: string; checkIntervalMins?: number; enabled?: boolean; useTor?: boolean }): RssFeed {
     const feed: RssFeed = {
       id: randomUUID(),
       name: input.name,
       url: input.url,
       checkIntervalMins: input.checkIntervalMins ?? 60,
       enabled: input.enabled ?? true,
+      useTor: input.useTor,
       createdAt: new Date().toISOString(),
     };
     this.feeds.set(feed.id, feed);
@@ -182,11 +224,18 @@ class RssManager {
     return feed;
   }
 
-  updateFeed(id: string, patch: Partial<Pick<RssFeed, 'name' | 'url' | 'checkIntervalMins' | 'enabled'>>): RssFeed | undefined {
+  updateFeed(
+    id: string,
+    patch: Partial<Pick<RssFeed, 'name' | 'url' | 'checkIntervalMins' | 'enabled'>> & { useTor?: boolean | null },
+  ): RssFeed | undefined {
     const feed = this.feeds.get(id);
     if (!feed) return undefined;
     if (patch.name !== undefined) feed.name = patch.name;
     if (patch.url !== undefined) feed.url = patch.url;
+    // null: follow the Tor default again.
+    if (patch.useTor === null) delete feed.useTor;
+    else if (patch.useTor !== undefined) feed.useTor = patch.useTor;
+    if (patch.url !== undefined || patch.useTor !== undefined) this.problems.delete(id);
     if (patch.checkIntervalMins !== undefined) feed.checkIntervalMins = patch.checkIntervalMins;
     if (patch.enabled !== undefined) feed.enabled = patch.enabled;
     this.save();
@@ -197,6 +246,7 @@ class RssManager {
     const ok = this.feeds.delete(id);
     if (ok) {
       this.seen.delete(id);
+      this.problems.delete(id);
       this.save();
     }
     return ok;
@@ -259,13 +309,22 @@ class RssManager {
     return false;
   }
 
-  private async fetchFeed(url: string): Promise<string> {
-    const res = await fetch(url, {
-      signal: AbortSignal.timeout(10_000),
-      headers: { 'user-agent': 'FLUX RSS/2.0' },
+  /**
+   * Fetches a feed through its route (Tor, by the feed's choice or the default), with a size,
+   * time and redirect limit on every route. Throws RouteError if the route cannot be used: the
+   * feed is then not fetched at all, never fetched directly instead.
+   */
+  private async fetchFeed(feed: RssFeed): Promise<string> {
+    const res = await routedFetch(feed.url, {
+      route: downloadManager.lookupRoute(feed.useTor, "this feed's Tor choice"),
+      timeoutMs: FEED_TIMEOUT_MS,
+      maxBytes: FEED_MAX_BYTES,
+      maxRedirects: FEED_MAX_REDIRECTS,
+      headers: { 'User-Agent': 'FLUX RSS/2.0' },
+      what: 'The feed',
     });
-    if (!res.ok) throw new Error(`HTTP ${res.status}`);
-    return res.text();
+    if (res.status < 200 || res.status >= 300) throw new FetchError('The feed answered HTTP ' + res.status + '.');
+    return res.body.toString('utf8');
   }
 
   async checkAllFeeds(): Promise<number> {
@@ -278,7 +337,7 @@ class RssManager {
         if (!feed.enabled) continue;
         const last = feed.lastCheckedAt ? Date.parse(feed.lastCheckedAt) : 0;
         if (last && now - last < feed.checkIntervalMins * 60_000) continue;
-        matched += await this.checkFeed(feed.id);
+        matched += (await this.checkFeed(feed.id)).matched;
       }
       return matched;
     } finally {
@@ -286,47 +345,69 @@ class RssManager {
     }
   }
 
-  // Checks one feed; returns how many new downloads were queued
-  async checkFeed(feedId: string): Promise<number> {
+  /** Checks one feed: how many new downloads were queued, and why it failed or left matches out. */
+  async checkFeed(feedId: string): Promise<FeedCheck> {
     const feed = this.feeds.get(feedId);
-    if (!feed) return 0;
+    if (!feed) return { fetched: false, matched: 0 };
     let xml: string;
     try {
-      xml = await this.fetchFeed(feed.url);
-    } catch (err: any) {
-      logger.warn({ feedId: feed.id, url: feed.url, err: err.message }, 'Failed to fetch RSS feed');
-      return 0;
+      xml = await this.fetchFeed(feed);
+    } catch (err) {
+      const error = redactText(err instanceof Error ? err.message : String(err));
+      const status = err instanceof RouteError ? 409 : 502;
+      this.problems.set(feed.id, error);
+      // A feed address can carry a passkey: logs get it without the query string.
+      logger.warn({ feedId: feed.id, url: loggableUrl(feed.url), err: error }, 'Failed to fetch RSS feed');
+      return { fetched: false, matched: 0, error, status };
     }
+    this.problems.delete(feed.id);
 
     feed.lastCheckedAt = new Date().toISOString();
     const seenSet = this.seen.get(feed.id) ?? new Set<string>();
     this.seen.set(feed.id, seenSet);
 
     let matched = 0;
+    const refused: string[] = [];
     const items = parseItems(xml);
     for (const item of items) {
       if (seenSet.has(item.link)) continue;
+      const matches = this.matchesRules(feed.id, item.title);
+      if (matches && !downloadManager.findDuplicate(item.link)) {
+        try {
+          // Items take the feed's route. A torrent refused for it stays unseen, so it is added once
+          // the feed is set to connect directly.
+          downloadManager.create({
+            url: item.link,
+            type: item.link.startsWith('magnet:') ? 'magnet' : undefined,
+            category: 'Torrents',
+            useTor: feed.useTor,
+          });
+          matched++;
+          logger.info({ feedId: feed.id, title: item.title, link: loggableUrl(item.link) }, 'RSS auto-queued download');
+        } catch (err) {
+          const why = redactText(err instanceof Error ? err.message : String(err));
+          if (err instanceof RouteRefusal) {
+            refused.push(why);
+            continue;
+          }
+          logger.warn({ feedId: feed.id, link: loggableUrl(item.link), err: why }, 'RSS match could not be added');
+        }
+      } else if (matches) logger.info({ feedId: feed.id, link: loggableUrl(item.link) }, 'RSS match skipped: already queued');
       seenSet.add(item.link);
       while (seenSet.size > MAX_SEEN_PER_FEED) {
         const first = seenSet.values().next().value;
         if (first === undefined) break;
         seenSet.delete(first);
       }
-      if (!this.matchesRules(feed.id, item.title)) continue;
-      if (downloadManager.findDuplicate(item.link)) {
-        logger.info({ feedId: feed.id, link: item.link }, 'RSS match skipped: already queued');
-        continue;
-      }
-      downloadManager.create({
-        url: item.link,
-        type: item.link.startsWith('magnet:') ? 'magnet' : undefined,
-        category: 'Torrents',
-      });
-      matched++;
-      logger.info({ feedId: feed.id, title: item.title, link: item.link }, 'RSS auto-queued download');
     }
     this.save();
-    return matched;
+    if (!refused.length) return { fetched: true, matched };
+    const error =
+      refused.length + (refused.length === 1 ? ' matching item was' : ' matching items were') + ' not added: ' + refused[0] +
+      ' To add them, set this feed to connect directly.';
+    this.problems.set(feed.id, error);
+    logger.warn({ feedId: feed.id, count: refused.length }, 'RSS matches not added: their route cannot be kept');
+    return { fetched: true, matched, error, status: 409 };
   }
 }
 
