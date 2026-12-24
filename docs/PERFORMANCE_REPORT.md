@@ -74,6 +74,18 @@ While Downloads is shown, Media Studio is hidden but still re-renders on every p
 
 The ranges overlap at every size, with no long tasks either way, so the change was not kept. The hidden studio's cost is below what this method can show. The Graphs panel renders nothing while closed; while open it redraws because it shows live speeds.
 
+### Media Studio waveform (2026-12-24)
+
+`GET /convert/source/:id/waveform` decodes the source's audio once with FFmpeg (8 kHz, 16-bit PCM, up to 8 channels) into 4,000 peak and rms buckets, then folds them to the size asked for. Measured on the development Mac (Apple M1 Max, 10 cores, macOS 26.5.2, FFmpeg 9.0.1), shared with other agents' work (load average 19–22), against a scratch engine on loopback. Synthetic pink-noise AAC files (64–130 kb/s, mono, 44.1 kHz); each run is a fresh upload, so the first request always decodes. Time from request to complete reply, 1,200 points, then 600 points from the cache:
+
+| Source | First request (3 runs) | Cached |
+|---|---|---|
+| 75 s | 90, 105, 91 ms | 1.3–3.0 ms |
+| 10 min | 592, 769, 857 ms | 1.1–3.2 ms |
+| 1 hour (29.6 MB) | 7,091, 2,914, 4,954 ms | 2.1–2.3 ms |
+
+The hour runs spread from 2.9 to 7.1 s on the shared machine; the cause of the spread was not isolated. Decoding is limited to 120 s (see [`KNOWN_ISSUES.md`](KNOWN_ISSUES.md)); a second request during a decode waits for the same FFmpeg rather than starting another.
+
 ## Engine
 
 **Method.** Synthetic `state.json` files with 0 to 10,000 completed records, each with a 120-sample speed history as real records have. Each run uses a fresh temporary HOME and download folder.

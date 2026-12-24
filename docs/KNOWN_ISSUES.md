@@ -28,6 +28,9 @@ Open problems in FLUX 3.0 development builds, newest first. Each links to the au
 | DMG and Windows installer art exists but is not used by the build | Installers have the default look | Set `bundle.macOS.dmg` and `bundle.windows.nsis` images, then check a built DMG |
 | The download folder can be changed only at startup, with `FLUX_DOWNLOAD_DIR` | Settings shows the folder but cannot move it | Planned (the queue's state lives in that folder and would have to move with it) |
 | Media Studio preview paths assume `/` | Preview fails on Windows | Planned |
+| Direction D's Media Studio (review builds only) keeps its inspector at a fixed width; the shipped layout's draggable split (`share`) does not apply there | Wider settings need a wider window | Decide with the direction |
+| The Studio waveform is decoded in one FFmpeg run limited to 120 s; an hour of AAC took 2.9–7.1 s on a loaded machine ([`PERFORMANCE_REPORT.md`](PERFORMANCE_REPORT.md)) | A source many hours long may show "Reading the audio took longer than 120 s, so there is no waveform." instead of one; trimming and exports still work | Open: decode in pieces, or raise the limit with the duration |
+| The Studio's levels are peak and rms of 8 kHz audio per bucket, not true-peak or loudness | The waveform is a picture; D shows no dB figures for that reason | Accepted; loudness needs FFmpeg's `ebur128` |
 | Not yet tried with VoiceOver | The semantics are checked in the DOM only | Planned |
 | The Content Security Policy and the narrower window permissions are only partly tried in the packaged app | A scratch build loaded its page, reached its engine, and ran the menus, FLUX Command, dialogs and window controls under the policy. Media Studio playback, thumbnails and drops were not tried there; a missed source or permission would show as a blank image or video | Owner click-through ([`verification/NATIVE_DESKTOP.md`](verification/NATIVE_DESKTOP.md)) |
 | Parts of the packaged app need a person at the window | A scratch build verified the menu bar, window controls, minimise, an engine crash, sleep and relaunch. Not yet tried: Open, Show in Finder, Hide, Close Window, drag and drop from Finder and a browser, file pickers, Media Studio drop and playback, keyboard on rows, full screen once settled. 17 of 44 checks ([`verification/NATIVE_DESKTOP.md`](verification/NATIVE_DESKTOP.md)) | Owner click-through of a scratch build; the rerun scripts post real input |
@@ -61,6 +64,7 @@ The engine listens on loopback only, answers only requests addressed to this mac
 
 ## Fixed in 3.0 development
 
+- Stopping a Media Studio export (cancelling a `convert` job) marked it "Cancelled by user" while FFmpeg kept encoding; the file was still published and the job then turned completed. Cancel now stops FFmpeg's process group, removes the partial output, and answers 404 for an export that has already finished (`studio-media.test.mjs`).
 - An independent review of the design directions (review builds only) found, and this branch fixed:
   - Pulse joined readings across a pause in sampling and kept showing a rate while the engine was offline.
   - The inspector offered Retry on failed conversions, which the engine refuses, and "Dock on the right" did nothing under 1000 px.
