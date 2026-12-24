@@ -349,7 +349,11 @@
   border-top: 1px solid var(--line-soft);
   padding-top: 10px;
 }
-.inspector-log > button {
+.inspector-folds {
+  display: flex;
+  gap: 6px;
+}
+.inspector-folds > button {
   display: inline-flex;
   align-items: center;
   gap: 4px;
@@ -360,7 +364,8 @@
   font-size: 12px;
   font-weight: 500;
 }
-.inspector-log > button:hover {
+.inspector-folds > button:hover,
+.inspector-folds > button[aria-expanded='true'] {
   color: var(--text);
 }
 .inspector-log .log {
@@ -375,6 +380,32 @@
   margin-top: 6px;
   font-size: 12px;
   color: var(--muted);
+}
+/* Activity and Details fold out under the body: the readings and the engine log, then every fact
+   the engine reports, with the full source and save paths to select and copy. */
+.inspector-activity,
+.inspector-details {
+  margin-top: 10px;
+}
+.inspector-details .inspector-facts {
+  margin-bottom: 14px;
+}
+.inspector-path {
+  display: grid;
+  gap: 4px;
+  margin-bottom: 10px;
+  font-size: 12px;
+  color: var(--muted);
+}
+.inspector-path input {
+  width: 100%;
+  height: 28px;
+  padding: 0 8px;
+  border: 1px solid var(--line);
+  border-radius: 6px;
+  background: var(--surface);
+  color: var(--text-2);
+  font: 11.5px var(--mono);
 }
 /* ── Inspector: docked on the chrome surface, never floating over the list. ── */
 
