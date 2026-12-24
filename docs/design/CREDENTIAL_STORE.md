@@ -4,7 +4,7 @@ Status, 2026-12-24: **the engine side and the migration are implemented and test
 
 ## What is stored
 
-Video-site logins that yt-dlp needs, one per domain (`flx creds set <domain> <username>`). The API never returns passwords. yt-dlp gets them through an owner-only options file (`source-info.ts`), never on its command line.
+Video-site logins that yt-dlp needs, one per domain (`flx creds set <domain> <username>`). The API never returns passwords. yt-dlp gets them on its standard input (`--config-locations -`, `source-info.ts`), never on its command line or in a file. Proxy logins are kept in the same store under `flux-proxy:<id>` keys, which are not listed as site logins ([`NETWORK_PRIVACY.md`](../NETWORK_PRIVACY.md)).
 
 Until now they lived in `<download folder>/.flux/credentials.json` (or `.kelex/`): mode 0600 in a 0700 folder, written atomically. The remaining problems were:
 - the logins are plaintext;
