@@ -10,6 +10,8 @@ Open problems in FLUX 3.0 development builds, newest first. Each links to the au
 | Transfers that resume at startup can start before saved site logins have loaded | A resumed yt-dlp transfer may run without its login | Fix: make `downloadManager.ready` wait for `credentialStore.start()` |
 | Pairing trusts the engine that answers when the extension pairs | A program squatting on port 3001 while FLUX is closed could pose as FLUX during pairing | Pair while FLUX is open; allow only codes you started |
 | A yt-dlp stream that drops part-way ends with "fragment N not found", which does not say why | Such a video fails instead of waiting for the network | Found 2026-12-24 while building network recovery ([`design/NETWORK_RECOVERY.md`](design/NETWORK_RECOVERY.md)). Open |
+| RSS feed checks and the public torrent search use a direct connection, also when Tor is the default for new downloads | A feed's server, or the search site, sees the person's address | Found 2026-12-24 in a route audit. Neither is a download; both behaved this way before. Open |
+| With a SOCKS or HTTPS route, a media download that yt-dlp hands to FFmpeg carries the gate's per-transfer login on FFmpeg's command line | Another account on the same Mac could read it with `ps` while the transfer runs and send requests through that route | Same open item as with the total limit ([`SECURITY_REVIEW.md`](SECURITY_REVIEW.md)). Open |
 | On a network that drops packets silently, a check for the network can hold a transfer slot for up to about 40 s | Other transfers wait for that slot meanwhile | Open: a shorter connect timeout for checks |
 | The CLI shows a transfer waiting for the network as "Retrying" | `flx ls` does not say the engine is waiting for the network | Open |
 | Download limits apply per transfer unless "Download limit applies to: All web downloads together" (`totalLimit`, off by default) is on. With it on, file and video downloads share one total and follow a change at once, but torrents only count toward it: each is still limited on its own, so several torrents together can exceed the total. Transfers through an HTTPS proxy or SOCKS4 are limited on their own (logged). With it off, a change reaches a running transfer only when it is paused and resumed | Settings, `flx limit` and the engine's reply say which applies | Web downloads: done ([`design/GLOBAL_BANDWIDTH.md`](design/GLOBAL_BANDWIDTH.md)). Torrents: planned (needs aria2 RPC) |
@@ -42,9 +44,7 @@ Open problems in FLUX 3.0 development builds, newest first. Each links to the au
 
 | Issue | Impact | Status |
 | --- | --- | --- |
-| FLUX Capture has no light theme | The popup and review window stay dark in light mode | With the chosen design direction |
 | Only clicks on file links are captured; typed, redirected or script-started downloads go to Chrome | Partial capture | Not planned yet (needs `chrome.downloads`) |
-| A failed transfer shows curl's raw message in the extension | Unclear failure reason (the app now explains it) | Open |
 | Chrome's cookie-permission dialog was not seen in automated testing | Consent prompt untested by hand | Manual check |
 | The extension ID is not fixed | `chrome://extensions` flags the unpacked extension; moving the folder changes its ID | Owner decision ([`design/EXTENSION_IDENTITY.md`](design/EXTENSION_IDENTITY.md)) |
 
@@ -65,6 +65,8 @@ The engine listens on loopback only, answers only requests addressed to this mac
 - Transfers that were running when FLUX quit came back paused, with no choice. Resuming them at launch is now a setting (`resumeOnLaunch`, off by default, so nothing reaches the network until the person resumes).
 - With a proxy or Tor, a web link that served a torrent or Metalink file was followed by aria2, and its peers or mirrors did not use the route. Such files are now saved, not started, and the transfer says why. Without a route, aria2 follows them as before, unless the total limit is on.
 - The table could be sorted only from the filter menu. Column titles now sort (D-22), and columns move by dragging their title or with Alt and an arrow (D-23).
+- A media download over Tor, or a SOCKS or HTTPS proxy, could fetch a live stream straight from the source: yt-dlp hands such streams to FFmpeg, which uses only `http://` proxies. These downloads now go through the engine's gate, which chains to the route without holding them back. Streams that cannot use a proxy (RTMP, RTSP, MMS) are not picked with a route, and a route the gate cannot carry stops the download before anything is sent (`media-route.test.mjs`).
+- FLUX Capture had no light theme and showed curl's raw message for a failed transfer. The Direction D redesign has complete dark and light themes (System, Dark or Light in its settings) and a short diagnosis, with the raw text as a tooltip ([`verification/EXTENSION.md`](verification/EXTENSION.md)).
 - An interrupted `npm test` left its scratch home behind. The runner now removes it on Ctrl-C, and a later run removes one left by a killed run.
 - An independent review of the design directions (review builds only) found, and this branch fixed:
   - Pulse joined readings across a pause in sampling and kept showing a rate while the engine was offline.
