@@ -156,8 +156,7 @@ The same cycle was run in the packaged app: Direction D review builds (Flow and 
 
 ## Known limits
 
-- RSS feed checks and the torrent search use a direct connection, also when Tor is the default for new downloads. Neither is a download; both behaved this way before.
-
+- RSS feed checks and the torrent search are not downloads and do not wait for the network: a check or search that fails is reported, and the next scheduled check tries again. They take the same route as downloads and are refused rather than sent directly when it cannot be used ([`NETWORK_PRIVACY.md`](../NETWORK_PRIVACY.md)).
 - A yt-dlp stream that loses its network part-way can end with `fragment N not found, unable to continue`. That message does not say why, so it is not treated as a network failure.
 - During a long outage a check can hold a slot for up to about 40 seconds on a network that drops packets (see Backoff and bound).
 - While waiting, the countdown in a row moves only when the row is drawn again. Rows that show `waitingNote()` need a clock.
