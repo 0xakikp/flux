@@ -4,9 +4,10 @@ import { rm } from 'node:fs/promises';
 import { fileInfo, sessionJar, videoInfo } from '../services/source-info.js';
 import { inferType } from '../services/transfer.js';
 import { z } from 'zod';
-import { downloadManager } from '../services/download-manager.js';
+import { downloadManager, RouteRefusal } from '../services/download-manager.js';
 import { listed } from '../models/download.js';
 import { env } from '../utils/brand.js';
+import { redactText } from '../utils/redact.js';
 import { convertMedia } from '../services/converter.js';
 
 const createSchema = z.object({
@@ -28,7 +29,9 @@ const createSchema = z.object({
     path: z.string().max(2048).regex(/^\/[^\r\n\t]*$/),
     secure: z.boolean(),
   })).max(200).optional(),
-  proxy: z.string().optional(),
+  proxy: z.string().max(2048).optional(),
+  // The stored login of an existing job's proxy (Download again); FLUX itself only (full scope).
+  proxyCredential: z.string().max(64).optional(),
   useTor: z.boolean().optional(),
   seedTime: z.number().optional(),
   force: z.boolean().optional(),
@@ -63,37 +66,37 @@ export async function downloadRoutes(fastify: FastifyInstance) {
     const parsed = createSchema.safeParse(request.body);
     if (!parsed.success || !URL.canParse(parsed.data.url) || !/^https?:\/\//i.test(parsed.data.url))
       return reply.code(400).send({ error: 'Enter a single HTTP or HTTPS link.' });
-    const input = parsed.data;
+    const { proxy, proxyCredential, ...input } = parsed.data;
+    if (proxyCredential !== undefined) return reply.code(400).send({ error: 'Enter the proxy address with its login to look a source up through it.' });
     const controller = new AbortController();
     reply.raw.once('close', () => {
       if (!reply.raw.writableEnded) controller.abort();
     });
-    const context = {
-      ...input,
-      cookiesFromBrowser: input.cookiesFromBrowser || env('DEFAULT_BROWSER'),
-      proxy:
-        input.proxy ||
-        ((input.useTor ?? downloadManager.settings().torDefault)
-          ? downloadManager.getTorProxy()
-          : undefined),
-    };
+    const context = { ...input, cookiesFromBrowser: input.cookiesFromBrowser || env('DEFAULT_BROWSER') };
+    // The lookup takes the route the download would: its proxy, or Tor when chosen or by default.
+    // It is refused, never sent directly, if that route cannot be kept.
+    const route = { proxy, useTor: input.useTor };
+    let extractor: Awaited<ReturnType<typeof downloadManager.lookupProxy>> | undefined;
     const jar = await sessionJar(input.url, input.browserCookies);
     try {
       if ((input.type || inferType(new URL(input.url))) !== 'youtube') {
-        const file = await fileInfo(context, jar, controller.signal);
+        const file = await fileInfo(context, jar, controller.signal, (await downloadManager.lookupProxy(route)).proxy);
         if (input.type === 'http' || !/html|mpegurl|dash\+xml/i.test(file.contentType)) return file;
       }
-      return await videoInfo(context, jar, controller.signal);
+      extractor = await downloadManager.lookupProxy({ ...route, extractor: true });
+      return await videoInfo(context, jar, controller.signal, extractor.proxy);
     } catch (err) {
+      if (err instanceof RouteRefusal) return reply.code(409).send({ error: err.message });
       return reply
         .code(422)
         .send({
           error:
             err instanceof Error && !err.message.startsWith('Command failed')
-              ? err.message
+              ? redactText(err.message)
               : 'The source did not provide download information.',
         });
     } finally {
+      extractor?.close();
       if (jar) await rm(dirname(jar), { recursive: true, force: true });
     }
   });
@@ -117,6 +120,9 @@ export async function downloadRoutes(fastify: FastifyInstance) {
     const parsed = createSchema.safeParse(request.body);
     if (!parsed.success) return reply.code(400).send({ error: 'Invalid download options.' });
     const body = parsed.data;
+    // Reusing a stored proxy login is for FLUX itself, not for a paired extension.
+    if (body.proxyCredential !== undefined && request.fluxScope !== 'full')
+      return reply.code(403).send({ error: 'Only FLUX itself can reuse a stored proxy login.' });
     
     // Split input URL string by newlines or spaces to support batch downloads
     const urls = body.url.split(/[\r\n\s]+/).map(u => u.trim()).filter(u => {
@@ -148,7 +154,7 @@ export async function downloadRoutes(fastify: FastifyInstance) {
         const download = downloadManager.create({ ...body, url: urls[0] });
         return reply.status(201).send(download);
       } catch (err) {
-        return reply.code(400).send({ error: err instanceof Error ? err.message : 'Could not add the link.' });
+        return reply.code(400).send({ error: err instanceof Error ? redactText(err.message) : 'Could not add the link.' });
       }
     }
 
@@ -165,7 +171,7 @@ export async function downloadRoutes(fastify: FastifyInstance) {
       try {
         created.push(downloadManager.create({ ...body, url }));
       } catch (err) {
-        failed.push({ url, error: err instanceof Error ? err.message : 'Could not add the link.' });
+        failed.push({ url, error: err instanceof Error ? redactText(err.message) : 'Could not add the link.' });
       }
     }
     if (!created.length && failed.length) return reply.code(400).send({ error: failed[0].error, failed });

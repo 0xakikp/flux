@@ -159,7 +159,7 @@ The biggest gaps, by the owner's own priorities:
 
 | Capability | Status | Evidence and notes |
 |---|---|---|
-| RSS feeds and title rules that queue matching items (engine and CLI) | Verified | Audit run:<br>• a local feed held two items; the rule "weekly report" queued the matching one, and it completed;<br>• a second check queued nothing;<br>• `flx rss rules` listed the rule.<br>There is no automated test. |
+| RSS feeds and title rules that queue matching items (engine and CLI) | Verified | Audit run:<br>• a local feed held two items; the rule "weekly report" queued the matching one, and it completed;<br>• a second check queued nothing;<br>• `flx rss rules` listed the rule.<br>`network-routing.test.mjs`: scheduled and manual checks go through Tor by the default or the feed's own choice (or directly by that choice), queue their items on the same route, are refused with the reason when Tor is down, and a version 1 `rss.json` loads and is saved as version 2. |
 | Flow in the desktop app | Missing | Engine and CLI only. |
 | Download and categorize | Missing | Categories are used for display only; nothing moves files. |
 | Download and verify a checksum | Missing | |
@@ -241,7 +241,8 @@ The biggest gaps, by the owner's own priorities:
 | Resume after restart | Verified | `torrents.test.mjs` (restart keeps a paused torrent and its limits). |
 | Clear diagnostics for dead torrents | Verified | `torrents.test.mjs` / `queue.test.mjs` (stops after 10 minutes with a clear message). |
 | Storage management | Partial | Storage breakdown chart. No torrent-specific tools. |
-| Tor refused for torrents | Verified | `security.test.mjs` test 25. |
+| Tor refused for torrents | Verified | `security.test.mjs` (Tor refused); `settings.test.mjs`: with Tor as the default, a magnet without a route choice, with Tor or with a proxy is refused with the reason, and one that chooses a direct connection (`useTor: false`) is added. The interface cannot send that choice yet ([`KNOWN_ISSUES.md`](KNOWN_ISSUES.md)). |
+| Torrent search through the route | Verified | `network-routing.test.mjs`: through Tor by the default or `useTor=true` (names resolved by Tor), directly with `useTor=false`, and refused (502) when Tor is down. Only from the API and `flx search`. |
 
 ## 7. Media Studio
 
@@ -369,15 +370,15 @@ Status per finding in [`SECURITY_REVIEW.md`](SECURITY_REVIEW.md).
 | F-04 Exports accept known sources only | Verified | `security.test.mjs` test 22. |
 | F-05 Origin allowlist | Verified | `security.test.mjs` tests 18–19. |
 | F-06 Engine proves itself before clients send a token | Verified | `extension-handoff.test.mjs`; Rust unit test. |
-| F-07 Credential storage | Partial | Owner-only file, logins off argv. Keychain path through the app and a journalled migration, tested with stand-ins (`credentials.test.mjs`); built only with `--features keychain`, not yet tried on a real keychain. |
-| F-08 Tor: `socks5h`; torrents refused | Verified | `security.test.mjs` test 25. The `socks5h` default itself is not tested. |
+| F-07 Credential storage | Partial | Owner-only file; site and proxy logins reach aria2, curl and yt-dlp on standard input, never on argv (`credential-leaks.test.mjs`); proxy logins in the store, not `state.json` (`state-v6.test.mjs`). Keychain path through the app and a journalled migration, tested with stand-ins (`credentials.test.mjs`); built only with `--features keychain`, not yet tried on a real keychain. |
+| F-08 Tor: `socks5h`; torrents refused | Verified | `security.test.mjs`, `settings.test.mjs` (torrents refused under the Tor default unless direct is chosen); `network-routing.test.mjs` (feeds and search through Tor with names resolved by Tor); `state-v6.test.mjs` (a job saved with the old `socks5://` default moves to the `socks5h://127.0.0.1:9050` default). |
 | F-09 Quarantine attribute on downloads | Not verified | `utils/quarantine.ts`. |
 | F-10 Dependency vulnerabilities | Verified | `npm audit`. |
 | F-11 Content Security Policy and minimal window permissions | Verified | Chrome against the production build with the shipped policy; the scratch app reached its engine. |
 | F-12 Extractor update | Partial | It needs a full-control token. Signature checks are open. |
-| F-13 Sensitive data in logs and broadcasts | Partial | Query strings are kept out of logs. Proxy and browser context still appear in payloads. |
-| F-14 SSRF from untrusted content | Missing | |
-| F-15 Resource exhaustion | Missing | |
+| F-13 Sensitive data in logs and broadcasts | Partial | Query strings are kept out of request logs. Proxy logins are out of API answers, socket messages and `state.json`; logs, job logs, errors, error replies and crash output are redacted (`credential-leaks.test.mjs`, `state-v6.test.mjs`, `privacy-units.test.mjs`). Open: `engine.log` mode and rotation; source URLs and referers stay in payloads. |
+| F-14 SSRF from untrusted content | Partial | FLUX's own requests allow only http and https, also on redirects, and at most 5 redirects (`routed-fetch.test.mjs`). No block on local and private addresses. |
+| F-15 Resource exhaustion | Partial | Feed bodies are limited to 8 MB and search answers to 4 MB on every route; `routed-fetch.test.mjs` checks that the size, time and redirect limits hold through a route and without one. Uploads, regex time and extraction are not limited. |
 | F-16 Extension permissions and ID | Partial | Tokens are bound to the origin. The ID and permission scope are open. |
 | F-17 Signing and notarization | Deferred | Needs a paid Apple account: the owner's decision. |
 | F-18 Refuses to listen beyond loopback unless asked | Verified | `security.test.mjs` test 20. |

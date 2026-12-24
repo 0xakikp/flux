@@ -22,6 +22,9 @@ import { credentialStore } from './services/credentials.js';
 import { rssManager } from './services/rss.js';
 import { extraOrigins, isLoopbackAddress, loopbackHost, trustedOrigin } from './utils/access.js';
 import { logDestination } from './utils/logger.js';
+import { redactText } from './utils/redact.js';
+import { sweepLeftovers } from './utils/private-temp.js';
+import { crashed, installCrashHandlers } from './utils/crash.js';
 
 const isPublic = (method: string, path: string) =>
   (method === 'GET' && (path === '/health' || path === '/api/v1/health' || /^\/api\/v1\/pair\/[0-9a-f]{32}$/.test(path))) ||
@@ -36,8 +39,14 @@ if (REMOTE && env('ALLOW_REMOTE') !== '1') {
   process.exit(1);
 }
 
+// A crash report (what the desktop app copies to engine.log) never carries a proxy login or a
+// logged-in URL: the error is printed redacted, then the engine exits as Node would.
+installCrashHandlers();
+
 async function main() {
 // Services do nothing until started, so importing one elsewhere never touches anyone's data.
+// Private temporary folders that killed engines left behind (utils/private-temp.ts).
+void sweepLeftovers().then((removed) => removed.length && console.log('Removed ' + removed.length + ' temporary folders left by stopped engines'));
 void downloadManager.start();
 credentialStore.start();
 rssManager.start();
@@ -56,6 +65,9 @@ const app = Fastify({
   trustProxy: false,
 });
 
+// Set by the auth hook below (utils/auth.ts declares it).
+app.decorateRequest('fluxScope', undefined);
+
 const origins = extraOrigins();
 app.addHook('onRequest', async (request, reply) => {
   if (!REMOTE && !loopbackHost(request.headers.host)) {
@@ -64,6 +76,11 @@ app.addHook('onRequest', async (request, reply) => {
   if (request.headers.origin && !trustedOrigin(request.headers.origin, origins)) {
     return reply.code(403).send({ error: 'Open FLUX or use the browser extension.' });
   }
+});
+// An error reply never echoes a proxy login or a logged-in URL, whatever produced its message.
+app.addHook('onSend', async (_request, reply, payload) => {
+  if (reply.statusCode < 400 || typeof payload !== 'string') return payload;
+  return redactText(payload);
 });
 // A refused WebSocket upgrade (no ticket, wrong Host, unknown path) is answered over a raw socket
 // that the HTTP server no longer tracks. Close it, or it stays open and blocks shutdown.
@@ -83,6 +100,7 @@ app.addHook('onRequest', async (request, reply) => {
       if (who) {
         if (!allowed(who.scope, request.method, path))
           return reply.code(403).send({ error: 'This connection can send links to FLUX, but not change its settings or files.' });
+        request.fluxScope = who.scope;
       } else if (!(request.method === 'GET' && ticketRoute(path) && validTicket((request.query as { t?: string })?.t))) {
         return reply.code(401).send({ error: 'Connect to FLUX first.', auth: 'token' });
       }
@@ -171,7 +189,4 @@ if (env('DESKTOP_PIPE') === '1') {
 }
 }
 
-main().catch((err) => {
-  console.error(err);
-  process.exit(1);
-});
+main().catch(crashed('The engine could not start'));

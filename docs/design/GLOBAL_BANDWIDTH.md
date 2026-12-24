@@ -53,13 +53,13 @@ Each tool takes a rate when it starts: `aria2c --max-download-limit`, `curl --li
 
 | Tool | Through the gate |
 | --- | --- |
-| aria2c (web) | `--conf-path=<file>` replaces `--no-conf=true`: an explicit config path still keeps `~/.aria2/aria2.conf` out. The file sets:<br>• `all-proxy`, `all-proxy-user` and `all-proxy-passwd`, which also cover `ftp://`, where a source can redirect a transfer;<br>• `proxy-method=tunnel`, or `get` when the transfer's own proxy is an HTTP proxy;<br>• `follow-torrent=false` and `follow-metalink=false`.<br>No `--all-proxy` and no `--max-download-limit` on the command line. |
-| curl | `-q` (still first), then `--config <file>` with `proxy`, `proxy-user`, `noproxy = ""`, and `proxytunnel` unless the transfer's own proxy is an HTTP proxy. No `--limit-rate`. |
-| yt-dlp | `--config-locations <file>` holding `--proxy http://user:pass@127.0.0.1:port`. The transfer's own proxy is left to the gate. No `--limit-rate`; fast mode may use 8 fragments, since the gate holds the total. |
+| aria2c (web) | `--no-conf=true` and `--input-file=-`: aria2 reads the address and its options on standard input:<br>• `all-proxy`, `all-proxy-user` and `all-proxy-passwd`, which also cover `ftp://`, where a source can redirect a transfer;<br>• `proxy-method=tunnel`, or `get` when the transfer's own proxy is an HTTP proxy.<br>`follow-torrent=false` and `follow-metalink=false` on the command line. No `--all-proxy` and no `--max-download-limit` there. |
+| curl | `-q` (still first), then `--config -`: the address, `proxy`, `proxy-user`, `noproxy = ""`, and `proxytunnel` unless the transfer's own proxy is an HTTP proxy, on standard input. No `--limit-rate`. |
+| yt-dlp | `--config-locations -`: `--proxy http://user:pass@127.0.0.1:port` and the address on standard input. The transfer's own proxy is left to the gate. No `--limit-rate`; fast mode may use 8 fragments, since the gate holds the total. |
 
 **One change while the total is on:** aria2 saves a torrent or Metalink file that a web download fetches, rather than following it. Following it would start transfers the gate cannot see: BitTorrent peers never use an HTTP proxy, and aria2 listens for them on every interface. This was checked on 2026-12-24: with aria2's defaults, a web download served as `application/x-bittorrent`, with no `.torrent` suffix, turned into a BitTorrent download that announced to the tracker and listened for peers. With the total off, the engine follows such files only for a web download without a proxy or Tor (see Known limits).
 
-The files are mode 0600, in a 0700 `mkdtemp` folder that is removed when the transfer call ends, so the login is not visible in `ps`. One exception: if yt-dlp hands a stream to FFmpeg as the downloader, it passes the proxy URL to FFmpeg's `-http_proxy`, so the login appears in FFmpeg's command line while that transfer runs. The login only opens the engine's own loopback gate for that transfer.
+Nothing is written to a file, so the login is not visible in `ps` and nothing is left after a crash. When yt-dlp hands a stream to FFmpeg, it passes the proxy to FFmpeg in its environment (`http_proxy`). Measured with `ps` on 2026-12-24 (yt-dlp 2026.07.04, FFmpeg 9.0.1): the gate login is in FFmpeg's environment, which the same account can read, and not on its command line, which every account can. It only opens the engine's own loopback gate for that transfer ([`NETWORK_PRIVACY.md`](../NETWORK_PRIVACY.md)).
 
 ### Setting, state, API, CLI and app
 
@@ -120,14 +120,14 @@ So holding torrents to a share means rewriting the torrent lifecycle (seeding, m
 
 - The gate listens on loopback only, whatever `HOST` is. Without a lease's login it answers `407` and opens nothing.
 - **It is not an open proxy for web pages.** A browser page cannot send `CONNECT`, or `Proxy-Authorization` for another origin. A plain request from a page has no login.
-- Lease logins are random and short-lived, compared in constant time, and kept off command lines (except in the FFmpeg case above). They grant nothing but the engine's own outbound connections for that one transfer, which the tool could make directly anyway. So the server-side request forgery (SSRF) surface does not change.
+- Lease logins are random and short-lived, compared in constant time, and kept off command lines (FFmpeg gets one in its environment, above). They grant nothing but the engine's own outbound connections for that one transfer, which the tool could make directly anyway. So the server-side request forgery (SSRF) surface does not change.
 - **HTTPS is not intercepted.** Certificates are checked by the tools, end to end, as before (`backend/test/transfers.test.mjs` still checks that an untrusted certificate is refused).
 - **Tor:** `socks5h` routes keep names unresolved, so lookups stay inside Tor. A routed transfer's traffic still leaves only through its proxy.
 - **One request per plain-HTTP connection**, enforced as described under Requests. A server cannot receive a request meant for another host, or answer one in that host's name.
 - **No way around the gate by protocol.** aria2's `all-proxy` covers `ftp://` redirects, and torrents and Metalink files are not followed. Before this was fixed, a redirect to `ftp://` went straight out, skipping both the total and the transfer's own proxy.
 - **Stalled proxies** cannot hold connection slots or sockets, because of the handshake timeout and the tracking of pending sockets.
-- Folder and file modes: 0700 and 0600 for the option files, which are removed after each transfer. The engine stops the gate when it shuts down.
-- **After a crash** (SIGKILL), option folders (`flux-gate-*`) stay in the temporary folder. They are not swept at start, because that folder is shared by every FLUX engine of the account, including one that may be running, so a sweep could remove a live engine's files. A stale file's login is dead: the gate that knew it lived only in the stopped engine's memory, and a new gate makes new random logins.
+- No option files: logins reach the tools on standard input. The engine stops the gate when it shuts down.
+- **After a crash** (SIGKILL), nothing with a gate login is left. Older engines' `flux-gate-*` folders are removed at start once they are a day old; a running engine's are never touched. A stale login is dead anyway: the gate that knew it lived only in the stopped engine's memory.
 
 ## Accuracy and known limits
 

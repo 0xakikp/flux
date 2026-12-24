@@ -31,7 +31,14 @@ export interface Download {
   cookiesFromBrowser?: string;
   referer?: string;
   userAgent?: string;
+  /**
+   * The proxy address, without a login (state version 6). A login lives in the credential store
+   * under `proxyCredential` and is added only in memory, when a tool needs it.
+   */
   proxy?: string;
+  /** The credential-store key of the proxy's login (`flux-proxy:<uuid>`). */
+  proxyCredential?: string;
+  /** true: through Tor. false: chosen direct (stored for torrents, which refuse the Tor default). */
   useTor?: boolean;
   seedTime?: number;
   thumbnailPath?: string;
@@ -80,7 +87,13 @@ export interface DownloadCreateInput {
   cookiesFromBrowser?: string;
   referer?: string;
   userAgent?: string;
+  /** A proxy URL. A login in it is moved to the credential store; the job keeps only the address. */
   proxy?: string;
+  /**
+   * The stored login of an existing job's proxy (Download again). Only full-scope callers may name
+   * one, and only with that job's proxy address.
+   */
+  proxyCredential?: string;
   useTor?: boolean;
   seedTime?: number;
 }

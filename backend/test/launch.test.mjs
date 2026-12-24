@@ -156,7 +156,7 @@ test('a version 4 state file keeps its preferences; by default transfers that we
   assert.equal(waited.waiting, undefined, 'a wait starts over at launch');
   assert.equal(waited.nextAttemptAt, undefined);
 
-  const written = await until(async () => JSON.parse(await readFile(state, 'utf8')), (s) => s.version === 5, 'Not saved as version 5');
+  const written = await until(async () => JSON.parse(await readFile(state, 'utf8')), (s) => s.version === 6, 'Not saved as version 6');
   assert.deepEqual(written.settings, {
     maxConcurrent: 2,
     maxRetries: 1,
@@ -251,7 +251,7 @@ test('a variable turns resume at launch on; a version 4 file left by a crash res
   assert.deepEqual(running(now), [older.id]);
   assert.equal(now[newer.id], 'queued');
   assert.equal(now[q.id], 'queued');
-  const saved = await until(async () => JSON.parse(await readFile(state, 'utf8')), (s) => s.version === 5, 'Not saved');
+  const saved = await until(async () => JSON.parse(await readFile(state, 'utf8')), (s) => s.version === 6, 'Not saved');
   assert.equal(saved.settings.resumeOnLaunch, false, 'the variable does not change the stored choice');
   assert.deepEqual(saved.queue, [newer.id, q.id]);
 });

@@ -26,6 +26,21 @@ import { resolveBinary } from '../utils/dependencies.js';
 import { availableName, directoryNames, fetchedTorrent, hasRoute, inferType, isMediaPage, transfer } from './transfer.js';
 import { bandwidthGate, type GateLease } from './bandwidth.js';
 import { describeNetworkFailure, networkFailure, type NetworkFailure } from '../utils/network-failure.js';
+import { toolEnv } from '../utils/children.js';
+import { credentialStore, newProxyKey, validProxyKey } from './credentials.js';
+import { HIDDEN, ProxyAddressError, publicProxy, redactText, rememberLogin, splitProxy, withLogin, type ProxyLogin } from '../utils/redact.js';
+import { leaseProxy, routeProxy, type ToolProxy } from './tool-options.js';
+import type { FetchRoute } from './routed-fetch.js';
+
+/** Where the person turns the Tor default on or off, for messages. */
+export const TOR_SETTING = 'Settings › Privacy › "Use Tor for new downloads"';
+
+/**
+ * A download FLUX will not add or start because its route cannot be kept: a torrent with Tor or a
+ * proxy, a proxy address it cannot use, a proxy login that is gone. It is never started without
+ * the route instead.
+ */
+export class RouteRefusal extends Error {}
 
 const execFileAsync = promisify(execFile);
 const logClock = new Intl.DateTimeFormat('en-GB', { timeStyle: 'medium', hour12: false });
@@ -89,7 +104,11 @@ const STATE_FILE = join(STATE_DIR, 'state.json');
 // for the network when the file was saved, in the order they started), and per transfer the
 // waiting fields. Older files load with a 30-minute wait and resumeOnLaunch off, which keeps how
 // they started; without `active`, only transfers saved as running (after a crash) count as active.
-const STATE_VERSION = 5;
+// 6: a job's `proxy` is the address only; its login moved to the credential store, named by
+// `proxyCredential` (docs/NETWORK_PRIVACY.md). Logins in older files move at load, on every load
+// until the store has saved them, and the backup copy is rewritten without them. Torrents created
+// from now on store `useTor: false` (direct), which older engines read as before.
+const STATE_VERSION = 6;
 const PROGRESS_SAVE_MS = 15000;
 // Seconds between checks while a transfer waits for its network; the last step repeats.
 const NETWORK_BACKOFF_S = [5, 10, 20, 40, 60];
@@ -234,14 +253,111 @@ class DownloadManager {
   private highThroughput = true;
   private uploadLimit: string = env('MAX_UPLOAD') || '1K';
   private speedLimitBps = 0; // 0 = unlimited
-  // socks5h: names resolve through Tor, so DNS lookups do not leak outside it.
+  // socks5h: names resolve through Tor, so DNS lookups do not leak outside it. FLUX_TOR_PROXY can
+  // carry a login (for Tor's stream isolation): it stays in memory. Jobs, the API and logs get the
+  // address only (torPublic), and routeOf() puts the login back for the tools.
   private torProxy = env('TOR_PROXY') || 'socks5h://127.0.0.1:9050';
+  private readonly torPublic = publicProxy(this.torProxy) || this.torProxy;
+  /**
+   * Saved proxies (login included) whose login the credential store could not take at load, by
+   * job id. They stay in state.json as they were, and FLUX tries again at the next start; the job
+   * itself, and so the API and the socket, has the address only.
+   */
+  private unmovedLogins = new Map<string, string>();
+  /** state.json.bak still holds proxy logins moved out of state.json: rewrite it after the next save. */
+  private staleBackup = false;
   // Settings chosen in the app and saved with the queue. A variable in `fixed` overrides one.
   private stored: EngineSettings = { ...settingDefaults };
   private readonly fixed = fixedSettings();
 
+  /** The Tor proxy's address, without any login. */
   getTorProxy(): string {
-    return this.torProxy;
+    return this.torPublic;
+  }
+
+  /**
+   * The route of one of the engine's own requests (a feed check, the torrent search, a source
+   * lookup, an extractor update): Tor when `useTor` is true or, when it is not given, when Tor is
+   * the default for new downloads (TOR_SETTING). Undefined means direct. The route carries the
+   * full Tor proxy, login included, for curl's standard input only.
+   */
+  lookupRoute(useTor?: boolean, chosen = 'the Tor choice for this request'): FetchRoute | undefined {
+    if (!(useTor ?? this.settings().torDefault)) return undefined;
+    return { proxy: this.torProxy, label: 'Tor', setting: useTor === undefined ? TOR_SETTING : chosen, address: 'FLUX_TOR_PROXY' };
+  }
+
+  /**
+   * The proxy for a lookup outside a transfer (New download's source check, the video search),
+   * as the tools take it: `proxy` when the caller gave one, otherwise Tor per lookupRoute(). For
+   * yt-dlp (`extractor`), a route other than a plain http:// proxy without a login goes through
+   * the gate, as media transfers do (carryRoute), so neither FFmpeg nor yt-dlp's JavaScript
+   * runtime gets a SOCKS route it would ignore, or the person's login in its environment.
+   * Throws RouteRefusal if the route cannot be kept. Call close() when the lookup ends.
+   */
+  async lookupProxy(
+    options: { proxy?: string; useTor?: boolean; extractor?: boolean },
+  ): Promise<{ proxy?: ToolProxy; close: () => void }> {
+    const none = () => undefined;
+    const route = options.proxy || this.lookupRoute(options.useTor)?.proxy;
+    if (!route) return { close: none };
+    let parts: ReturnType<typeof splitProxy>;
+    try {
+      parts = splitProxy(route);
+    } catch (err) {
+      throw new RouteRefusal(
+        (err instanceof ProxyAddressError ? err.message : 'The proxy address is not valid.') +
+          ' FLUX did not look the source up rather than connect without the proxy.',
+      );
+    }
+    if (!options.extractor || (/^http:\/\//i.test(route) && !parts.login)) return { proxy: routeProxy(route), close: none };
+    const lease = await bandwidthGate.open('lookup-' + randomUUID(), { upstream: route, metered: false }).catch(() => undefined);
+    if (!lease)
+      throw new RouteRefusal(
+        'The video extractor cannot use this proxy, so FLUX did not look the source up rather than connect without it. ' +
+          'Use Tor, an HTTP proxy or a SOCKS5 proxy.',
+      );
+    return { proxy: leaseProxy(lease), close: () => lease.close() };
+  }
+
+  /**
+   * A transfer's route, login included, from memory: its proxy with the login from the credential
+   * store, or the full Tor proxy. Throws RouteRefusal if the login is gone, so the transfer never
+   * goes to the proxy without it, or around it.
+   */
+  private routeOf(download: Download): string | undefined {
+    if (!download.proxy) return undefined;
+    const unmoved = this.unmovedLogins.get(download.id);
+    if (unmoved) return unmoved;
+    if (download.useTor && download.proxy === this.torPublic) return this.torProxy;
+    if (!download.proxyCredential) return download.proxy;
+    const login = credentialStore.proxyLogin(download.proxyCredential);
+    if (!login)
+      throw new RouteRefusal(
+        "The login for this download's proxy is no longer stored, so FLUX did not start it: without the login " +
+          'the proxy would refuse it, and FLUX never connects directly instead. Add the download again with the proxy address and its login.',
+      );
+    return withLogin(download.proxy, { user: login.username, pass: login.password });
+  }
+
+  /** The stored key of a proxy login, reusing the key of a job with the same proxy and login. */
+  private proxyKeyFor(address: string, login: ProxyLogin): { key: string; saved?: Promise<void> } {
+    for (const other of this.downloads.values()) {
+      if (other.proxy !== address || !other.proxyCredential) continue;
+      const stored = credentialStore.proxyLogin(other.proxyCredential);
+      if (stored && stored.username === login.user && stored.password === login.pass) return { key: other.proxyCredential };
+    }
+    const key = newProxyKey();
+    return { key, saved: credentialStore.setProxyLogin(key, { username: login.user, password: login.pass }) };
+  }
+
+  /** Drops proxy logins no job names any more. */
+  private async releaseProxyLogins(keys?: string[]) {
+    const used = new Set([...this.downloads.values()].map((d) => d.proxyCredential).filter(Boolean));
+    for (const key of keys ?? credentialStore.proxyKeys())
+      if (!used.has(key))
+        await credentialStore.removeProxyLogin(key).catch((err: Error) =>
+          logger.warn({ error: redactText(err.message) }, 'Could not remove an unused proxy login'),
+        );
   }
 
   /** The settings in effect. */
@@ -276,7 +392,8 @@ class DownloadManager {
 
   private appendLog(id: string, chunk: string) {
     const buf = this.logs.get(id) || [];
-    for (const line of stripVTControlCharacters(chunk).split('\n')) {
+    // Tool output can echo a proxy URL or a login: the job log (API, export) never keeps one.
+    for (const line of redactText(stripVTControlCharacters(chunk)).split('\n')) {
       if (line.trim()) buf.push('[' + logClock.format(Date.now()) + '] ' + line.trimEnd());
     }
     while (buf.length > DownloadManager.MAX_LOG_LINES) buf.shift();
@@ -288,7 +405,7 @@ class DownloadManager {
   }
 
   checkTor(): Promise<boolean> {
-    return probeTcp(this.torProxy);
+    return probeTcp(this.torPublic);
   }
 
   private magnetInfoHash(url: string): string | null {
@@ -331,6 +448,13 @@ class DownloadManager {
   start(): Promise<void> {
     if (this.started) return this.ready;
     this.started = true;
+    // A Tor login in FLUX_TOR_PROXY is removed from anything a tool prints.
+    try {
+      const { login } = splitProxy(this.torProxy);
+      if (login) rememberLogin(login.user, login.pass);
+    } catch {
+      /* not a URL: a routed request says so when it is refused */
+    }
     void this.ensureDownloadDir();
     void this.loadState().finally(this.begin);
     this.startQueueProcessor();
@@ -339,9 +463,12 @@ class DownloadManager {
   }
 
   private async loadState() {
+    // Proxy logins live in the credential store, so it loads first: no saved transfer resumes
+    // before the logins it needs (and the site logins) are there.
+    await credentialStore.start();
     try {
       const parsed = await readJsonState<any>(STATE_FILE, (details, message) => logger.error(details, message));
-      if (!parsed) return;
+      if (!parsed) return void (await this.releaseProxyLogins());
       if (typeof parsed.version === 'number' && parsed.version > STATE_VERSION)
         logger.warn({ version: parsed.version }, 'The queue was saved by a newer FLUX; unknown fields are dropped on save');
       this.stored = storedSettings(parsed.settings);
@@ -369,8 +496,9 @@ class DownloadManager {
             delete d.cookiesFromBrowser;
             this.saveState();
           }
-          // Jobs saved with the old Tor default resolved names outside Tor.
-          if (d.useTor && d.proxy === 'socks5://127.0.0.1:9050') d.proxy = this.torProxy;
+          if (typeof d.proxy === 'string' && d.proxy) await this.moveProxyLogin(d);
+          else delete d.proxy;
+          if (d.proxyCredential !== undefined && !validProxyKey(d.proxyCredential)) delete d.proxyCredential;
           if (d.type === 'convert' && (d.status === 'converting' || d.status === 'paused')) {
             d.status = 'error'; d.eta = 'Interrupted';
             d.error = 'Export interrupted. Open the source in Media Studio to export again.';
@@ -424,6 +552,12 @@ class DownloadManager {
         if (wasActive.length) logger.info({ count: wasActive.length }, 'Resuming the transfers that were active');
         logger.info({ count: this.downloads.size }, 'Loaded persisted download state');
       }
+      if (this.unmovedLogins.size)
+        logger.error(
+          { count: this.unmovedLogins.size },
+          'Proxy logins could not be moved to the credential store; they stay in state.json and FLUX tries again at the next start',
+        );
+      await this.releaseProxyLogins();
     } catch (err: any) {
       if (err.code !== 'ENOENT') {
         logger.error({ err }, 'Failed to load download state');
@@ -431,6 +565,56 @@ class DownloadManager {
     } finally {
       this.loaded = true;
     }
+  }
+
+  /**
+   * Version 6: a saved job's proxy keeps its address; a login in it moves to the credential store.
+   * The job keeps the login until the store has saved it, so a store that cannot save loses nothing.
+   */
+  private async moveProxyLogin(d: Download) {
+    const proxy = d.proxy!;
+    // Tor jobs: the login, if any, comes from FLUX_TOR_PROXY when they run. Jobs saved with the old
+    // Tor default (socks5://) resolved names outside Tor.
+    if (d.useTor && (proxy === this.torProxy || proxy === 'socks5://127.0.0.1:9050')) {
+      if (proxy !== this.torPublic) {
+        d.proxy = this.torPublic;
+        if (proxy === this.torProxy) this.staleBackup = true;
+        this.saveState();
+      }
+      return;
+    }
+    let parts: ReturnType<typeof splitProxy>;
+    try {
+      parts = splitProxy(proxy);
+    } catch {
+      // Not an address FLUX can use: the transfer says so if it starts. Nothing in it that looks
+      // like a login is kept.
+      // A login in a malformed address is whatever comes before its last @.
+      let hidden = redactText(proxy);
+      if (hidden.includes('@')) hidden = HIDDEN + hidden.slice(hidden.lastIndexOf('@'));
+      if (hidden !== proxy) {
+        d.proxy = hidden;
+        this.staleBackup = true;
+        this.saveState();
+      }
+      return;
+    }
+    if (!parts.login) return;
+    const { key, saved } = this.proxyKeyFor(parts.address, parts.login);
+    try {
+      await saved;
+    } catch (err) {
+      credentialStore.forgetProxyLogin(key);
+      this.unmovedLogins.set(d.id, proxy);
+      rememberLogin(parts.login.user, parts.login.pass);
+      d.proxy = parts.address;
+      logger.error({ id: d.id, error: redactText((err as Error).message) }, 'Could not move a proxy login to the credential store');
+      return;
+    }
+    d.proxy = parts.address;
+    d.proxyCredential = key;
+    this.staleBackup = true;
+    this.saveState();
   }
 
   private saveState() {
@@ -451,7 +635,10 @@ class DownloadManager {
       const data = {
         version: STATE_VERSION,
         settings: this.stored,
-        downloads: this.getAll(),
+        // A login the store could not take stays where it was (moveProxyLogin).
+        downloads: this.unmovedLogins.size
+          ? this.getAll().map((d) => (this.unmovedLogins.has(d.id) ? { ...d, proxy: this.unmovedLogins.get(d.id) } : d))
+          : this.getAll(),
         queue: this.queue,
         active: this.quitActive ?? this.activeOrder(),
         speedLimitBps: this.speedLimitBps,
@@ -461,6 +648,16 @@ class DownloadManager {
       };
       await writeJsonDurably(STATE_FILE, data);
       this.savedAt = Date.now();
+      if (this.staleBackup) {
+        // The copy made at load still held the logins that moved to the credential store.
+        this.staleBackup = false;
+        await copyFile(STATE_FILE, STATE_FILE + '.bak')
+          .then(() => chmod(STATE_FILE + '.bak', 0o600))
+          .catch((err: Error) => {
+            this.staleBackup = true;
+            logger.warn({ error: err.message }, 'Could not rewrite the backup of the queue');
+          });
+      }
     } catch (err) {
       this.dirty = true;
       logger.error({ err }, 'Failed to save download state');
@@ -525,7 +722,9 @@ class DownloadManager {
     }
   }
 
-  async importTorrent(data: Buffer, filename: string) {
+  async importTorrent(data: Buffer, filename: string, useTor?: boolean) {
+    // Refused before anything is written or read when the route rules it out.
+    this.torrentRoute({ useTor });
     const id = randomUUID();
     const path = torrentFile(id);
     await mkdir(dirname(path), { recursive: true });
@@ -533,7 +732,7 @@ class DownloadManager {
     try {
       const bin = await resolveBinary('aria2c');
       const { stdout } = await execFileAsync(bin, ['--no-conf', '--show-files', '--', path], {
-        env: { ...process.env, LC_ALL: 'C' },
+        env: toolEnv({ ...process.env, LC_ALL: 'C' }),
         maxBuffer: 16 * 1024 * 1024,
         timeout: 10000,
       }).catch(() => {
@@ -546,7 +745,7 @@ class DownloadManager {
         await unlink(path);
         return { download: duplicate, duplicate: true };
       }
-      const download = this.create({ url: magnet, type: 'torrent', filename }, id);
+      const download = this.create({ url: magnet, type: 'torrent', filename, useTor }, id);
       return { download, duplicate: false };
     } catch (err) {
       await unlink(path).catch(() => {});
@@ -567,15 +766,27 @@ class DownloadManager {
         ? 'magnet'
         : input.type || (customizeMedia ? 'youtube' : inferType(url));
     const torrentType = type === 'torrent' || type === 'magnet';
-    // An explicit choice wins; the default covers downloads that do not say (the extension, the
-    // CLI). Torrents never take the default: aria2 cannot carry peer traffic through Tor.
-    const tor = input.useTor ?? (!torrentType && this.settings().torDefault);
-    if (torrentType && (tor || /^socks/i.test(input.proxy || '')))
-      throw new Error(
-        tor
-          ? 'Torrents cannot go through Tor: peer traffic would leave Tor. Turn Tor off for this download.'
-          : 'Torrents cannot use a SOCKS proxy: aria2 does not route peer traffic through one.',
-      );
+    if (torrentType) this.torrentRoute(input);
+    // The proxy's address and its login part here: the job, the API and state.json get the address.
+    let route: ReturnType<typeof splitProxy> | undefined;
+    try {
+      route = input.proxy ? splitProxy(input.proxy) : undefined;
+    } catch (err) {
+      throw new RouteRefusal(err instanceof ProxyAddressError ? err.message : 'The proxy address is not valid.');
+    }
+    let proxyCredential: string | undefined;
+    if (input.proxyCredential !== undefined) {
+      // Download again: the login of an existing job, which stays in the store.
+      const owner = route && !route.login && validProxyKey(input.proxyCredential)
+        ? [...this.downloads.values()].find((d) => d.proxyCredential === input.proxyCredential && d.proxy === route!.address)
+        : undefined;
+      if (!owner || !credentialStore.proxyLogin(input.proxyCredential))
+        throw new RouteRefusal('That proxy login is no longer stored. Enter the proxy address with its login again.');
+      proxyCredential = input.proxyCredential;
+    }
+    // An explicit choice wins; the Tor default covers downloads that say neither Tor nor a proxy
+    // (the extension, the CLI, a feed).
+    const tor = input.useTor ?? (!route && this.settings().torDefault);
     let name =
       input.filename ||
       (type === 'youtube' ? 'Reading video title' : undefined) ||
@@ -630,10 +841,21 @@ class DownloadManager {
       ),
       referer: input.referer,
       userAgent: input.userAgent,
-      useTor: tor || undefined,
-      proxy: input.proxy || (tor ? this.torProxy : undefined),
+      // A torrent stores its direct route, so a later Download again or a changed default cannot
+      // turn it into something it was not.
+      useTor: tor || (torrentType ? false : undefined),
+      proxy: route?.address || (tor ? this.torPublic : undefined),
+      proxyCredential,
       seedTime: input.seedTime,
     };
+    if (route?.login) {
+      const { key, saved } = this.proxyKeyFor(route.address, route.login);
+      download.proxyCredential = key;
+      // The login works at once (it is in memory); state.json names only its key.
+      saved?.catch((err: Error) =>
+        logger.error({ id, error: redactText(err.message) }, 'Could not save a proxy login; it lasts until the engine stops'),
+      );
+    }
 
     this.downloads.set(id, download);
     this.appendLog(id, 'Added to the download queue.');
@@ -643,6 +865,30 @@ class DownloadManager {
     this.broadcast(download, true);
     this.saveState();
     return download;
+  }
+
+  /**
+   * Torrents cannot keep a route: aria2 can send tracker requests through a proxy, but BitTorrent
+   * peer traffic (TCP, uTP, DHT) always goes out directly. A torrent with Tor or a proxy is
+   * refused, never started direct; so is one that does not say when Tor is the default. Only an
+   * explicit direct choice (`useTor: false`) is downloaded.
+   */
+  private torrentRoute(input: Pick<DownloadCreateInput, 'useTor' | 'proxy' | 'proxyCredential'>) {
+    if (input.proxy || input.proxyCredential)
+      throw new RouteRefusal(
+        'Torrents cannot use a proxy: BitTorrent peer traffic does not go through one, so part of the download would connect directly. ' +
+          'FLUX did not add it. Remove the proxy to download this torrent directly.',
+      );
+    if (input.useTor === true)
+      throw new RouteRefusal(
+        'Torrents cannot go through Tor: peer traffic would leave Tor and connect directly. FLUX did not add it. ' +
+          'Choose a direct connection for this download to download it without Tor.',
+      );
+    if (input.useTor === undefined && this.settings().torDefault)
+      throw new RouteRefusal(
+        'Tor is on for new downloads (' + TOR_SETTING + '), and torrents cannot go through Tor: peer traffic would connect directly. ' +
+          'FLUX did not add this torrent. Choose a direct connection for it, or turn that setting off.',
+      );
   }
 
   refreshBrowserContext(download: Download, input: DownloadCreateInput) {
@@ -689,10 +935,30 @@ class DownloadManager {
     let shared = false;
     let settled = '';
     try {
+      const torrent = download.type === 'torrent' || download.type === 'magnet';
+      // A torrent saved with a route by an older FLUX (an HTTP proxy for its trackers) would now
+      // connect directly: it is stopped instead, with the reason.
+      if (torrent && (download.proxy || download.useTor))
+        throw new RouteRefusal(
+          'This torrent was added with ' + (download.useTor ? 'Tor' : 'a proxy') + ', and torrents cannot keep one: ' +
+            'BitTorrent peer traffic would connect directly. FLUX did not start it. Add it again with a direct connection to download it.',
+        );
+      // The route with its login, in memory only. Throws if the login is gone.
+      const route = this.routeOf(download);
+      let routeTool: ToolProxy | undefined;
+      try {
+        routeTool = route ? routeProxy(route) : undefined;
+      } catch (err) {
+        throw new RouteRefusal(
+          (err instanceof ProxyAddressError ? err.message : 'The proxy address is not valid.') +
+            ' FLUX did not start this download rather than connect without its proxy.',
+        );
+      }
       const cookieFile = await sessionJar(download.url, this.sessions.get(download.id));
       if (cookieFile) cookieDir = dirname(cookieFile);
       if (download.discoverFilename && !download.outputPath) {
-        const info = await fileInfo(download, cookieFile, controller.signal).catch(() => null);
+        // curl takes the route and its login on standard input.
+        const info = await fileInfo(download, cookieFile, controller.signal, routeTool).catch(() => null);
         controller.signal.throwIfAborted();
         if (info) {
           download.discoverFilename = false;
@@ -730,12 +996,11 @@ class DownloadManager {
       download.category = category;
       // With the total limit on, web transfers share one budget through the engine's loopback gate.
       // Torrents cannot: BitTorrent peer traffic does not use HTTP proxies. They keep their own limit.
-      const torrent = download.type === 'torrent' || download.type === 'magnet';
       if (this.settings().totalLimit && !torrent) {
         bandwidthGate.setLimit(this.speedLimitBps);
         let why = 'Its proxy cannot be chained through the shared limit';
         lease = await bandwidthGate
-          .open(download.id, { upstream: download.proxy, ipv4: !!download.retries && !download.proxy })
+          .open(download.id, { upstream: route, ipv4: !!download.retries && !download.proxy })
           .catch((err: Error) => {
             why = 'The shared limit is unavailable (' + err.message + ')';
             return undefined;
@@ -745,7 +1010,7 @@ class DownloadManager {
         if (!lease && this.speedLimitBps) this.appendLog(download.id, why + ', so this transfer is limited on its own.');
       }
       if (!lease && download.type === 'youtube') {
-        lease = await this.carryRoute(download);
+        lease = await this.carryRoute(download, route);
         controller.signal.throwIfAborted();
       }
       const context = {
@@ -755,7 +1020,8 @@ class DownloadManager {
         signal: controller.signal,
         cookieFile,
         limit: shared ? 0 : (download.torrentDownloadLimit ?? this.speedLimitBps),
-        gate: lease,
+        // The gate, or the route itself; the tools get it, login included, on standard input.
+        proxy: lease ? leaseProxy(lease) : routeTool,
         uploadLimit: download.torrentUploadLimit?.toString() ?? this.uploadLimit,
         highThroughput: this.highThroughput,
         ipv4: !!download.retries && !download.proxy,
@@ -807,10 +1073,10 @@ class DownloadManager {
         download.progress = download.downloaded = download.size = 0;
         this.appendLog(download.id, 'Found a media page or manifest. Starting the video extractor.');
         if (!lease) {
-          lease = await this.carryRoute(download);
+          lease = await this.carryRoute(download, route);
           controller.signal.throwIfAborted();
         }
-        saved = await transfer({ ...context, path: download.outputPath, gate: lease });
+        saved = await transfer({ ...context, path: download.outputPath, proxy: lease ? leaseProxy(lease) : routeTool });
       }
       const stagedVideo = download.type === 'youtube' && download.mediaTemplate === 3;
       if (stagedVideo || (download.type === 'http' && download.discoverFilename)) {
@@ -869,21 +1135,24 @@ class DownloadManager {
       }
     } catch (err: any) {
       if (controller.signal.aborted) return;
-      let reason: string = err.cause?.message || err.message || 'Transfer failed';
+      // Tool messages can echo a proxy URL or a login; the stored error and the log never keep one.
+      let reason: string = redactText(err.cause?.message || err.message || 'Transfer failed');
+      const refused = err instanceof RouteRefusal;
       // Through the shared limit a tool sees only the gate's 502; the gate knows what failed.
       const gateFailure = lease?.failure();
-      if (gateFailure && /\b502\b|Bad Gateway|Proxy connection failed/i.test(reason)) reason += ' (' + gateFailure + ')';
+      if (gateFailure && /\b502\b|Bad Gateway|Proxy connection failed/i.test(reason)) reason += ' (' + redactText(gateFailure) + ')';
       this.appendLog(download.id, reason);
       const geo = /geo.restrict|not available in your country/i.test(reason);
-      if (geo && !download.proxy && !this.torRetried.has(download.id) && (await this.checkTor())) {
+      if (!refused && geo && !download.proxy && download.useTor !== false && !this.torRetried.has(download.id) && (await this.checkTor())) {
         if (controller.signal.aborted) return;
         this.torRetried.add(download.id);
-        download.proxy = this.torProxy;
+        download.proxy = this.torPublic;
         download.useTor = true;
         this.scheduleRetry(download, reason, 1000);
       } else if (!controller.signal.aborted) {
-        const network = permanent.test(reason) ? undefined : networkFailure(reason);
-        if (!permanent.test(reason) && !download.waiting && (download.retries || 0) < this.settings().maxRetries) {
+        const final = refused || permanent.test(reason);
+        const network = final ? undefined : networkFailure(reason);
+        if (!final && !download.waiting && (download.retries || 0) < this.settings().maxRetries) {
           download.retries = (download.retries || 0) + 1;
           this.scheduleRetry(download, reason, Math.min(30000, 2000 * 2 ** (download.retries - 1)));
           if (timeout.test(reason) && download.type === 'youtube' && !download.proxy)
@@ -914,9 +1183,12 @@ class DownloadManager {
    * every tool can use. It does not hold the transfer back. A route the gate cannot chain stops the
    * transfer rather than letting part of it go around the route.
    */
-  private async carryRoute(download: Download): Promise<GateLease | undefined> {
-    if (!download.proxy || /^http:\/\//i.test(download.proxy)) return undefined;
-    const lease = await bandwidthGate.open(download.id, { upstream: download.proxy, metered: false }).catch(() => undefined);
+  private async carryRoute(download: Download, route: string | undefined): Promise<GateLease | undefined> {
+    // A plain http:// proxy without a login reaches FFmpeg as it is. One with a login goes through
+    // the gate too: yt-dlp hands its proxy to FFmpeg (and to its JavaScript runtime) in their
+    // environment, so the tools see only the gate's one-transfer login, never the person's.
+    if (!route || (/^http:\/\//i.test(route) && !splitProxy(route).login)) return undefined;
+    const lease = await bandwidthGate.open(download.id, { upstream: route, metered: false }).catch(() => undefined);
     if (lease) return lease;
     throw new Error(
       'This proxy is not supported for media downloads: FLUX cannot pass it to every tool a media source may need, ' +
@@ -1307,6 +1579,9 @@ class DownloadManager {
       this.retryAt.delete(id);
       this.torRetried.delete(id);
       this.networkChecks.delete(id);
+      // Its proxy login goes with the last job that names it.
+      this.unmovedLogins.delete(id);
+      if (download.proxyCredential) await this.releaseProxyLogins([download.proxyCredential]);
       broadcastRemoved(id);
       this.saveState();
       return true;

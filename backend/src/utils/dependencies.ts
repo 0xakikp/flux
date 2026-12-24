@@ -6,7 +6,8 @@ import { join } from 'node:path';
 import os from 'node:os';
 import { promisify } from 'node:util';
 import { logger } from './logger.js';
-import { toolsHome } from './brand.js';
+import { env, toolsHome } from './brand.js';
+import { routedFetch, type FetchRoute } from '../services/routed-fetch.js';
 
 const exec = promisify(execFile);
 const BIN_DIR = join(toolsHome(), 'bin');
@@ -26,7 +27,10 @@ export async function fileExists(path: string): Promise<boolean> {
 }
 
 export function findSystemBinary(name: string): string | null {
-  const paths = ['/opt/homebrew/bin', '/usr/local/bin', '/usr/bin', join(os.homedir(), '.local', 'bin')];
+  // FLUX_TOOL_DIR, when set, is looked in first: a folder with the aria2c, curl, yt-dlp, FFmpeg and
+  // ffprobe to use (the privacy tests point it at tools that record what they are given).
+  const chosen = env('TOOL_DIR');
+  const paths = [...(chosen ? [chosen] : []), '/opt/homebrew/bin', '/usr/local/bin', '/usr/bin', join(os.homedir(), '.local', 'bin')];
   for (const dir of paths) if (existsSync(join(dir, name))) return join(dir, name);
   try {
     const path = execFileSync(process.platform === 'win32' ? 'where' : 'which', [name], {
@@ -60,15 +64,31 @@ async function preferredExtractor() {
     : system;
 }
 
-async function installRelease(current?: string) {
+/**
+ * Installs the latest yt-dlp release if it is newer than `current`. Both requests (GitHub's API,
+ * then the release file) take `route` (Tor or a proxy) through curl, or are refused if it cannot
+ * be used; they never go directly when a route is given.
+ */
+async function installRelease(current?: string, route?: FetchRoute) {
   const api = 'https://api.github.com/repos/yt-dlp/yt-dlp/releases/latest';
-  const release = await fetch(api, { signal: AbortSignal.timeout(15000) });
-  if (!release.ok)
+  const release = await routedFetch(api, {
+    route,
+    timeoutMs: 15000,
+    maxBytes: 4 * 1024 * 1024,
+    maxRedirects: 3,
+    headers: { Accept: 'application/vnd.github+json' },
+    what: 'The yt-dlp release check',
+  });
+  if (release.status !== 200)
     throw new Error('Cannot check the official yt-dlp release (HTTP ' + release.status + ').');
-  const { tag_name, assets } = (await release.json()) as {
-    tag_name: string;
-    assets: { name: string; digest: string; size: number }[];
-  };
+  let parsed: { tag_name: string; assets: { name: string; digest: string; size: number }[] };
+  try {
+    parsed = JSON.parse(release.body.toString('utf8'));
+  } catch {
+    throw new Error('Cannot read the official yt-dlp release.');
+  }
+  const { tag_name, assets } = parsed;
+  if (!Array.isArray(assets)) throw new Error('Cannot read the official yt-dlp release.');
   if (!dateVersion.test(tag_name)) throw new Error('Unexpected yt-dlp release version.');
   if (
     current &&
@@ -84,14 +104,16 @@ async function installRelease(current?: string) {
   const asset = assets.find((a) => a.name === name);
   if (!asset || !/^sha256:[0-9a-f]{64}$/.test(asset.digest) || asset.size > 128 * 1024 * 1024)
     throw new Error('No verifiable yt-dlp release is available for this system.');
-  const response = await fetch(
-    'https://github.com/yt-dlp/yt-dlp/releases/download/' + tag_name + '/' + name,
-    {
-      signal: AbortSignal.timeout(120000),
-    },
-  );
-  if (!response.ok) throw new Error('Cannot download yt-dlp (HTTP ' + response.status + ').');
-  const binary = Buffer.from(await response.arrayBuffer());
+  const response = await routedFetch('https://github.com/yt-dlp/yt-dlp/releases/download/' + tag_name + '/' + name, {
+    route,
+    timeoutMs: 120000,
+    maxBytes: asset.size,
+    // GitHub sends release files from another host.
+    maxRedirects: 5,
+    what: 'The yt-dlp download',
+  });
+  if (response.status !== 200) throw new Error('Cannot download yt-dlp (HTTP ' + response.status + ').');
+  const binary = response.body;
   if (
     binary.length !== asset.size ||
     'sha256:' + createHash('sha256').update(binary).digest('hex') !== asset.digest
@@ -112,12 +134,13 @@ async function installRelease(current?: string) {
 }
 
 // Concurrent transfers share a checked, atomically installed release. Keep working system tools available.
-export async function updateExtractor(current?: string, forceCheck = false) {
+// `route`: Tor or a proxy the update must go through (a routed transfer's own, or the Tor default).
+export async function updateExtractor(current?: string, forceCheck = false, route?: FetchRoute) {
   if (update) return update;
   if (current && !forceCheck && Date.now() - lastCheck < 10 * 60 * 1000)
     return { path: (await extractor) || current, installed: false };
   lastCheck = Date.now();
-  update = installRelease(current);
+  update = installRelease(current, route);
   try {
     const result = await update;
     extractor = Promise.resolve(result.path);
@@ -176,8 +199,8 @@ export function toolVersions() {
   return tools;
 }
 
-export async function checkExtractorUpdate() {
+export async function checkExtractorUpdate(route?: FetchRoute) {
   const current = await preferredExtractor();
-  const result = await updateExtractor(current || undefined, true);
+  const result = await updateExtractor(current || undefined, true, route);
   return { version: await version(result.path), installed: result.installed };
 }

@@ -2,13 +2,15 @@ import chalk from 'chalk';
 import { api } from '../client.js';
 import { header, box } from '../styles.js';
 
-export async function searchTorrentsCLI(query: string): Promise<void> {
+/** `useTor`: through Tor (true) or directly (false); left out, the Tor default decides. */
+export async function searchTorrentsCLI(query: string, useTor?: boolean): Promise<void> {
   console.log();
   console.log(header(`Torrent Search: "${query}"`));
   console.log(chalk.gray('Querying public torrent trackers...'));
   console.log();
 
-  const data = await api(`/api/v1/torrents/search?q=${encodeURIComponent(query)}`);
+  const route = useTor === undefined ? '' : '&useTor=' + useTor;
+  const data = await api(`/api/v1/torrents/search?q=${encodeURIComponent(query)}${route}`);
   const results = data.results || [];
 
   if (results.length === 0) {
