@@ -78,7 +78,7 @@ Right-click a link and choose **Download with FLUX**, send the current tab from 
 
 ## Command line
 
-The terminal client is `flx`, with `fluxctrl` as a long alias. `kelex`, `kelex-cli` and `kelexd-cli` keep working for existing scripts. A bare `flux` is **not** installed by default, because Flux CD ships a `flux` command that manages Kubernetes clusters. `FLUX_LINK_FLUX=1 ./install.sh` adds it only if no other `flux` exists.
+The terminal client is `flx`, with `fluxctrl` as a long alias. `kelex`, `kelex-cli` and `kelexd-cli` keep working for existing scripts. A bare `flux` is **not** installed by default, because Flux CD ships a `flux` command that manages Kubernetes clusters. `FLUX_LINK_FLUX=1 ./install.sh` adds it only if no other `flux` exists. [docs/CLI_NAMING.md](docs/CLI_NAMING.md) explains the choice and the other `flux` commands it avoids.
 
 ```bash
 flx                                   # live dashboard with a command prompt

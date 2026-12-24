@@ -45,6 +45,8 @@ Every `KELEX_*` variable has a `FLUX_*` equivalent. `FLUX_*` wins, and `KELEX_*`
 | App bundle name | `FLUX Desktop.app` (was `Kelex.app`) | `FLUX.app` collides with f.lux's `Flux.app` on case-insensitive volumes |
 | Window title, menus | "FLUX" | |
 | Cargo package and binary | `flux-desktop` | Open question: Hactor00/Flux uses the same Linux launcher name (`BRAND_AVAILABILITY.md` §2.4) |
+| Installer publisher (Windows Manufacturer, Debian Maintainer) | Not set, so Tauri uses the identifier's second part: `kelex` | Owner decision: set `bundle.publisher` (see [`verification/REBRAND.md`](verification/REBRAND.md#installer)) |
+| Windows installers | Named from `productName`, so the install folder, Start menu entry and default MSI upgrade code differ from a Kelex build's | Not validated: no Windows build has been made. If Kelex was ever installed from an MSI, set `bundle.windows.wix.upgradeCode` to Kelex's before shipping one |
 
 #### Why the bundle identifier stays
 
@@ -84,7 +86,9 @@ The old keys are left in place, so going back to 2.x keeps its layout.
 | `kelex`, `kelex-cli`, `kelexd-cli` | Still work. On an interactive terminal they print one line pointing to `flx`. |
 | `flux` | Not linked by default (Flux CD ships a `flux` command that manages Kubernetes clusters). `FLUX_LINK_FLUX=1 ./install.sh` adds it only if no other `flux` exists. |
 
-The installer never overwrites a command that belongs to another tool. The uninstaller removes only links that point into this folder, and stops a process on port 3001 only if it identifies itself as the FLUX Engine.
+The installer never overwrites a command that belongs to another tool. The uninstaller removes only links that point into this folder, and stops a process on port 3001 only if it identifies itself as the FLUX Engine. Why the command is `flx`, with the evidence and what adopting `flux` would take: [`CLI_NAMING.md`](CLI_NAMING.md).
+
+`KELEX_PORT` and `KELEX_HOST` still choose the engine the CLI talks to, below `FLUX_PORT`, `FLUX_HOST` and the `--port` and `--host` options. When the CLI has to start the engine, it starts it on that port.
 
 ### Packages
 
@@ -92,10 +96,10 @@ npm packages are `flux-app` (root, private), `flux-engine` (private), `flux-desk
 
 ## Upgrading an existing Kelex installation
 
-1. **Desktop app.** Install `FLUX Desktop.app`, then move `Kelex.app` to the Trash. Both share a bundle identifier, so keeping both confuses Launch Services. Your queue, history, layout, theme, credentials and RSS rules carry over: the engine finds `~/kelex-downloads/.kelex`, and the WebView storage is keyed by the unchanged identifier.
+1. **Desktop app.** Install `FLUX Desktop.app`, then move the old `Kelex.app` to the Trash. First check that it is the Kelex download manager: another app can have the same name, and only this one has the identifier `com.kelex.downloadengine` (`plutil -extract CFBundleIdentifier raw /Applications/Kelex.app/Contents/Info.plist`). FLUX Desktop has the same identifier, so keeping both confuses Launch Services. Your queue, history, layout, theme, credentials and RSS rules carry over: the engine finds `~/kelex-downloads/.kelex`, and the WebView storage is keyed by the unchanged identifier.
 2. **Browser extension.** Loaded unpacked from the repository folder, so it updates with the repository: reload it on `chrome://extensions`, open it once and choose **Connect to FLUX**, then allow the code in FLUX. The 3.0 engine requires a token on every request, so an extension that is not reloaded and paired cannot send links.
 3. **CLI.** Run `./install.sh` again to add `flx`. Existing `kelex` links keep working. An engine started by an older CLI does not use tokens: stop it (`flx server stop`) so FLUX can start the current one. The app refuses to connect to it and says so.
-4. **What the 3.0 engine changes on first start.** Nothing is moved or rewritten. It creates `engine-token` (and `clients.json` once a browser pairs) in `~/.kelex`, or in `~/.flux` on a new install. It makes the state folder and its files owner-only (0700 and 0600), and keeps a `.bak` copy of each state file as the last good version. The first save writes `state.json` as version 3, which adds a `settings` entry holding the defaults and a `queue` entry with the queue's order; the queue, history and limits stay as they were (`settings.test.mjs` checks this on a synthetic version 1 file). An older engine ignores those entries and drops them when it next saves, so after a downgrade the settings return to their defaults and the queue to its older order.
+4. **What the 3.0 engine changes on first start.** Nothing is moved or rewritten. It creates `engine-token` (and `clients.json` once a browser pairs) in `~/.kelex`, or in `~/.flux` on a new install. It makes the state folder and its files owner-only (0700 and 0600), and keeps a `.bak` copy of each state file as the last good version. The first save writes `state.json` as version 5, which adds a `settings` entry holding the defaults, a `queue` entry with the queue's order and an `active` list of running transfers; the queue, history and limits stay as they were (`settings.test.mjs` checks this on a synthetic version 1 file). An older engine ignores those entries and drops them when it next saves, so after a downgrade the settings return to their defaults and the queue to its older order.
 5. **Renaming the repository folder.** Not required. If you do rename the local folder (for example to `~/flux`), the unpacked extension gets a new ID (Chrome derives it from the path). Load it again from the new path; its popup settings start fresh. Also re-run `./install.sh`, because the CLI links point to the old path.
 
 ## Verification
@@ -108,6 +112,10 @@ npm packages are `flux-app` (root, private), `flux-engine` (private), `flux-desk
   - `/health` reports `service: "kelex"` and `product: "flux"`.
 - `desktop/test/extension-handoff.test.mjs` checks that the handshake accepts `flux` and `kelex` and rejects other services.
 - `frontend/test/layout-model.test.ts` covers the storage key chain, including keeping customised v1 layouts.
+- `backend/test/brand-migration.test.mjs` also covers, since the verification of 2026-12-24 ([`verification/REBRAND.md`](verification/REBRAND.md)):
+  - a whole Kelex 2.3 home (`~/.kelex` and `~/kelex-downloads/.kelex`, the 2.3.5 state shape, a paused video's `.kelex-` partial file) started the way 2.x started it: nothing moves, the token goes into `~/.kelex`, the `kelex` command with only `KELEX_PORT` lists the queue, `KELEX_MAX_RETRIES` fixes its setting, and a setting saved by FLUX stays in `.kelex/state.json` across a restart;
+  - an engine the CLI starts gets the port the CLI waits on, from `FLUX_PORT`, `KELEX_PORT` or `--port`;
+  - no manifest, lockfile or installer default claims a bare `flux`.
 - `backend/test/version.test.mjs` keeps every package version in step.
 - **Live check on 2026-12-24:** an isolated engine (port 3101, scratch download folder) whose state was written by Kelex 2.3 restarted on FLUX 3.0 code. All 12 transfers (8 completed, 3 paused, 1 failed) were listed afterwards, `.kelex` was used in place, and no `.flux` folder was created.
 
