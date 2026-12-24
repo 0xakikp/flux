@@ -145,7 +145,7 @@ export interface SystemInfo {
   disk: { total: number; free: number } | null;
 }
 /** Engine settings an environment variable can fix (the Settings page shows them as fixed). */
-export type FixableSetting = 'maxConcurrent' | 'maxRetries' | 'torDefault';
+export type FixableSetting = 'maxConcurrent' | 'maxRetries' | 'torDefault' | 'totalLimit';
 /** What /system/config reports. Fields an older engine does not send stay undefined. */
 export interface Config {
   downloadDir: string;
@@ -155,6 +155,8 @@ export interface Config {
   maxConcurrent?: number;
   maxRetries?: number;
   torDefault?: boolean;
+  /** The download limit is one total shared by all web downloads (engines from 3.0.1 on). */
+  totalLimit?: boolean;
   torProxy?: string;
   /** Settings set by an environment variable, with the variable's name. */
   fixed?: Partial<Record<FixableSetting, string>>;

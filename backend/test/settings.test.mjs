@@ -81,10 +81,11 @@ test('variables fix settings and win over stored values; empty or invalid ones d
     maxRetries: { value: 7, variable: 'FLUX_MAX_RETRIES' },
     maxConcurrent: { value: 50, variable: 'MAX_CONCURRENT' },
   });
-  assert.deepEqual(effectiveSettings({ maxConcurrent: 2, maxRetries: 1, torDefault: true }, fixed), {
+  assert.deepEqual(effectiveSettings({ maxConcurrent: 2, maxRetries: 1, torDefault: true, totalLimit: false }, fixed), {
     maxConcurrent: 50,
     maxRetries: 7,
     torDefault: true,
+    totalLimit: false,
   });
   assert.deepEqual(fixedSettings({ FLUX_MAX_CONCURRENT: 'many', KELEX_TOR_DEFAULT: 'false' }), {
     torDefault: { value: false, variable: 'KELEX_TOR_DEFAULT' },
@@ -142,10 +143,10 @@ test('a version 1 state file keeps its queue and limits and gains default settin
   assert.equal(saved.body.limitBps, 1572864);
   const written = await until(
     async () => JSON.parse(await readFile(state, 'utf8')),
-    (s) => s.version === 3,
-    'State was not saved as version 3',
+    (s) => s.version === 4,
+    'State was not saved as version 4',
   );
-  assert.deepEqual(written.settings, { maxConcurrent: 2, maxRetries: 0, torDefault: true });
+  assert.deepEqual(written.settings, { maxConcurrent: 2, maxRetries: 0, torDefault: true, totalLimit: false });
   assert.equal(written.downloads[0].id, paused.id);
   assert.equal(written.uploadLimit, '2K');
 
@@ -176,7 +177,7 @@ test('a variable fixes its setting; the stored choice survives for when it is re
     (s) => s.settings?.torDefault === true,
     'State was not saved',
   );
-  assert.deepEqual(written.settings, { maxConcurrent: 4, maxRetries: 1, torDefault: true });
+  assert.deepEqual(written.settings, { maxConcurrent: 4, maxRetries: 1, torDefault: true, totalLimit: false });
 });
 
 test('concurrency and the Tor default apply while the engine runs', async (t) => {
