@@ -82,7 +82,7 @@ function printHelp(): void {
     ['creds list', 'List saved site credentials'],
     ['creds set <domain> <user> <pass>', 'Save credentials for a domain'],
     ['creds remove <domain>', 'Remove saved credentials'],
-    ['limit <speed>', 'Set speed limit (e.g. 5M, 500K, or off)'],
+    ['limit <speed>', 'Download limit per transfer (e.g. 5M, 500K, or off)'],
     ['theme [name]', 'Switch UI theme (cyber, dracula, matrix, nord, sunset)'],
     ['extension install', 'Auto-load extension in Brave/Chrome/Edge'],
     ['list / ls', 'List all queued/completed downloads'],

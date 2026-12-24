@@ -8,7 +8,7 @@ Open problems in FLUX 3.0 development builds, newest first. Each links to the au
 | --- | --- | --- |
 | Site passwords for video sites are stored unencrypted, in an owner-only file | Readable by anything running as your account | Planned: Keychain storage |
 | Pairing trusts the engine that answers when the extension pairs | A program squatting on port 3001 while FLUX is closed could pose as FLUX during pairing | Pair while FLUX is open; allow only codes you started |
-| Speed limits apply per transfer; changes do not reach running transfers | Limits behave differently from what the CLI describes | Planned (needs aria2 RPC) |
+| Download limits apply per transfer, and a change reaches a running transfer only when it is paused and resumed | With several transfers running, the total can exceed the limit. Settings, `flx limit` and the engine's reply say so | Planned (needs aria2 RPC) |
 
 ## Desktop and interface
 
