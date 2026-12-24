@@ -10,7 +10,7 @@ import http from 'node:http';
 import { spawn } from 'node:child_process';
 import { once } from 'node:events';
 import { existsSync } from 'node:fs';
-import { mkdir, readFile, readdir, writeFile } from 'node:fs/promises';
+import { mkdir, mkdtemp, readFile, readdir, rm, writeFile } from 'node:fs/promises';
 import { join } from 'node:path';
 import { setTimeout as delay } from 'node:timers/promises';
 import { scratchDir } from './scratch.mjs';
@@ -163,7 +163,10 @@ test('a rollback onto an unreadable file changes nothing', async () => {
 async function fakeVault(dir, { stallSetFrom } = {}) {
   const data = new Map();
   const calls = [];
-  const path = join(dir, 'vault.sock');
+  // A socket path has at most 104 bytes on macOS. Under a long TMPDIR the socket goes in a short
+  // private folder of its own instead, removed when the vault closes.
+  const own = Buffer.byteLength(join(dir, 'vault.sock')) > 100 ? await mkdtemp('/tmp/flux-vault-') : undefined;
+  const path = join(own ?? dir, 'vault.sock');
   const sockets = new Set();
   const server = net.createServer((socket) => {
     sockets.add(socket);
@@ -197,7 +200,7 @@ async function fakeVault(dir, { stallSetFrom } = {}) {
   // Hang up on the engine too, as the app does when it quits; otherwise close() waits for it.
   const close = () => {
     for (const socket of sockets) socket.destroy();
-    return new Promise((resolve) => server.close(resolve));
+    return new Promise((resolve) => server.close(resolve)).then(() => own && rm(own, { recursive: true, force: true }));
   };
   return { path, data, calls, close };
 }
