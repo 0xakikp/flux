@@ -57,14 +57,17 @@ FLUX is four programs that talk over loopback HTTP and one WebSocket:
 
 ## Interface (`frontend/`)
 
-React 19 and TypeScript, built by Vite. No router and no state library.
+React 19 and TypeScript, built by Vite. No router and no state library. The interface has one design, Direction D · Adaptive Flow (D-24); its design note is [`design/DIRECTION_D.md`](design/DIRECTION_D.md).
 
 | Module | Role |
 |---|---|
-| `main.tsx`, `App.tsx` | Shell: top bar, workspaces (Downloads, Media Studio, Settings), toolbar, queue, status bar, dialog host, keyboard handling |
+| `main.tsx`, `App.tsx` | Shell: title bar, sidebar, workspaces (Downloads, Media Studio, Settings), toolbar with the Flow and Table switch, queue, inspector, status bar, dialog host, keyboard handling |
+| `Sidebar.tsx` | Views and file types with counts; expanded, a rail of icons, or hidden, by choice or by window width |
+| `Pulse.tsx`, `pulseStore.ts` | The Pulse strip: the engine's total rate, the last 90 seconds as a line, counts, and the Monitor button for the charts |
+| `Flow.tsx`, `flowGroups.ts` | Flow: the queue grouped by what each transfer needs (in motion, needs attention, up next, finished), with folding groups; long queues render only the visible rows |
 | `downloads.ts`, `history.ts` | `useEngine()`: snapshot fetch, WebSocket with per-frame batching, system polling. Job types and formatting helpers. A snapshot keeps the speed histories progress messages brought |
 | `api.ts` | `request()` with deadlines and one response parser, token and media tickets, `jobPath()` |
-| `QueueTable.tsx`, `QueueRow.tsx`, `virtualRows.ts` | The queue: resizable columns, memoized rows, windowing above 120 rows |
+| `QueueTable.tsx`, `QueueRow.tsx`, `virtualRows.ts`, `sortModel.ts` | Table: sortable, movable and resizable columns, contextual cells, memoized rows, windowing above 120 rows |
 | `queueSelection.ts` | Selection mode, ranges (click and Shift+arrows), hidden selections |
 | `CommandPalette.tsx`, `commands.tsx`, `match.ts` | FLUX Command: the palette, its entries and ranking |
 | `nativeMenu.ts`, `menuModel.ts` | The macOS menu bar: chosen items in, enabled and checked items out |
@@ -72,13 +75,16 @@ React 19 and TypeScript, built by Vite. No router and no state library.
 | `capture.ts` | What a drop on Downloads offers: links from a URI list or text, `.torrent` files |
 | `announce.ts` | Screen reader announcements for finished and failed transfers |
 | `Tabs.tsx`, `tabModel.ts` | Tab lists with labelled panels and arrow keys, used wherever a set of views switches |
-| `TransferPane.tsx`, `Activity.tsx`, `ChartPicker.tsx` | Inspector (activity, details, log) and the Graphs panel |
-| `MediaStudio.tsx`, `useStudio.ts`, `studioModel.ts` | Convert, cut and reframe with FFmpeg through the engine. `useStudio` holds the state and `studioModel` the pure rules (crop maths, export body, presets), shared by the shipped layout and review direction D (`explore/StudioD.tsx`, loaded only in review builds) |
-| `SettingsPage.tsx`, `settingsModel.ts` | The Settings workspace and its sections (also opened from FLUX Command) |
-| `Dialogs.tsx`, `LayoutDialog.tsx`, `About.tsx`, `Pairing.tsx` | Dialogs, appearance and layout (its theme and density pickers are shared with Settings), pairing prompt and connected browsers |
-| `layout-model.ts`, `layout.ts`, `theme.ts` | Versioned layout preferences (with migration from the KELEX keys) and themes |
+| `Inspector.tsx`, `TransferActivity.tsx`, `Activity.tsx`, `ChartPicker.tsx` | The inspector (docked right, at the bottom, or folded to one line) with its Activity (speed history, engine log) and Details sections, and the Graphs panel |
+| `MediaStudio.tsx`, `StudioTimeline.tsx`, `pointerDrag.ts`, `useStudio.ts`, `studioModel.ts` | Convert, cut and reframe with FFmpeg through the engine, in its own chunk loaded when Media Studio first opens. `useStudio` holds the state and `studioModel` the pure rules (crop maths, export body, presets) |
+| `SettingsPage.tsx`, `settingRows.tsx`, `SettingControls.tsx`, `settingsModel.ts` | The Settings workspace: sections, search, and settings that save when they change (also opened from FLUX Command) |
+| `Dialogs.tsx`, `NewDownload.tsx`, `useAddDownload.ts`, `newDownloadModel.ts`, `dialogModel.ts`, `Modal.tsx` | New download, Remove, Torrent limits, the browser extension dialog, and the frame they share |
+| `LayoutDialog.tsx`, `About.tsx`, `Pairing.tsx` | Appearance and layout (its theme and density pickers are shared with Settings), About, the pairing prompt and connected browsers |
+| `layout-model.ts`, `layout.ts`, `theme.ts` | Versioned layout preferences (version 3, with migrations from version 2, version 1 and the KELEX keys; D-25) and themes |
 | `rate.ts` | Speed-limit parsing and formatting, mirrored by `backend/src/utils/rate.ts` |
 | `demo.ts` | Synthetic queues for review and measurement; only in development builds or with `VITE_FLUX_DEMO=1` |
+
+**Styles:** `index.css` holds every token for the four themes and is the only file with colour values; `fonts/` holds Geist and Geist Mono (woff2 subsets, with `OFL.txt`), so nothing is loaded from the network. Component stylesheets are imported in a fixed order, because later rules refine earlier ones: `App.css`, `Sidebar.css`, `Pulse.css`, `Flow.css`, `Inspector.css`, `MediaStudio.css`, `Settings.css`, `Dialogs.css` (`Activity.css` comes with `Activity.tsx`). The design explorations that led to D are archived outside the app in `design/archive/directions-2026-12-24/`.
 
 **Data flow:** `useEngine` keeps one `Job[]`. Socket messages go into a map and are applied once per animation frame. The full list is refetched every 30 s while the socket is open, and every 5 s when it is not. `App` derives the visible list (view, type, status, search, sort) with `useMemo`. Rows are memoized, and their handlers go through a stable ref, so a progress update re-renders only the rows whose job object changed.
 
