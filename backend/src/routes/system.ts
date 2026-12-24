@@ -7,6 +7,7 @@ import { downloadManager, SettingError } from '../services/download-manager.js';
 import { settingRanges } from '../utils/settings.js';
 
 import { checkExtractorUpdate, toolVersions } from '../utils/dependencies.js';
+import { FetchError, RouteError } from '../services/routed-fetch.js';
 import { engineVersion } from '../version.js';
 import { downloadRoot, env, stateDirNames } from '../utils/brand.js';
 import { aria2Rate, parseRate } from '../utils/rate.js';
@@ -44,7 +45,17 @@ async function walkSizes(dir: string, acc: Record<string, { bytes: number; count
 }
 
 export async function systemRoutes(fastify: FastifyInstance) {
-  fastify.post('/system/extractor/update', async () => checkExtractorUpdate());
+  // Through Tor when it is the default for new downloads; refused, not sent directly, if Tor
+  // cannot be used.
+  fastify.post('/system/extractor/update', async (_request, reply) => {
+    try {
+      return await checkExtractorUpdate(downloadManager.lookupRoute());
+    } catch (err) {
+      if (err instanceof RouteError) return reply.code(409).send({ error: err.message });
+      if (err instanceof FetchError) return reply.code(502).send({ error: err.message });
+      throw err;
+    }
+  });
 
   fastify.get('/system/about', async () => ({
     product: 'FLUX',

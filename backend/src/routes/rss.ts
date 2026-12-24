@@ -7,6 +7,8 @@ const feedCreateSchema = z.object({
   url: z.string().url().refine((u) => /^https?:\/\//i.test(u), 'URL must be http(s)'),
   checkIntervalMins: z.number().int().min(1).optional(),
   enabled: z.boolean().optional(),
+  // true: through Tor. false: directly. Left out: the Tor default for new downloads decides.
+  useTor: z.boolean().optional(),
 });
 
 const feedPatchSchema = z.object({
@@ -14,6 +16,8 @@ const feedPatchSchema = z.object({
   url: z.string().url().refine((u) => /^https?:\/\//i.test(u), 'URL must be http(s)').optional(),
   checkIntervalMins: z.number().int().min(1).optional(),
   enabled: z.boolean().optional(),
+  // null: follow the Tor default again.
+  useTor: z.boolean().nullable().optional(),
 });
 
 const ruleCreateSchema = z.object({
@@ -62,7 +66,7 @@ export async function rssRoutes(fastify: FastifyInstance) {
     const body = feedPatchSchema.parse(request.body);
     const feed = rssManager.updateFeed(id, body);
     if (!feed) return fastify.httpErrors.notFound('Feed not found');
-    return feed;
+    return rssManager.listed(feed);
   });
 
   fastify.delete('/feeds/:id', async (request) => {
@@ -71,11 +75,14 @@ export async function rssRoutes(fastify: FastifyInstance) {
     return { success: true };
   });
 
-  fastify.post('/feeds/:id/check', async (request) => {
+  // A check that cannot keep the feed's route (409) or that fails (502) says why; it is never
+  // made directly instead. Matches it could not add through that route also answer 409.
+  fastify.post('/feeds/:id/check', async (request, reply) => {
     const { id } = request.params as { id: string };
     if (!rssManager.getFeed(id)) return fastify.httpErrors.notFound('Feed not found');
-    const matched = await rssManager.checkFeed(id);
-    return { checked: true, matched };
+    const result = await rssManager.checkFeed(id);
+    if (result.error) return reply.code(result.status ?? 502).send({ checked: result.fetched, matched: result.matched, error: result.error });
+    return { checked: true, matched: result.matched };
   });
 
   fastify.get('/rules', async () => {
