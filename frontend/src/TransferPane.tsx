@@ -4,7 +4,7 @@ import { tabPanel } from './tabModel';
 import { ArrowDownToLine, ArrowUp, ArrowDown, FolderOpen, SquareArrowOutUpRight, Trash2, ChevronDown } from 'lucide-react';
 import { isTauri, jobPath, openFile, request, reveal } from './api';
 import { canOpen } from './openable';
-import { diagnosis, downloadAgain as repeatDownload, host, kind, labels, size, speed, type Job } from './downloads';
+import { diagnosis, downloadAgain as repeatDownload, host, isWaiting, kind, size, speed, statusLabel, waitingDetail, type Job } from './downloads';
 import FilePreview, { FileIcon } from './FilePreview';
 import { useHistory } from './useHistory';
 import { defaults, type Layout, type ChangeLayout } from './layout';
@@ -261,9 +261,9 @@ export function TransferPane({
         <header className="pane-head">
           <FileIcon job={job} />
           <h2 title={job.filename}>{job.filename}</h2>
-          <span className={'status ' + job.status}>
+          <span className={'status ' + job.status + (isWaiting(job) ? ' waiting' : '')}>
             <i />
-            {labels[job.status]}
+            {statusLabel(job)}
           </span>
           <TabList
             id={tabs}
@@ -322,7 +322,12 @@ export function TransferPane({
           </div>
         ) : (
           <div {...tabPanel(tabs, 'Details')} className="pane-details">
-            {job.error && <p className="pane-error">{diagnosis(job.error)}</p>}
+            {isWaiting(job) ? (
+              <p className="pane-note">{waitingDetail(job)}</p>
+            ) : (
+              job.error && <p className="pane-error">{diagnosis(job.error)}</p>
+            )}
+            {job.note && <p className="pane-note">{job.note}</p>}
             {job.status === 'completed' && ['Videos', 'Images'].includes(kind(job)) && (
               <div className="pane-preview">
                 <FilePreview job={job} large />

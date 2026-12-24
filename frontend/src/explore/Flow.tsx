@@ -6,7 +6,8 @@ import { memo, useEffect, useLayoutEffect, useRef, useState, type MouseEvent as 
 import { ChevronDown, FolderOpen, MoreHorizontal, Pause, Play, RotateCw, SquareArrowOutUpRight } from 'lucide-react';
 import { isTauri } from '../api';
 import { canOpen } from '../openable';
-import { diagnosis, host, remaining, size, speed, type Job } from '../downloads';
+import { diagnosis, host, isWaiting, remaining, size, speed, waitingDetail, waitingNote, type Job } from '../downloads';
+import { useNow } from '../useNow';
 import { count } from '../diagnosis';
 import FilePreview from '../FilePreview';
 import type { RowEvents } from '../QueueRow';
@@ -66,6 +67,8 @@ const FlowRow = memo(function FlowRow({
   const Control = verb === 'pause' ? Pause : verb === 'retry' ? RotateCw : Play;
   const left = remaining(job);
   const source = job.importedTorrent ? 'Imported torrent' : host(job.url);
+  const waiting = isWaiting(job);
+  const now = useNow(waiting);
   let sub = '';
   if (group === 'motion')
     sub =
@@ -73,11 +76,12 @@ const FlowRow = memo(function FlowRow({
         ? 'Seeding · ' + size(job.size || job.downloaded) + ' · ' + count(job.peers, 'peer')
         : Math.floor(pct) + '% · ' + size(job.downloaded) + (job.size ? ' of ' + size(job.size) : '') + ' · ' + source;
   else if (group === 'attention') sub = diagnosis(job.error).split('. ')[0];
+  else if (waiting) sub = waitingNote(job, now) + (job.downloaded > 0 ? ' · ' + Math.floor(pct) + '% received' : '');
   else if (group === 'next')
     sub =
       (job.status === 'paused' ? 'Paused' : job.eta === 'Retrying' ? 'Retrying shortly' : 'Waiting') +
       (job.downloaded > 0 ? ' at ' + Math.floor(pct) + '% · ' + size(job.downloaded) + (job.size ? ' of ' + size(job.size) : '') : ' · ' + source);
-  else sub = size(job.size || job.downloaded) + ' · ' + source;
+  else sub = job.note ? job.note.split('. ')[0] : size(job.size || job.downloaded) + ' · ' + source;
 
   return (
     <div
@@ -127,7 +131,9 @@ const FlowRow = memo(function FlowRow({
         <FilePreview job={job} />
         <span className="xf-text">
           <strong title={job.filename}>{job.filename}</strong>
-          <small className={group === 'attention' ? 'note-error' : undefined}>{sub}</small>
+          <small className={group === 'attention' ? 'note-error' : undefined} title={waiting ? waitingDetail(job) : job.note}>
+            {sub}
+          </small>
           {group === 'motion' && job.status !== 'seeding' && (
             <span className="xf-lane" aria-hidden="true">
               <i style={{ width: pct + '%' }} />

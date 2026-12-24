@@ -2,7 +2,8 @@
 import { Fragment, memo, type MouseEvent as ReactMouseEvent, type ReactNode } from 'react';
 import { ArrowUp, FolderOpen, MoreHorizontal, Pause, Play, RotateCw } from 'lucide-react';
 import { isTauri } from './api';
-import { diagnosis, host, isActive, labels, remaining, size, speed, type Job } from './downloads';
+import { diagnosis, host, isActive, isWaiting, remaining, size, speed, statusLabel, waitingDetail, waitingNote, type Job } from './downloads';
+import { useNow } from './useNow';
 import { count } from './diagnosis';
 import FilePreview, { FileIcon } from './FilePreview';
 import type { Column } from './layout';
@@ -37,14 +38,18 @@ const finishedAt = (iso?: string) => {
 /** Design review (contextual rows): the quieter second line under the file name. */
 function rowSubline(job: Job) {
   if (job.status === 'error') return diagnosis(job.error).split('. ')[0];
+  // A torrent or Metalink file saved instead of started (a route it must not bypass): say so.
+  if (job.note) return job.note.split('. ')[0];
   const source = job.importedTorrent ? 'Imported torrent' : host(job.url);
   if (isTorrent(job) && isActive(job))
     return count(job.seeds, 'seed') + ' · ' + count(job.peers, 'peer') + ' · ' + source;
   if (job.type === 'convert') return 'Media Studio';
   return source;
 }
-function rowNote(job: Job) {
+function rowNote(job: Job, now: number) {
   if (job.status === 'error' && job.error) return diagnosis(job.error).split('. ')[0];
+  if (isWaiting(job)) return waitingNote(job, now);
+  if (job.note) return job.note.split('. ')[0];
   if (isTorrent(job) && isActive(job))
     return (
       count(job.seeds, 'seed') + ' · ' + count(job.leechers, 'est. leecher') + ' · ' +
@@ -96,7 +101,9 @@ export const QueueRow = memo(function QueueRow({
   const pct = Math.min(100, Math.max(0, job.progress || 0));
   const verb = transferAction(job);
   const Control = verb === 'pause' ? Pause : verb === 'retry' ? RotateCw : Play;
-  const note = rowNote(job);
+  // A transfer waiting for its network counts down to its next try.
+  const now = useNow(isWaiting(job));
+  const note = rowNote(job, now);
   const left = remaining(job);
   const total = job.size > 0 && job.status !== 'completed';
   const cells: Record<Column, ReactNode> = {
@@ -172,13 +179,11 @@ export const QueueRow = memo(function QueueRow({
     status: (
       <span
         role="gridcell"
-        className={'status ' + job.status}
-        title={job.error ? diagnosis(job.error) : job.eta}
+        className={'status ' + job.status + (isWaiting(job) ? ' waiting' : '')}
+        title={isWaiting(job) ? waitingDetail(job) : job.error ? diagnosis(job.error) : job.eta}
       >
         <i aria-hidden="true" />
-        {job.status === 'queued' && job.eta === 'Retrying'
-          ? 'Retrying'
-          : labels[job.status]}
+        {statusLabel(job)}
       </span>
     ),
     received: (
@@ -202,7 +207,9 @@ export const QueueRow = memo(function QueueRow({
       <div role="gridcell" className={'progress-context ' + job.status}>
         {job.status === 'completed' && <span>Finished {finishedAt(job.completedAt)}</span>}
         {job.status === 'seeding' && <span>Complete · sharing</span>}
-        {job.status === 'queued' && <span>{job.eta === 'Retrying' ? 'Retrying shortly' : 'Waiting for a slot'}</span>}
+        {job.status === 'queued' && (
+          <span>{isWaiting(job) ? waitingNote(job, now) : job.eta === 'Retrying' ? 'Retrying shortly' : 'Waiting for a slot'}</span>
+        )}
         {job.status === 'error' && verb === 'retry' && (
           <button className="context-retry" tabIndex={tab} disabled={pendingRow || batchBusy} onClick={() => events.action(job.id, 'retry')}>
             <RotateCw size={12} aria-hidden="true" />
