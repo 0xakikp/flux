@@ -275,13 +275,24 @@ class DownloadManager {
 
   /** Settles once saved history is loaded. The API waits for it, so no early request sees an empty queue. */
   readonly ready: Promise<void>;
+  private begin!: () => void;
+  private started = false;
 
   constructor() {
-    this.ensureDownloadDir();
-    this.ready = this.loadState();
-    this.startQueueProcessor();
+    // Importing this module does nothing on disk or on the network: a script that loads it with
+    // the wrong HOME must not read, tighten or resume anyone's queue. The engine calls start().
+    this.ready = new Promise((resolve) => (this.begin = resolve));
+  }
 
+  /** Load saved history and start working through the queue. Called once, by the engine at startup. */
+  start(): Promise<void> {
+    if (this.started) return this.ready;
+    this.started = true;
+    void this.ensureDownloadDir();
+    void this.loadState().finally(this.begin);
+    this.startQueueProcessor();
     setInterval(() => this.flushState(), 1000);
+    return this.ready;
   }
 
   private async loadState() {

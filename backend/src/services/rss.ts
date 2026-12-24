@@ -95,8 +95,14 @@ class RssManager {
   private dirty = false;
   private checking = false;
 
-  constructor() {
-    this.loadState();
+  private started = false;
+
+  /** Load feeds and rules and start checking them. Called once, by the engine at startup, never on
+   * import: a script that loads this module must not fetch anyone's feeds (see download-manager.ts). */
+  start() {
+    if (this.started) return;
+    this.started = true;
+    void this.loadState();
     // Delay the checker loop so the download manager has loaded state first
     setTimeout(() => {
       this.checkAllFeeds().catch((err) => logger.warn({ err }, 'RSS initial check failed'));

@@ -1,4 +1,5 @@
 // Build the backend first. Uses actual FFmpeg, ffprobe and a disposable FLUX engine.
+import './isolation-guard.mjs';
 import test from 'node:test';
 import { authEnv } from './auth-env.mjs';
 import assert from 'node:assert/strict';

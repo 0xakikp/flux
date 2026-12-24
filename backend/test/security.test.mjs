@@ -1,5 +1,6 @@
 // Run after npm run build. Checks the engine's local-only boundary and file-safety rules, using
 // a temporary HOME and download folder per engine, so no real user data is read or written.
+import './isolation-guard.mjs';
 import { test } from 'node:test';
 import { TOKEN, authEnv, rawFetch } from './auth-env.mjs';
 import { createHash, createHmac, randomBytes } from 'node:crypto';

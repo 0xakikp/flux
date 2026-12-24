@@ -1,5 +1,6 @@
 // Run after npm run build. Upgrades from Kelex to FLUX, using synthetic fixtures only: every
 // engine gets a temporary HOME and download folder, so no real user data is read or written.
+import './isolation-guard.mjs';
 import { test } from 'node:test';
 import { authEnv } from './auth-env.mjs';
 import assert from 'node:assert/strict';

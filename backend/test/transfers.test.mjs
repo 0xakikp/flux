@@ -1,4 +1,5 @@
 // Run after npm run build. Tests use independent loopback servers and a temporary download folder.
+import './isolation-guard.mjs';
 import { test } from 'node:test';
 import { authEnv } from './auth-env.mjs';
 import assert from 'node:assert/strict';
