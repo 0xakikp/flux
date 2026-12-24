@@ -14,13 +14,13 @@
 | Performance | Queue windowing, memoized rows, batched updates. Measured in [`PERFORMANCE_REPORT.md`](PERFORMANCE_REPORT.md) |
 | Interface correctness | Audit bugs 1, 2, 4–7 and 9–17 fixed; 3 and 8 open |
 | Accessibility | Contrast and minimum text size fixed. Grid semantics, roving focus and announcements open |
-| Programme features | Command palette, Settings workspace, Flow, deeper Lens and Pulse not started ([`FEATURE_MATRIX.md`](FEATURE_MATRIX.md)) |
+| Programme features | FLUX Command (⌘K) done. Settings workspace, Flow, deeper Lens and Pulse not started ([`FEATURE_MATRIX.md`](FEATURE_MATRIX.md)) |
 | Desktop integration | Not started (menus, notifications, tray, associations) |
 | Platforms | macOS Apple silicon only. Windows and Linux never built |
 
 ## Verification
 
-52 automated tests pass ([`TEST_REPORT.md`](TEST_REPORT.md)). The desktop lifecycle test and the extension popup in a real browser have not been run in this session.
+56 automated tests pass ([`TEST_REPORT.md`](TEST_REPORT.md)). The desktop lifecycle test and the extension popup in a real browser have not been run in this session.
 
 ## Decisions waiting for the owner
 

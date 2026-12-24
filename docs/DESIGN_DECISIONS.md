@@ -2,6 +2,10 @@
 
 Each entry records a decision, why it was made and what it rules out. Newest first. Change a decision by adding a new entry that replaces it, not by editing the old one.
 
+## D-16 · ⌘K is the command palette, ⌘F is search (2026-12-24)
+
+⌘K used to focus the search field. It now opens FLUX Command, which can do everything the toolbar, menus and dialogs can, plus find any transfer by name; search moved to ⌘F, the usual find shortcut. The palette only calls the same functions as the visible controls, so it can never do something the interface cannot. Label matches rank above keyword matches, and punctuation is ignored ("theme light" finds "Theme: Light").
+
 ## D-15 · Faint grey is decoration only (2026-12-24)
 
 `--faint` failed 4.5:1 in every theme. Raising it to pass would have made it almost identical to `--muted` and flattened the hierarchy. Instead, text never uses `--faint`; it stays for dots and bars that always sit beside a text label. Form fields get their own `--control-line` border at 3:1.

@@ -5,7 +5,7 @@
 ## State
 
 - Branch `feat/kelex-next`, pushed. `main` is untouched at `359679e`; only the owner merges.
-- 52 automated tests pass (`HOME=$(mktemp -d) npm test`). Interface typecheck, lint and build are clean.
+- 56 automated tests pass (`HOME=$(mktemp -d) npm test`). Interface typecheck, lint and build are clean.
 - The owner has not yet reviewed the branch. Nothing is released.
 
 ## What the last session did
@@ -15,16 +15,16 @@
 3. Interface fixes from [`audit/FRONTEND_AUDIT.md`](audit/FRONTEND_AUDIT.md) (status table at the top of that file).
 4. One limit parser shared by the engine and the app; the CLI lists real video qualities and takes `--quality` and `--format`.
 5. Documentation: architecture, design system and decisions, feature matrix, roadmap, test and performance reports, release checklist.
+6. FLUX Command (`CommandPalette.tsx`, `commands.tsx`, `match.ts`) and the shortcuts ⌘F, ⌘,, ⌘1/⌘2, Space and ⌘⌫.
 
 ## Pick up here
 
 In order ([`ROADMAP.md`](ROADMAP.md) has the detail):
 
-1. **FLUX Command, the ⌘K palette.** ⌘K focuses search today (`App.tsx`, the `shortcut` effect). The palette should list actions and transfers and run them through the same `action()`, `batch()` and `downloadAgain()` helpers the menus use.
-2. **Keyboard and native menus.** Add the missing shortcuts (audit A13), then a Tauri menu that lists them.
-3. **Accessible queue** (audit A1–A4). Windowing already uses fixed row heights; add `aria-rowindex` from the window start.
-4. **Settings workspace** to replace the Engine settings dialog.
-5. **Engine:** lighter list payloads, aria2 RPC, process groups, Keychain.
+1. **Native menus.** A Tauri menu bar listing the shortcuts that now exist (see the README table), plus Shift+arrows and Enter or ⌘O to open.
+2. **Accessible queue** (audit A1–A4). Windowing already uses fixed row heights; add `aria-rowindex` from the window start.
+3. **Settings workspace** to replace the Engine settings dialog. Add its sections to FLUX Command (`commands.tsx`).
+4. **Engine:** lighter list payloads, aria2 RPC, process groups, Keychain.
 
 ## Practical notes
 
