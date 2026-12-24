@@ -2,7 +2,7 @@
 // In motion first, then what needs attention, what is waiting, and what is finished. Each row
 // shows only what matters in its state. Rows are placed at computed positions, so a transfer
 // that changes state glides to its new group, and long queues render only the visible rows.
-import { memo, useEffect, useLayoutEffect, useRef, useState, type MouseEvent as ReactMouseEvent, type RefObject } from 'react';
+import { memo, useEffect, useRef, useState, type MouseEvent as ReactMouseEvent, type RefObject } from 'react';
 import { ChevronDown, FolderOpen, MoreHorizontal, Pause, Play, RotateCw, SquareArrowOutUpRight } from 'lucide-react';
 import { isTauri } from '../api';
 import { canOpen } from '../openable';
@@ -260,7 +260,9 @@ export function Flow({
 
   // Window: only entries near the viewport are rendered.
   const [view, setView] = useState({ top: 0, height: 900 });
-  useLayoutEffect(() => {
+  // A passive effect: when Flow and its scroll container mount together (a switch from Table),
+  // the container's ref is attached only after Flow's layout effects have run.
+  useEffect(() => {
     const el = scrollRef.current;
     if (!el) return;
     const measure = () => setView((v) => (v.top === el.scrollTop && v.height === el.clientHeight ? v : { top: el.scrollTop, height: el.clientHeight }));

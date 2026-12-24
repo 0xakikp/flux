@@ -4,7 +4,8 @@ import { tabPanel } from './tabModel';
 import { ArrowDownToLine, ArrowUp, ArrowDown, FolderOpen, SquareArrowOutUpRight, Trash2, ChevronDown } from 'lucide-react';
 import { isTauri, jobPath, openFile, request, reveal } from './api';
 import { canOpen } from './openable';
-import { diagnosis, downloadAgain as repeatDownload, host, isWaiting, kind, size, speed, statusLabel, waitingDetail, type Job } from './downloads';
+import { diagnosis, downloadAgain as repeatDownload, host, isWaiting, kind, size, speed, statusLabel, waitingDetail, waitingNote, type Job } from './downloads';
+import { useNow } from './useNow';
 import FilePreview, { FileIcon } from './FilePreview';
 import { useHistory } from './useHistory';
 import { defaults, type Layout, type ChangeLayout } from './layout';
@@ -196,6 +197,7 @@ export function TransferPane({
 }) {
   const tabs = useId();
   const charted = useHistory(job, online);
+  const now = useNow(isWaiting(job));
   const [error, setError] = useState('');
   const [busy, setBusy] = useState(false);
   const activity = useRef<HTMLDivElement>(null);
@@ -309,6 +311,7 @@ export function TransferPane({
                 />
               )}
               <div className="pane-readings">
+                {isWaiting(job) && <p className="pane-note">{waitingNote(job, now)}</p>}
                 <SpeedHistory job={charted} />
                 {(!!charted.speedHistory?.length || !!charted.uploadHistory?.length) && (
                   <p className="pane-bytes">

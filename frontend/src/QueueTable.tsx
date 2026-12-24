@@ -106,16 +106,28 @@ export default function QueueTable({
     const startX = e.clientX;
     const order = layout.columns;
     let landing: Landing | null = null;
+    const stop = () => {
+      window.removeEventListener('pointermove', move);
+      window.removeEventListener('pointerup', finish);
+      window.removeEventListener('pointercancel', finish);
+      window.removeEventListener('blur', lost);
+    };
+    // The release never came (a context menu or another window took it): drop the drag, so the
+    // next click cannot move the column.
+    const lost = () => {
+      stop();
+      if (landing) setDrag(null);
+    };
     const move = (ev: globalThis.PointerEvent) => {
-      if (ev.pointerId !== id || (!landing && Math.abs(ev.clientX - startX) < 6)) return;
+      if (ev.pointerId !== id) return;
+      if (!(ev.buttons & 1)) return lost();
+      if (!landing && Math.abs(ev.clientX - startX) < 6) return;
       landing = land(ev.clientX, key);
       setDrag(landing);
     };
     const finish = (ev: globalThis.PointerEvent) => {
       if (ev.pointerId !== id) return;
-      window.removeEventListener('pointermove', move);
-      window.removeEventListener('pointerup', finish);
-      window.removeEventListener('pointercancel', finish);
+      stop();
       if (!landing) return;
       // The marker stays through the click that follows, so that click does not sort.
       setTimeout(() => setDrag(null), 0);
@@ -124,6 +136,7 @@ export default function QueueTable({
     window.addEventListener('pointermove', move);
     window.addEventListener('pointerup', finish);
     window.addEventListener('pointercancel', finish);
+    window.addEventListener('blur', lost);
   };
   const nudge = (e: KeyboardEvent<HTMLDivElement>, key: Column) => {
     if (!e.altKey || (e.key !== 'ArrowLeft' && e.key !== 'ArrowRight')) return;

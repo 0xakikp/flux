@@ -416,10 +416,15 @@ function App() {
     if (fallbackId) setFollowed(fallbackId);
   }, [fallbackId]);
   const inspecting = paneOpen && !!detailJob;
-  // Directions B and D adapt: in a window under 1360 px the inspector borrows the sidebar's room (it
-  // becomes a rail) until the person opens the sidebar again or closes the inspector. D also rails
-  // the sidebar under 1100 px and steps it aside under 720 px, so file names keep their room.
-  const crowded = (inspecting && viewport.width < 1360) || (direction === 'd' && viewport.width < 1100);
+  // A right-docked inspector would leave a window under 1000 px too little room for the list, so
+  // there it sits at the bottom; the person's choice comes back when the window widens.
+  const sideless = viewport.width < 1000;
+  const placed: Dock = dock === 'right' && sideless ? 'bottom' : dock;
+  // Directions B and D adapt: in a window under 1360 px an inspector on the right borrows the
+  // sidebar's room (it becomes a rail) until the person opens the sidebar again or closes the
+  // inspector. D also rails the sidebar under 1100 px and steps it aside under 720 px, so file
+  // names keep their room.
+  const crowded = (inspecting && placed === 'right' && viewport.width < 1360) || (direction === 'd' && viewport.width < 1100);
   const tight = direction === 'd' && viewport.width < 720;
   const [sidePinned, setSidePinned] = useState(false);
   if (sidePinned && !crowded && !tight) setSidePinned(false);
@@ -437,21 +442,24 @@ function App() {
       setSideHidden(false);
       if (tight) setSidePinned(true);
     } else if (sideAuto) setSidePinned(true);
-    else setSideCollapsed(!sideCollapsed);
+    else {
+      setSideCollapsed(!sideCollapsed);
+      // Opening a sidebar the person had collapsed, in a window that would rail it anyway: open it.
+      if (sideCollapsed && crowded) setSidePinned(true);
+    }
   };
-  // A right-docked inspector would leave a window under 1000 px too little room for the list, so
-  // there it sits at the bottom; the person's choice comes back when the window widens.
-  const sideless = viewport.width < 1000;
-  const placed: Dock = dock === 'right' && sideless ? 'bottom' : dock;
   // D protects file names: in a narrow list (an inspector beside it, or a small window) the table
   // sets aside Time left, then Speed. The inspector and Flow still show both, and the person's
   // column choices are not changed.
   const listWidth =
     viewport.width - (sideMode === 'open' ? 232 : sideMode === 'rail' ? 56 : 0) - (inspecting && placed === 'right' ? 352 : 0);
-  const tableColumns =
-    direction === 'd'
-      ? visibleColumns.filter((k) => !((k === 'eta' && listWidth < 1000) || (k === 'speed' && listWidth < 820)))
-      : visibleColumns;
+  const dropEta = direction === 'd' && listWidth < 1000;
+  const dropSpeed = direction === 'd' && listWidth < 820;
+  // One array per change, so memoized rows do not draw again on every render.
+  const tableColumns = useMemo(
+    () => visibleColumns.filter((k) => !((k === 'eta' && dropEta) || (k === 'speed' && dropSpeed))),
+    [visibleColumns, dropEta, dropSpeed],
+  );
   const selection = useQueueSelection(items, jobs);
   const { selected } = selection;
   const removable = selected.filter((j) => j.status !== 'converting');

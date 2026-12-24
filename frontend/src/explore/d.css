@@ -542,12 +542,14 @@
   padding: 0 12px 12px;
 }
 [data-direction='d'] .table-head {
-  height: 30px;
+  /* The 2 px gap under the line is inside the head (not a margin), so the virtual rows, which
+     measure the head's height, place every row where it is drawn. */
+  height: 32px;
   padding-left: 22px;
-  margin-bottom: 2px;
+  padding-bottom: 2px;
   border-bottom: 0;
   background: var(--bg);
-  box-shadow: 0 1px 0 var(--line-soft);
+  box-shadow: inset 0 -2px 0 var(--bg), inset 0 -3px 0 var(--line-soft);
   font-size: 11.5px;
   font-weight: 500;
   color: var(--muted);
