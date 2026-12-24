@@ -177,7 +177,7 @@ test('a live stream over Tor reaches the source only through Tor, FFmpeg\'s requ
   });
   const direct = source.requests.filter((r) => !tor.outbound.has(r.port));
   assert.deepEqual(direct, [], 'every request came through Tor');
-  await engine.call('/downloads/' + job.id + '?files=true', 'DELETE');
+  assert.equal((await engine.call('/downloads/' + job.id + '?files=all', 'DELETE')).status, 200, 'the live transfer is removed');
 });
 
 test('a proxy the engine cannot pass to every media tool stops the transfer before anything reaches the source', async (t) => {
