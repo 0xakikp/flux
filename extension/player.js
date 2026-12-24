@@ -30,7 +30,7 @@
     const root = host.attachShadow({ mode: 'closed' });
     const style = document.createElement('style');
     style.textContent =
-      'button{background:#111015;color:#fff;border:1px solid #79717f;border-radius:6px;padding:6px 10px;font:600 12px/16px system-ui;cursor:pointer;box-shadow:0 2px 8px #0006}button:focus-visible{outline:2px solid #c1acff}button:disabled{cursor:wait}';
+      'button{background:#111015;color:#fff;border:1px solid #79717f;border-radius:6px;padding:6px 10px;font:600 12px/16px system-ui;cursor:pointer;box-shadow:0 2px 8px #0006}button:focus-visible{outline:2px solid #7aa5ff}button:disabled{cursor:wait}';
     button = document.createElement('button');
     button.type = 'button';
     button.textContent = '↓ Download with FLUX';

@@ -92,6 +92,32 @@ async function sendDownload(url, tab, media) {
   return engineRequest('downloads', await downloadBody(url, tab, media));
 }
 
+// Several links at once (a selection or a pasted list) are queued directly, like a batch added in
+// FLUX: no review window per link. The engine is located once, so an unavailable or unpaired
+// engine is one clear error rather than one per link.
+async function sendLinks(links, tab) {
+  await locateEngine();
+  const outcome = { added: 0, duplicate: 0, failed: [] };
+  for (const link of links) {
+    try {
+      const result = await engineRequest('downloads', await downloadBody(link, tab));
+      if (result.duplicate) outcome.duplicate++;
+      else outcome.added++;
+    } catch (err) {
+      if (err.name === 'PairingRequired') throw err;
+      outcome.failed.push({ link, error: err.message });
+    }
+  }
+  return outcome;
+}
+function linksSummary({ added, duplicate, failed }) {
+  const parts = [];
+  if (added) parts.push(added === 1 ? '1 download added' : added + ' downloads added');
+  if (duplicate) parts.push(duplicate + ' already in your queue');
+  if (failed.length) parts.push(failed.length + ' could not be added: ' + failed[0].error);
+  return parts.join(' · ');
+}
+
 async function sendPlayerSource(url, frameUrl, tab, frameId) {
   const watch = youtubeWatchUrl(frameUrl) || youtubeWatchUrl(tab.url);
   if (watch) return sendDownload(watch, tab);
@@ -116,6 +142,13 @@ chrome.windows.onRemoved.addListener(async id=>{
 chrome.contextMenus.onClicked.addListener(async (info, tab) => {
   try {
     const frameUrl = info.frameUrl || info.pageUrl || tab.url;
+    const selected = !info.linkUrl && !info.srcUrl && info.selectionText ? linksIn(info.selectionText) : [];
+    if (selected.length > 1) {
+      const outcome = await sendLinks(selected, { ...tab, url: frameUrl });
+      notify(outcome.added ? 'Downloads queued' : 'Nothing added', linksSummary(outcome));
+      return;
+    }
+    if (selected.length === 1) info = { ...info, selectionText: selected[0] };
     const result =
       !info.linkUrl && ['video', 'audio'].includes(info.mediaType)
         ? await sendPlayerSource(info.srcUrl, frameUrl, tab, info.frameId ?? 0)
@@ -420,6 +453,13 @@ chrome.runtime.onMessage.addListener((request, sender, sendResponse) => {
       .then((data) =>
         sendResponse({ success: true, review: !!data.review, duplicate: !!data.duplicate, id: data.download?.id || data.id }),
       )
+      .catch((err) => sendResponse({ success: false, error: err.message }));
+    return true;
+  }
+  if (request.action === 'sendLinks') {
+    const links = linksIn(request.text);
+    (links.length ? sendLinks(links, request.tab) : Promise.reject(new Error('Paste a web link, media stream or magnet.')))
+      .then((outcome) => sendResponse({ success: outcome.added + outcome.duplicate > 0, outcome, summary: linksSummary(outcome) }))
       .catch((err) => sendResponse({ success: false, error: err.message }));
     return true;
   }
