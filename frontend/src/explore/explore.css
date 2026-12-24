@@ -6,6 +6,7 @@
 @import './a.css';
 @import './b.css';
 @import './c.css';
+@import './d.css';
 
 /* ── Motion (shared by every direction; values from the IGNIS/Glyph/ATLAS translation) ── */
 :root[data-direction] {
@@ -261,6 +262,13 @@
 }
 .xi-bottom .xi-log {
   grid-column: 1 / -1;
+}
+/* In a narrow window two columns keep the facts on one line each; the chart moves below. */
+@media (max-width: 820px) {
+  .xi-bottom .xi-body {
+    grid-template-columns: minmax(190px, 0.9fr) minmax(0, 1fr);
+    column-gap: 24px;
+  }
 }
 .xi-identity {
   display: grid;

@@ -93,6 +93,17 @@ export const v1Defaults = {
 
 export const clamp = (n: number, min: number, max: number) => Math.min(max, Math.max(min, n));
 
+/**
+ * Moves a column next to `target` (before it, or after it with `after`). Hidden columns keep
+ * their places in the order, so showing one again puts it back where it was.
+ */
+export function moveColumn(order: Column[], key: Column, target: Column, after: boolean): Column[] {
+  if (key === target || !order.includes(key) || !order.includes(target)) return order;
+  const rest = order.filter((k) => k !== key);
+  const at = rest.indexOf(target) + (after ? 1 : 0);
+  return [...rest.slice(0, at), key, ...rest.slice(at)];
+}
+
 export function densityOf(layout: Pick<Layout, 'rowHeight' | 'listFont'>): Density | 'custom' {
   for (const [name, preset] of Object.entries(densities) as [Density, (typeof densities)[Density]][])
     if (preset.rowHeight === layout.rowHeight && preset.listFont === layout.listFont) return name;
