@@ -125,10 +125,20 @@ export async function systemRoutes(fastify: FastifyInstance) {
   // Changes any of the settings at once. Everything is checked before anything changes.
   fastify.post('/system/settings', async (request, reply) => {
     const body = (request.body || {}) as Record<string, unknown>;
-    const known = ['limit', 'uploadLimit', 'highThroughput', 'maxConcurrent', 'maxRetries', 'torDefault', 'totalLimit'];
+    const known = [
+      'limit',
+      'uploadLimit',
+      'highThroughput',
+      'maxConcurrent',
+      'maxRetries',
+      'torDefault',
+      'totalLimit',
+      'networkWait',
+      'resumeOnLaunch',
+    ];
     const unknown = Object.keys(body).find((key) => !known.includes(key));
     if (unknown) return reply.code(400).send({ error: 'Unknown setting: ' + unknown + '.' });
-    const { limit, uploadLimit, highThroughput, maxConcurrent, maxRetries, torDefault, totalLimit } = body;
+    const { limit, uploadLimit, highThroughput, maxConcurrent, maxRetries, torDefault, totalLimit, networkWait, resumeOnLaunch } = body;
     const limitBps = limit === undefined ? undefined : typeof limit === 'string' ? parseRate(limit || 'off', 'M') : null;
     if (limitBps === null) return reply.code(400).send({ error: 'Use a speed limit such as 500K, 1.5M or off.' });
     const uploadBps = uploadLimit === undefined ? undefined : typeof uploadLimit === 'string' ? parseRate(uploadLimit || 'off', '') : null;
@@ -142,6 +152,8 @@ export async function systemRoutes(fastify: FastifyInstance) {
         maxRetries: maxRetries as number | undefined,
         torDefault: torDefault as boolean | undefined,
         totalLimit: totalLimit as boolean | undefined,
+        networkWait: networkWait as number | undefined,
+        resumeOnLaunch: resumeOnLaunch as boolean | undefined,
       });
     } catch (err) {
       if (err instanceof SettingError) return reply.code(err.status).send({ error: err.message });

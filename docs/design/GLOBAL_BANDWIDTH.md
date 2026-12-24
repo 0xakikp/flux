@@ -57,7 +57,7 @@ Each tool takes a rate when it starts: `aria2c --max-download-limit`, `curl --li
 | curl | `-q` (still first), then `--config <file>` with `proxy`, `proxy-user`, `noproxy = ""`, and `proxytunnel` unless the transfer's own proxy is an HTTP proxy. No `--limit-rate`. |
 | yt-dlp | `--config-locations <file>` holding `--proxy http://user:pass@127.0.0.1:port`. The transfer's own proxy is left to the gate. No `--limit-rate`; fast mode may use 8 fragments, since the gate holds the total. |
 
-**One change while the total is on:** aria2 saves a torrent or Metalink file that a web download fetches, rather than following it. Following it would start transfers the gate cannot see: BitTorrent peers never use an HTTP proxy, and aria2 listens for them on every interface. This was checked on 2026-12-24: with aria2's defaults, a web download served as `application/x-bittorrent`, with no `.torrent` suffix, turned into a BitTorrent download that announced to the tracker and listened for peers. With the total off, the engine still follows such files, as before (see Known limits).
+**One change while the total is on:** aria2 saves a torrent or Metalink file that a web download fetches, rather than following it. Following it would start transfers the gate cannot see: BitTorrent peers never use an HTTP proxy, and aria2 listens for them on every interface. This was checked on 2026-12-24: with aria2's defaults, a web download served as `application/x-bittorrent`, with no `.torrent` suffix, turned into a BitTorrent download that announced to the tracker and listened for peers. With the total off, the engine follows such files only for a web download without a proxy or Tor (see Known limits).
 
 The files are mode 0600, in a 0700 `mkdtemp` folder that is removed when the transfer call ends, so the login is not visible in `ps`. One exception: if yt-dlp hands a stream to FFmpeg as the downloader, it passes the proxy URL to FFmpeg's `-http_proxy`, so the login appears in FFmpeg's command line while that transfer runs. The login only opens the engine's own loopback gate for that transfer.
 
@@ -140,7 +140,7 @@ So holding torrents to a share means rewriting the torrent lifecycle (seeding, m
 - **CPU.** Relaying costs the engine about 1.1 CPU-seconds per GiB (measured above), but only while the total is on.
 - **Starting the gate** costs one loopback listener and a 200 ms timer while any transfer holds a lease.
 - **One request per connection.** Through an HTTP upstream proxy, aria2's and curl's plain-HTTP requests each open a new connection to the proxy. With the setting off, they could keep one open.
-- **With the total off**, a web download whose response is a torrent file is still followed into BitTorrent, as it was before this work. Its peer traffic does not use the transfer's proxy, Tor included. This predates the gate and is left as it was.
+- **With the total off**, a web download whose response is a torrent file is followed into BitTorrent only when the transfer has no route. With its own proxy or Tor, aria2 saves the file instead and the job says why ([`NETWORK_RECOVERY.md`](NETWORK_RECOVERY.md#torrents-behind-a-route), 2026-12-24).
 
 ## Measurements
 
