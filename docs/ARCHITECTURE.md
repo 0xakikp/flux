@@ -51,7 +51,9 @@ FLUX is four programs that talk over loopback HTTP and one WebSocket:
 
 `src/menu.rs`: the macOS menu bar. Its items carry FLUX Command ids and reach the interface as `flux-menu` events; the interface reports which items apply and which are checked through `menu_state`.
 
-`tauri.conf.json`: product "FLUX Desktop", window "FLUX", minimum 900 × 600, bundle ID `com.kelex.downloadengine` (kept so existing installs upgrade in place).
+`tauri.conf.json`: product "FLUX Desktop", window "FLUX", minimum 900 × 600, bundle ID `com.kelex.downloadengine` (kept so existing installs upgrade in place). Its Content Security Policy allows only the app's own scripts and styles, and network access only to the app and `127.0.0.1` (the engine). A new kind of source, such as an image from another host, needs a change there and in [`SECURITY_REVIEW.md`](SECURITY_REVIEW.md) (F-11).
+
+`capabilities/default.json`: the Tauri APIs the window may call: event listen and unlisten (menu events), the window theme, and dragging and zooming by the title bar. A call to another Tauri API fails until its permission is added there.
 
 ## Interface (`frontend/`)
 

@@ -22,7 +22,7 @@ The review predates the FLUX rename and keeps the names it reviewed. Fixes are o
 | F-08 | Fixed | Tor uses `socks5h`. Torrents refuse Tor, and the app hides the option for them. |
 | F-09 | Fixed | Finished and seeding downloads get `com.apple.quarantine`. |
 | F-10 | Fixed | `npm audit` reports no vulnerabilities for the engine or the interface. `@fastify/static` and `uuid` were removed, and zod updated to 4. |
-| F-11 | Open | CSP and capability review planned with the desktop integration work. |
+| F-11 | Fixed | The packaged app has a Content Security Policy: only its own scripts and styles, and network access only to itself and the loopback engine. The window may use only menu events, the window theme, and dragging and zooming by the title bar, plus FLUX's own commands. Checked against the production build in Chrome; not yet tried in the packaged app. |
 | F-12 | Partly fixed | Updating the extractor needs a full-control token, so only the app and CLI can trigger it. Signature verification is open. |
 | F-13 | Partly fixed | Request logs record paths without query strings. Removing proxy and browser context from list and socket payloads is open. |
 | F-14, F-15 | Open | Planned. |
@@ -325,6 +325,16 @@ The review predates the FLUX rename and keeps the names it reviewed. Fixes are o
 Narrow the capability to `core:window:allow-start-dragging` plus only the `core:*` permissions actually used. Optionally add an app manifest in `build.rs` to scope the custom commands.
 
 **Effort:** S.
+
+**Status (2026-12-24): fixed.** `tauri.conf.json` sets
+
+`default-src 'self'; script-src 'self'; style-src 'self'; img-src 'self' data: blob: http://127.0.0.1:*; media-src 'self' blob: http://127.0.0.1:*; connect-src 'self' ipc: http://ipc.localhost http://127.0.0.1:* ws://127.0.0.1:*; font-src 'self'; object-src 'none'; base-uri 'none'; frame-src 'none'`
+
+Tauri adds a hash and a nonce for the page's inline `<script>` and `<style>` when it bundles the app, so those keep working and nothing else inline runs. `'unsafe-inline'` was left out of `style-src` because the nonce would make browsers ignore it anyway. React sets `style` props through the CSSOM, which the policy does not restrict. `frame-ancestors` was left out: the page is never framed. In `tauri dev` the window loads the Vite server directly, so the policy applies only to built apps.
+
+`capabilities/default.json` replaces `core:default` with `core:event:allow-listen` and `core:event:allow-unlisten` (menu events), `core:window:allow-set-theme`, `core:window:allow-start-dragging` and `core:window:allow-internal-toggle-maximize` (the title bar). The app's own commands (`engine_connection`, `reveal_download`, `open_download`, `show_extension`, `menu_state`) are registered in `main.rs`. They stay open to the only window; an app manifest would add nothing while there is one window.
+
+Checked against the production build, served with this policy and the hashes Tauri adds, in Chrome: downloads list, inspector, Details, Graphs, Media Studio with engine-streamed video (ready state 4), Settings, a blob video and the engine socket raised no violation. An injected inline script, an injected `<style>`, a `style` attribute and an image from another host were blocked. Not yet tried in the packaged app; see [`KNOWN_ISSUES.md`](KNOWN_ISSUES.md).
 
 ---
 

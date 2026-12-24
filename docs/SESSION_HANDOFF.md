@@ -24,13 +24,15 @@
 12. Lighter engine traffic: `GET /downloads` leaves out speed histories (`listed()` in `models/download.ts`; the inspector reads `GET /downloads/:id`, and `history.ts` keeps known histories across list refreshes), and progress alone is saved every 15 s (`noteProgress()` versus `saveState()` in the download manager). A change that must survive a crash goes through `saveState()`. Measured in `PERFORMANCE_REPORT.md` with `scripts/perf/engine.mjs`.
 13. Queue slots and order (`queue.test.mjs`): the order is saved (`state.json` version 3), seeding torrents do not count toward transfers at once, and torrents that receive nothing for `FLUX_TORRENT_TIMEOUT` minutes (default 10) stop through aria2's `--bt-stop-timeout`, which does not affect seeding (checked by hand with a trackerless torrent).
 14. Drops on Downloads (`capture.ts`, the drop effect in `App.tsx`, `dropped` in `AddDownload`): links or one `.torrent` file open New download filled in. `dragDropEnabled` is already off in `tauri.conf.json`, so the webview receives drops as ordinary HTML events; a real drag in the desktop app is still to be tried.
+15. Content Security Policy and window permissions (F-11): `tauri.conf.json` and `capabilities/default.json`. Checked against the production build in Chrome; the packaged app is still to be tried. A new kind of source (an image from another host, say) or a new Tauri API call needs a change there first.
 
 ## Pick up here
 
 In order ([`ROADMAP.md`](ROADMAP.md) has the detail):
 
 1. **Engine:** aria2 RPC for a global limit that reaches running transfers; Keychain. Windows still needs job objects for tool cleanup.
-2. **Then:** CSP and the capability review (F-11), the extension's fixed ID (F-16), FLUX Capture drop and opt-in clipboard.
+2. **Then:** the extension's fixed ID (F-16) and opt-in clipboard capture.
+3. **Release candidate:** a scratch build with its own identifier to try the menu bar, Open, real drags and the policy in the packaged app, and `npm run test:desktop`.
 
 ## Practical notes
 

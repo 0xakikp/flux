@@ -31,7 +31,7 @@ Ordered by what most improves FLUX for the person using it, then by risk. Status
 - **FLUX Flow:** RSS feeds and rules in the desktop app; schedules and quiet hours. Rules never run downloaded files.
 - **FLUX Lens:** deeper source inspection (redirect chain, server, content type, signed-URL expiry) before a download starts.
 - **Desktop integration:** completion notifications, a menu-bar item, `magnet:` and `.torrent` handling, launch at login. Each is opt-in.
-- **Content Security Policy** for the webview, and a fixed extension ID.
+- **A fixed extension ID** and narrower extension permissions.
 - **Windows and Linux builds**, tested on those systems before any claim of support.
 - **Release engineering:** Developer ID signing and notarization (needs the owner's paid Apple account), update channel.
 
