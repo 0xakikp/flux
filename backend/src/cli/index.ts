@@ -296,10 +296,19 @@ extCmd
 
 program
   .command('limit <speed>')
-  .description('Set the download limit for each transfer (e.g. flx limit 5M, 500K, or off); running transfers take it when resumed')
-  .action(async (speed) => {
+  .description(
+    'Set the download limit (e.g. flx limit 5M, 500K, or off). It applies to each transfer, and running transfers take it when resumed; with --total it is one limit shared by all web downloads, which running ones follow at once (torrents count toward it and are each limited to it on their own)',
+  )
+  .option('--total', 'share one limit between all web downloads')
+  .option('--each', 'limit each transfer on its own (the default)')
+  .action(async (speed, options: { total?: boolean; each?: boolean }) => {
+    if (options.total && options.each) {
+      console.log(chalk.yellow('Choose --total or --each, not both.'));
+      process.exitCode = 1;
+      return;
+    }
     await ensureBackend();
-    await setSpeedLimit(speed);
+    await setSpeedLimit(speed, options.total ? 'total' : options.each ? 'each' : undefined);
   });
 
 program

@@ -115,6 +115,7 @@ The queue and the engine settings are saved under the download folder (`<downloa
 | `FLUX_TORRENT_TIMEOUT` | `10` | Minutes a torrent may receive nothing before it stops, so a dead magnet frees its slot. `0` waits forever |
 | `FLUX_MAX_UPLOAD` | `1K` | Starting torrent upload limit (aria2 format, e.g. `500K`). A limit saved in Settings replaces it |
 | `FLUX_TOR_PROXY` | `socks5h://127.0.0.1:9050` | Tor SOCKS address. `socks5h` resolves names through Tor, so lookups do not leak |
+| `FLUX_TOTAL_LIMIT` | off | `true` makes the download limit one total shared by all web downloads, which running ones follow at once (`flx limit 5M --total` chooses it too). Torrents count toward it but are each limited on their own. Fixes the setting. See [docs/design/GLOBAL_BANDWIDTH.md](docs/design/GLOBAL_BANDWIDTH.md) |
 | `FLUX_TOR_DEFAULT` | off | `true` routes new file and video transfers through Tor. Fixes the setting. Torrents do not take this default, because aria2 cannot send peer traffic through Tor |
 | `FLUX_AUTO_EXTRACT` | off | `true` unpacks downloaded archives next to them. Archives that contain links are left packed |
 | `FLUX_ALLOWED_ORIGINS` | none | Extra web origins allowed to call the engine, comma-separated (for example a dev server) |

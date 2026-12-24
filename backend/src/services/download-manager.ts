@@ -24,6 +24,7 @@ import type { BrowserCookie, Download, DownloadCreateInput } from '../models/dow
 import { broadcastProgress, broadcastRemoved } from '../websocket/progress.js';
 import { resolveBinary } from '../utils/dependencies.js';
 import { availableName, directoryNames, inferType, isMediaPage, transfer } from './transfer.js';
+import { bandwidthGate, type GateLease } from './bandwidth.js';
 
 const execFileAsync = promisify(execFile);
 const logClock = new Intl.DateTimeFormat('en-GB', { timeStyle: 'medium', hour12: false });
@@ -81,8 +82,9 @@ const previewImage = /\.(png|jpe?g|gif|webp|avif|bmp|tiff?)$/i;
 const STATE_FILE = join(STATE_DIR, 'state.json');
 // 1: the queue and transfer limits. 2: adds `settings` (concurrency, retries, Tor default).
 // Version 1 files load as they are, with default settings.
-// 2: engine settings. 3: the queue's order.
-const STATE_VERSION = 3;
+// 2: engine settings. 3: the queue's order. 4: settings.totalLimit (one download limit shared by
+// all web downloads). Older files load with it off, which is how they behaved.
+const STATE_VERSION = 4;
 const PROGRESS_SAVE_MS = 15000;
 
 /** A setting that cannot be changed, with the HTTP status that says why. */
@@ -415,6 +417,13 @@ class DownloadManager {
 
   private processQueue() {
     if (this.stopping || !this.loaded) return;
+    // Torrents cannot go through the gate, so web transfers sharing the total get what they leave.
+    if (this.settings().totalLimit) {
+      let torrents = 0;
+      for (const d of this.downloads.values())
+        if ((d.type === 'torrent' || d.type === 'magnet') && d.status === 'downloading') torrents += (d.speed || 0) * 1048576;
+      bandwidthGate.setReserved(torrents);
+    } else bandwidthGate.setReserved(0);
     while (this.running() < this.settings().maxConcurrent) {
       const index = this.queue.findIndex(
         (id) => !this.attempts.has(id) && (this.retryAt.get(id) || 0) <= Date.now(),
@@ -582,6 +591,7 @@ class DownloadManager {
     );
     this.broadcast(download);
     let cookieDir: string | undefined;
+    let lease: GateLease | undefined;
     let settled = '';
     try {
       const cookieFile = await sessionJar(download.url, this.sessions.get(download.id));
@@ -623,13 +633,29 @@ class DownloadManager {
         download.outputPath = join(dir, download.filename);
       }
       download.category = category;
+      // With the total limit on, web transfers share one budget through the engine's loopback gate.
+      // Torrents cannot: BitTorrent peer traffic does not use HTTP proxies. They keep their own limit.
+      const torrent = download.type === 'torrent' || download.type === 'magnet';
+      if (this.settings().totalLimit && !torrent) {
+        bandwidthGate.setLimit(this.speedLimitBps);
+        let why = 'Its proxy cannot be chained through the shared limit';
+        lease = await bandwidthGate
+          .open(download.id, { upstream: download.proxy, ipv4: !!download.retries && !download.proxy })
+          .catch((err: Error) => {
+            why = 'The shared limit is unavailable (' + err.message + ')';
+            return undefined;
+          });
+        controller.signal.throwIfAborted();
+        if (!lease && this.speedLimitBps) this.appendLog(download.id, why + ', so this transfer is limited on its own.');
+      }
       const context = {
         job: download,
         path: download.outputPath,
         torrentPath: download.importedTorrent ? torrentFile(download.id) : undefined,
         signal: controller.signal,
         cookieFile,
-        limit: download.torrentDownloadLimit ?? this.speedLimitBps,
+        limit: lease ? 0 : (download.torrentDownloadLimit ?? this.speedLimitBps),
+        gate: lease,
         uploadLimit: download.torrentUploadLimit?.toString() ?? this.uploadLimit,
         highThroughput: this.highThroughput,
         ipv4: !!download.retries && !download.proxy,
@@ -750,6 +776,7 @@ class DownloadManager {
         }
       }
     } finally {
+      lease?.close();
       if (cookieDir) await rm(cookieDir, { recursive: true, force: true }).catch(() => {});
       this.attempts.delete(download.id);
       download.speed = 0;
@@ -771,13 +798,26 @@ class DownloadManager {
   setSpeedLimit(limitStr: string): { limitBps: number; message: string } {
     const bps = parseRate(limitStr || 'off', 'M');
     if (bps === null) throw new Error('Invalid speed limit format. Use e.g. 5M, 1.5M, 500K, or off');
+    // Web transfers that share the total follow a change at once; the rest take it when they start.
+    bandwidthGate.setLimit(bps);
+    const total = this.settings().totalLimit;
     if (bps === 0) {
       this.speedLimitBps = 0;
       this.saveState();
-      return { limitBps: 0, message: 'Download limit off. Transfers that start or resume from now on are not limited.' };
+      return {
+        limitBps: 0,
+        message: total
+          ? 'Download limit off. Web downloads sharing the total are no longer limited; others are not limited from their next start.'
+          : 'Download limit off. Transfers that start or resume from now on are not limited.',
+      };
     }
     this.speedLimitBps = bps;
     this.saveState();
+    if (total)
+      return {
+        limitBps: bps,
+        message: `Total download limit set to ${(bps / (1024 * 1024)).toFixed(2)} MB/s, shared by all web downloads. Running ones that share it follow it now. Torrents count toward it, and each is also limited to it on its own.`,
+      };
     return {
       limitBps: this.speedLimitBps,
       message: `Download limit set to ${(this.speedLimitBps / (1024 * 1024)).toFixed(2)} MB/s per transfer. Transfers that start or resume from now on use it.`,

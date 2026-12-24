@@ -1,0 +1,606 @@
+// A total download limit shared by every web transfer.
+//
+// aria2, curl and yt-dlp each take a rate when they start, and only aria2 can change it while it
+// runs. To hold all of them to one total, the engine runs this small HTTP proxy on loopback and
+// points each web transfer at it. Every transfer gets its own random credentials, so the proxy
+// knows which transfer a connection belongs to; it then shares one byte budget between the
+// transfers that are receiving data (max-min fair: a transfer whose source is slower than its
+// share keeps what it uses and the rest goes to the others) and can change the budget at any time.
+//
+// Only the direction that brings data in is held back. HTTPS stays end to end: the proxy relays
+// CONNECT tunnels and never sees inside them. A transfer that already uses a proxy (Tor, or one
+// the person set) is chained through it, so names still resolve where they did before.
+//
+// BitTorrent peer traffic does not go through HTTP proxies, so the gate cannot hold torrents back.
+// The engine reports what running torrents receive (setReserved) and web transfers share what is
+// left, so torrents count toward the total; each torrent is still limited on its own by aria2.
+// Nothing runs until the first transfer asks for a lease.
+import net from 'node:net';
+import { lookup } from 'node:dns/promises';
+import { randomBytes, timingSafeEqual } from 'node:crypto';
+
+/** What a tool needs to use the gate. */
+export interface GateLease {
+  /** http://127.0.0.1:<port>, without credentials. */
+  proxy: string;
+  user: string;
+  pass: string;
+  /** The proxy URL with credentials, for tools that only take a URL (yt-dlp). */
+  url: string;
+  close(): void;
+}
+
+export interface FlowStats {
+  id: string;
+  /** Bytes delivered to the tool so far. */
+  bytes: number;
+  /** Measured bytes per second, smoothed over about a second. */
+  rate: number;
+  /** The share the gate currently allows, in bytes per second; 0 when there is no limit. */
+  allowed: number;
+  connections: number;
+}
+
+interface Upstream {
+  kind: 'direct' | 'http' | 'socks5' | 'socks5h';
+  host?: string;
+  port?: number;
+  auth?: { user: string; pass: string };
+}
+
+interface Conn {
+  client: net.Socket;
+  upstream?: net.Socket;
+  throttled: boolean;
+  blocked: boolean;
+}
+
+interface Flow {
+  id: string;
+  user: string;
+  pass: Buffer;
+  upstream: Upstream;
+  ipv4: boolean;
+  conns: Set<Conn>;
+  /** Allowed bytes per second; 0 = unlimited. */
+  rate: number;
+  /** Token bucket in bytes; negative while the flow pays back what it received over its share. */
+  tokens: number;
+  stamp: number;
+  timer?: NodeJS.Timeout;
+  paused: boolean;
+  bytes: number;
+  window: number;
+  measured: number;
+  /** Ran out of budget since the last allocation, so it could use more. */
+  wanted: boolean;
+  /** When the flow last had data or an open connection. */
+  seen: number;
+}
+
+const TICK_MS = 200;
+const BURST_S = 0.1;
+const MIN_BUCKET = 32 * 1024;
+const MAX_HEAD = 16 * 1024;
+const MAX_CONNECTIONS_PER_FLOW = 64;
+const CONNECT_TIMEOUT_MS = 15000;
+
+/** The upstream a transfer's own proxy setting asks for, or undefined if the gate cannot chain it. */
+export function parseUpstream(proxy?: string): Upstream | undefined {
+  if (!proxy) return { kind: 'direct' };
+  let url: URL;
+  try {
+    url = new URL(proxy);
+  } catch {
+    return undefined;
+  }
+  const scheme = url.protocol.replace(/:$/, '').toLowerCase();
+  const kind =
+    scheme === 'http' ? 'http' : scheme === 'socks5' ? 'socks5' : scheme === 'socks5h' ? 'socks5h' : undefined;
+  if (!kind || !url.hostname) return undefined;
+  const port = Number(url.port) || (kind === 'http' ? 80 : 1080);
+  const auth = url.username
+    ? { user: decodeURIComponent(url.username), pass: decodeURIComponent(url.password) }
+    : undefined;
+  return { kind, host: url.hostname.replace(/^\[|\]$/g, ''), port, auth };
+}
+
+/** Reads from `socket` until `done(bytes)` returns a length; hands back the bytes after it too. */
+function readUntil(socket: net.Socket, done: (data: Buffer) => number | undefined, limit = MAX_HEAD) {
+  return new Promise<{ head: Buffer; rest: Buffer }>((resolve, reject) => {
+    let data = Buffer.alloc(0);
+    const onData = (chunk: Buffer) => {
+      data = Buffer.concat([data, chunk]);
+      const end = done(data);
+      if (end !== undefined) {
+        cleanup();
+        socket.pause();
+        resolve({ head: data.subarray(0, end), rest: data.subarray(end) });
+      } else if (data.length > limit) {
+        cleanup();
+        reject(new Error('Too much data before the end of the header'));
+      }
+    };
+    const onEnd = () => {
+      cleanup();
+      reject(new Error('Connection closed'));
+    };
+    const cleanup = () => {
+      socket.off('data', onData);
+      socket.off('end', onEnd);
+      socket.off('error', onEnd);
+      socket.off('close', onEnd);
+    };
+    socket.on('data', onData);
+    socket.once('end', onEnd);
+    socket.once('error', onEnd);
+    socket.once('close', onEnd);
+    socket.resume();
+  });
+}
+
+const headEnd = (data: Buffer) => {
+  const i = data.indexOf('\r\n\r\n');
+  return i < 0 ? undefined : i + 4;
+};
+
+function connectSocket(host: string, port: number, ipv4: boolean) {
+  return new Promise<net.Socket>((resolve, reject) => {
+    const socket = net.connect({ host, port, ...(ipv4 ? { family: 4 } : {}) });
+    const timer = setTimeout(() => {
+      socket.destroy();
+      reject(new Error('Timed out connecting to ' + host + ':' + port));
+    }, CONNECT_TIMEOUT_MS);
+    const onError = (err: Error) => {
+      clearTimeout(timer);
+      reject(err);
+    };
+    socket.once('error', onError);
+    socket.once('connect', () => {
+      clearTimeout(timer);
+      socket.off('error', onError);
+      resolve(socket);
+    });
+  });
+}
+
+async function viaHttpProxy(up: Upstream, host: string, port: number) {
+  const socket = await connectSocket(up.host!, up.port!, false);
+  const target = (host.includes(':') ? '[' + host + ']' : host) + ':' + port;
+  const auth = up.auth
+    ? 'Proxy-Authorization: Basic ' + Buffer.from(up.auth.user + ':' + up.auth.pass).toString('base64') + '\r\n'
+    : '';
+  socket.write('CONNECT ' + target + ' HTTP/1.1\r\nHost: ' + target + '\r\n' + auth + '\r\n');
+  try {
+    const { head, rest } = await readUntil(socket, headEnd);
+    if (!/^HTTP\/1\.[01] 2\d\d/.test(head.toString('latin1'))) throw new Error('The proxy refused the connection');
+    if (rest.length) socket.unshift(rest);
+    return socket;
+  } catch (err) {
+    socket.destroy();
+    throw err;
+  }
+}
+
+function ipv6Bytes(ip: string) {
+  const [head, tail = ''] = ip.split('::');
+  const a = head ? head.split(':') : [];
+  const b = tail ? tail.split(':') : [];
+  const groups = [...a, ...Array(Math.max(0, 8 - a.length - b.length)).fill('0'), ...b];
+  const out = Buffer.alloc(16);
+  groups.slice(0, 8).forEach((g, i) => out.writeUInt16BE(parseInt(g, 16) || 0, i * 2));
+  return out;
+}
+
+async function viaSocks(up: Upstream, host: string, port: number, ipv4: boolean) {
+  const socket = await connectSocket(up.host!, up.port!, false);
+  const take = async (n: number) => {
+    const { head, rest } = await readUntil(socket, (d) => (d.length >= n ? n : undefined), 1024);
+    if (rest.length) socket.unshift(rest);
+    return head;
+  };
+  try {
+    socket.write(Buffer.from(up.auth ? [5, 2, 0, 2] : [5, 1, 0]));
+    const greeting = await take(2);
+    const method = greeting[1];
+    if (greeting[0] !== 5 || (method !== 0 && method !== 2)) throw new Error('The SOCKS proxy refused');
+    if (method === 2) {
+      if (!up.auth) throw new Error('The SOCKS proxy needs a login');
+      const user = Buffer.from(up.auth.user);
+      const pass = Buffer.from(up.auth.pass);
+      socket.write(Buffer.concat([Buffer.from([1, user.length]), user, Buffer.from([pass.length]), pass]));
+      if ((await take(2))[1] !== 0) throw new Error('The SOCKS proxy refused the login');
+    }
+    let address: Buffer;
+    if (up.kind === 'socks5h' && !net.isIP(host)) {
+      // socks5h: the proxy resolves the name, so no lookup happens outside it (Tor).
+      const name = Buffer.from(host);
+      address = Buffer.concat([Buffer.from([3, name.length]), name]);
+    } else {
+      const ip = net.isIP(host) ? host : (await lookup(host, ipv4 ? { family: 4 } : {})).address;
+      address =
+        net.isIP(ip) === 4
+          ? Buffer.from([1, ...ip.split('.').map(Number)])
+          : Buffer.concat([Buffer.from([4]), ipv6Bytes(ip)]);
+    }
+    socket.write(Buffer.concat([Buffer.from([5, 1, 0]), address, Buffer.from([port >> 8, port & 255])]));
+    const start = await take(5);
+    if (start[1] !== 0) throw new Error('The SOCKS proxy could not connect (code ' + start[1] + ')');
+    const kind = start[3];
+    const length = 4 + (kind === 1 ? 4 : kind === 4 ? 16 : 1 + start[4]) + 2;
+    await take(length - 5);
+    return socket;
+  } catch (err) {
+    socket.destroy();
+    throw err;
+  }
+}
+
+function openUpstream(flow: Flow, host: string, port: number) {
+  const up = flow.upstream;
+  if (up.kind === 'direct') return connectSocket(host, port, flow.ipv4);
+  if (up.kind === 'http') return viaHttpProxy(up, host, port);
+  return viaSocks(up, host, port, flow.ipv4);
+}
+
+function answer(socket: net.Socket, status: string, extra = '') {
+  if (!socket.writable) return void socket.destroy();
+  socket.end('HTTP/1.1 ' + status + '\r\n' + extra + 'Connection: close\r\nContent-Length: 0\r\n\r\n');
+}
+
+export class BandwidthGate {
+  private server?: net.Server;
+  private starting?: Promise<number>;
+  private port = 0;
+  private limit = 0;
+  private reserved = 0;
+  private flows = new Map<string, Flow>();
+  private ticker?: NodeJS.Timeout;
+  private lastTick = Date.now();
+
+  /** Starts the proxy on loopback if it is not running. Resolves to its port. */
+  start(): Promise<number> {
+    if (this.port) return Promise.resolve(this.port);
+    if (this.starting) return this.starting;
+    this.starting = new Promise<number>((resolve, reject) => {
+      const server = net.createServer((client) => void this.accept(client));
+      server.once('error', (err) => {
+        this.starting = undefined;
+        reject(err);
+      });
+      server.listen(0, '127.0.0.1', () => {
+        // A failed accept must not take the engine down; the tool sees its connection fail and retries.
+        server.on('error', () => undefined);
+        this.server = server;
+        this.port = (server.address() as net.AddressInfo).port;
+        server.unref();
+        this.ticker = setInterval(() => this.allocate(), TICK_MS);
+        this.ticker.unref();
+        resolve(this.port);
+      });
+    });
+    return this.starting;
+  }
+
+  /** Stops the proxy and drops every connection. */
+  async stop() {
+    clearInterval(this.ticker);
+    for (const flow of this.flows.values()) this.drop(flow);
+    this.flows.clear();
+    const server = this.server;
+    this.server = undefined;
+    this.starting = undefined;
+    this.port = 0;
+    if (server) await new Promise<void>((resolve) => server.close(() => resolve()));
+  }
+
+  /** The total in bytes per second; 0 removes the limit. Running transfers follow it at once. */
+  setLimit(bps: number) {
+    this.limit = Math.max(0, Math.floor(bps) || 0);
+    this.allocate();
+  }
+
+  getLimit() {
+    return this.limit;
+  }
+
+  /**
+   * Bytes per second that transfers outside the gate (torrents) are receiving now. Web transfers
+   * share the limit minus this, but never less than a small floor, so their connections stay open.
+   */
+  setReserved(bps: number) {
+    const next = Math.max(0, Math.floor(bps) || 0);
+    // Small changes are noise in a once-a-second reading; skip the work.
+    if (Math.abs(next - this.reserved) < Math.max(8192, this.limit * 0.02)) return;
+    this.reserved = next;
+    this.allocate();
+  }
+
+  /**
+   * Registers a transfer. Resolves to undefined if the transfer's own proxy is of a kind the gate
+   * cannot chain through; that transfer then runs as before.
+   */
+  async open(id: string, options: { upstream?: string; ipv4?: boolean } = {}): Promise<GateLease | undefined> {
+    const upstream = parseUpstream(options.upstream);
+    if (!upstream) return undefined;
+    const port = await this.start();
+    const user = 'flux-' + randomBytes(9).toString('hex');
+    const pass = randomBytes(24).toString('hex');
+    const flow: Flow = {
+      id,
+      user,
+      pass: Buffer.from(pass),
+      upstream,
+      ipv4: !!options.ipv4,
+      conns: new Set(),
+      rate: 0,
+      tokens: 0,
+      stamp: Date.now(),
+      paused: false,
+      bytes: 0,
+      window: 0,
+      measured: 0,
+      wanted: true,
+      seen: 0,
+    };
+    this.flows.set(user, flow);
+    const proxy = 'http://127.0.0.1:' + port;
+    return {
+      proxy,
+      user,
+      pass,
+      url: 'http://' + user + ':' + pass + '@127.0.0.1:' + port,
+      close: () => {
+        if (!this.flows.delete(user)) return;
+        this.drop(flow);
+        this.allocate();
+      },
+    };
+  }
+
+  stats(): FlowStats[] {
+    return [...this.flows.values()].map((f) => ({
+      id: f.id,
+      bytes: f.bytes,
+      rate: f.measured,
+      allowed: f.rate,
+      connections: f.conns.size,
+    }));
+  }
+
+  private drop(flow: Flow) {
+    clearTimeout(flow.timer);
+    for (const conn of flow.conns) {
+      conn.upstream?.destroy();
+      conn.client.destroy();
+    }
+    flow.conns.clear();
+  }
+
+  private authorize(header: string | undefined): Flow | undefined {
+    const match = /^Basic\s+([A-Za-z0-9+/=]+)\s*$/i.exec(header || '');
+    if (!match) return undefined;
+    const decoded = Buffer.from(match[1], 'base64').toString('utf8');
+    const colon = decoded.indexOf(':');
+    if (colon < 0) return undefined;
+    const flow = this.flows.get(decoded.slice(0, colon));
+    if (!flow) return undefined;
+    const given = Buffer.from(decoded.slice(colon + 1));
+    return given.length === flow.pass.length && timingSafeEqual(given, flow.pass) ? flow : undefined;
+  }
+
+  private async accept(client: net.Socket) {
+    client.on('error', () => client.destroy());
+    client.setTimeout(CONNECT_TIMEOUT_MS, () => client.destroy());
+    let head: Buffer, rest: Buffer;
+    try {
+      ({ head, rest } = await readUntil(client, headEnd));
+    } catch {
+      return void client.destroy();
+    }
+    client.setTimeout(0);
+    const lines = head.toString('latin1').split('\r\n');
+    const [method, target = '', version] = (lines[0] || '').split(' ');
+    let authorization: string | undefined;
+    for (const line of lines.slice(1)) {
+      const m = /^proxy-authorization\s*:\s*(.*)$/i.exec(line);
+      if (m) authorization = m[1].trim();
+    }
+    const flow = this.authorize(authorization);
+    if (!flow) return answer(client, '407 Proxy Authentication Required', 'Proxy-Authenticate: Basic realm="FLUX"\r\n');
+    if (flow.conns.size >= MAX_CONNECTIONS_PER_FLOW) return answer(client, '429 Too Many Requests');
+
+    let host: string, port: number, first: Buffer;
+    if (method === 'CONNECT') {
+      const m = /^\[?([^\]]+?)\]?:(\d+)$/.exec(target);
+      if (!m) return answer(client, '400 Bad Request');
+      host = m[1];
+      port = Number(m[2]);
+      first = rest;
+    } else {
+      let url: URL;
+      try {
+        url = new URL(target);
+      } catch {
+        return answer(client, '400 Bad Request');
+      }
+      if (url.protocol !== 'http:') return answer(client, '501 Not Implemented');
+      host = url.hostname.replace(/^\[|\]$/g, '');
+      port = Number(url.port) || 80;
+      // One request per connection: the server closes after its answer and the tool reconnects,
+      // so a keep-alive request for another host can never reach this one.
+      const kept = lines
+        .slice(1)
+        .filter((l) => l && !/^(proxy-authorization|proxy-connection|connection|keep-alive)\s*:/i.test(l));
+      if (!kept.some((l) => /^host\s*:/i.test(l))) kept.unshift('Host: ' + url.host);
+      const requestLine = method + ' ' + url.pathname + url.search + ' ' + (version || 'HTTP/1.1');
+      first = Buffer.concat([
+        Buffer.from([requestLine, ...kept, 'Connection: close', '', ''].join('\r\n'), 'latin1'),
+        rest,
+      ]);
+    }
+    if (!port || port > 65535) return answer(client, '400 Bad Request');
+
+    const conn: Conn = { client, throttled: false, blocked: false };
+    flow.conns.add(conn);
+    flow.seen = Date.now();
+    let upstream: net.Socket;
+    try {
+      upstream = await openUpstream(flow, host, port);
+    } catch {
+      flow.conns.delete(conn);
+      return answer(client, '502 Bad Gateway');
+    }
+    if (client.destroyed || !this.flows.has(flow.user)) {
+      flow.conns.delete(conn);
+      upstream.destroy();
+      return void client.destroy();
+    }
+    conn.upstream = upstream;
+    upstream.on('error', () => client.destroy());
+    client.on('close', () => {
+      upstream.destroy();
+      flow.conns.delete(conn);
+    });
+    upstream.on('close', () => {
+      flow.conns.delete(conn);
+      if (!client.destroyed) client.end();
+    });
+    client.on('drain', () => {
+      conn.blocked = false;
+      this.wake(conn);
+    });
+    upstream.on('data', (chunk: Buffer) => this.deliver(flow, conn, chunk));
+    if (method === 'CONNECT') client.write('HTTP/1.1 200 Connection Established\r\n\r\n');
+    if (first.length) upstream.write(first);
+    client.pipe(upstream);
+    client.resume();
+    // A newcomer gets its share now rather than at the next tick.
+    this.allocate();
+    // A socket read through a proxy handshake is paused; a 'data' listener alone does not resume it.
+    if (flow.paused) this.hold(conn);
+    else upstream.resume();
+  }
+
+  private deliver(flow: Flow, conn: Conn, chunk: Buffer) {
+    if (!conn.client.write(chunk)) {
+      conn.blocked = true;
+      conn.upstream?.pause();
+    }
+    flow.bytes += chunk.length;
+    flow.window += chunk.length;
+    flow.seen = Date.now();
+    if (!flow.rate) return;
+    this.refill(flow);
+    flow.tokens -= chunk.length;
+    if (flow.tokens < 0) {
+      flow.wanted = true;
+      this.pauseFlow(flow);
+    }
+  }
+
+  private refill(flow: Flow) {
+    const now = Date.now();
+    const cap = Math.max(MIN_BUCKET, flow.rate * BURST_S);
+    flow.tokens = Math.min(cap, flow.tokens + (flow.rate * (now - flow.stamp)) / 1000);
+    flow.stamp = now;
+  }
+
+  private hold(conn: Conn) {
+    conn.throttled = true;
+    conn.upstream?.pause();
+  }
+
+  private wake(conn: Conn) {
+    if (!conn.throttled && !conn.blocked) conn.upstream?.resume();
+  }
+
+  private pauseFlow(flow: Flow) {
+    if (!flow.paused) {
+      flow.paused = true;
+      for (const conn of flow.conns) this.hold(conn);
+    }
+    this.schedule(flow);
+  }
+
+  private schedule(flow: Flow) {
+    clearTimeout(flow.timer);
+    if (!flow.paused) return;
+    if (!flow.rate) return this.resumeFlow(flow);
+    const wait = Math.max(2, Math.ceil((-flow.tokens * 1000) / flow.rate));
+    flow.timer = setTimeout(() => {
+      this.refill(flow);
+      if (flow.tokens >= 0) this.resumeFlow(flow);
+      else this.schedule(flow);
+    }, wait);
+  }
+
+  private resumeFlow(flow: Flow) {
+    flow.paused = false;
+    clearTimeout(flow.timer);
+    for (const conn of flow.conns) {
+      conn.throttled = false;
+      this.wake(conn);
+    }
+  }
+
+  /**
+   * Shares the limit between the transfers that are active. One that ran out of budget may use
+   * any amount; one that did not gets a little more than it used. Whatever is left is spread over
+   * all of them so each can speed up. The active shares never add up to more than the limit; an
+   * idle transfer holds only a small floor until its first connection brings a new allocation.
+   */
+  private allocate() {
+    const now = Date.now();
+    const elapsed = now - this.lastTick;
+    const measuring = elapsed >= TICK_MS / 2;
+    if (measuring) this.lastTick = now;
+    const active: Flow[] = [];
+    for (const flow of this.flows.values()) {
+      if (measuring) {
+        const instant = (flow.window * 1000) / elapsed;
+        flow.measured = flow.measured ? flow.measured * 0.6 + instant * 0.4 : instant;
+        flow.window = 0;
+      }
+      if (flow.conns.size || now - flow.seen < 1000) active.push(flow);
+    }
+    if (!this.limit) {
+      for (const flow of this.flows.values()) {
+        flow.rate = 0;
+        if (flow.paused) this.resumeFlow(flow);
+      }
+      return;
+    }
+    const floor = Math.max(4096, this.limit * 0.02);
+    const budget = Math.max(floor, this.limit - this.reserved);
+    const demand = new Map<Flow, number>();
+    // Paused means it is over its share right now, so it wants more too.
+    for (const flow of active)
+      demand.set(flow, flow.wanted || flow.paused ? Infinity : Math.max(floor, flow.measured * 1.5));
+    const order = [...active].sort((a, b) => demand.get(a)! - demand.get(b)!);
+    const share = new Map<Flow, number>();
+    let remaining = budget;
+    order.forEach((flow, i) => {
+      const given = Math.min(demand.get(flow)!, remaining / (order.length - i));
+      share.set(flow, given);
+      remaining -= given;
+    });
+    if (remaining > 0 && order.length)
+      for (const flow of order) share.set(flow, share.get(flow)! + remaining / order.length);
+    for (const flow of this.flows.values()) {
+      // An idle transfer keeps a small share so its first bytes are not held back for long.
+      const next = Math.max(1, Math.floor(share.get(flow) ?? Math.min(floor, budget)));
+      if (flow.rate === 0) {
+        // From no limit to a limit: start with an empty bucket.
+        flow.tokens = 0;
+        flow.stamp = now;
+      } else this.refill(flow);
+      flow.rate = next;
+      if (measuring) flow.wanted = flow.paused;
+      if (flow.paused) this.schedule(flow);
+    }
+  }
+}
+
+/** The engine's one gate. It listens only once a transfer asks for a lease. */
+export const bandwidthGate = new BandwidthGate();
