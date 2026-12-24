@@ -9,7 +9,7 @@ import { z } from 'zod';
 import { resolveBinary } from '../utils/dependencies.js';
 import { downloadRoot } from '../utils/brand.js';
 import { spawnTool } from '../utils/children.js';
-import { PeakReducer, waveformRate } from '../utils/peaks.js';
+import { PeakReducer, waveformPoints, waveformRate } from '../utils/peaks.js';
 import { downloadManager } from './download-manager.js';
 import type { Download } from '../models/download.js';
 
@@ -203,8 +203,9 @@ export async function frame(path: string, info: MediaInfo, at: number, maxWidth 
   if (!stdout.length) throw new Error('No frame at this position.');
   return stdout;
 }
-/** Decodes the audio track at waveformRate and returns its peak and rms per bucket. */
-export async function waveform(path: string, info: MediaInfo, points: number, signal?: AbortSignal) {
+/** Decodes the audio track at waveformRate into waveformPoints buckets of peak and rms. */
+export async function waveform(path: string, info: MediaInfo, signal?: AbortSignal) {
+  const points = waveformPoints;
   if (!info.audio || info.audioIndex === undefined) throw new Error('This source has no audio track.');
   // Every channel is kept (up to eight), so nothing is mixed down or cancelled out.
   const channels = Math.min(8, info.channels || 1);
