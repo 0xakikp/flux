@@ -29,7 +29,7 @@ const execFileAsync = promisify(execFile);
 const logClock = new Intl.DateTimeFormat('en-GB', { timeStyle: 'medium', hour12: false });
 const timeout = /timed?\s*out|timeout|network is unreachable|connection reset|curl:\s*\(28\)/i;
 const permanent =
-  /certificate|certificat|self.signed|unsupported url|not installed|ENOENT|HTTP(?: Error)? (?:400|401|404|410)|error: 404|requested format is not available|DRM protected/i;
+  /certificate|certificat|self.signed|unsupported url|not installed|ENOENT|HTTP(?: Error)? (?:400|401|404|410)|error: 404|requested format is not available|DRM protected|No peers sent data/i;
 
 function legacyCookies(raw: string, url: URL): BrowserCookie[] {
   return raw.split(';').flatMap((pair) => {
@@ -81,7 +81,8 @@ const previewImage = /\.(png|jpe?g|gif|webp|avif|bmp|tiff?)$/i;
 const STATE_FILE = join(STATE_DIR, 'state.json');
 // 1: the queue and transfer limits. 2: adds `settings` (concurrency, retries, Tor default).
 // Version 1 files load as they are, with default settings.
-const STATE_VERSION = 2;
+// 2: engine settings. 3: the queue's order.
+const STATE_VERSION = 3;
 const PROGRESS_SAVE_MS = 15000;
 
 /** A setting that cannot be changed, with the HTTP status that says why. */
@@ -324,6 +325,13 @@ class DownloadManager {
           }
           this.downloads.set(d.id, d);
         }
+        // Keep the saved order (version 3); older files, and anything missing from it, go oldest first.
+        const saved: unknown[] = Array.isArray(parsed.queue) ? parsed.queue : [];
+        const order = new Map(saved.filter((id): id is string => typeof id === 'string').map((id, i) => [id, i]));
+        const created = (id: string) => Date.parse(this.downloads.get(id)?.createdAt ?? '') || 0;
+        this.queue.sort(
+          (a, b) => (order.get(a) ?? Infinity) - (order.get(b) ?? Infinity) || created(a) - created(b),
+        );
         this.sortQueue();
         logger.info({ count: this.downloads.size }, 'Loaded persisted download state');
       }
@@ -355,6 +363,7 @@ class DownloadManager {
         version: STATE_VERSION,
         settings: this.stored,
         downloads: this.getAll(),
+        queue: this.queue,
         speedLimitBps: this.speedLimitBps,
         uploadLimit: this.uploadLimit,
         highThroughput: this.highThroughput,
@@ -386,9 +395,16 @@ class DownloadManager {
     setInterval(() => this.processQueue(), 1000);
   }
 
+  /** Transfers holding a slot. A seeding torrent has its files and does not count. */
+  private running() {
+    let count = 0;
+    for (const id of this.attempts.keys()) if (this.downloads.get(id)?.status !== 'seeding') count++;
+    return count;
+  }
+
   private processQueue() {
     if (this.stopping || !this.loaded) return;
-    while (this.attempts.size < this.settings().maxConcurrent) {
+    while (this.running() < this.settings().maxConcurrent) {
       const index = this.queue.findIndex(
         (id) => !this.attempts.has(id) && (this.retryAt.get(id) || 0) <= Date.now(),
       );

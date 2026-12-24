@@ -104,6 +104,19 @@ async function run(t: Transfer, bin: string, args: string[], onLine?: (line: str
   });
 }
 
+/** Minutes a torrent may receive nothing before it stops and frees its slot; 0 means never. */
+export function torrentTimeout() {
+  const text = env('TORRENT_TIMEOUT');
+  const minutes = text ? Number(text) : 10;
+  return Number.isFinite(minutes) && minutes >= 0 ? minutes : 10;
+}
+
+function duration(seconds: number) {
+  if (seconds < 60) return seconds + (seconds === 1 ? ' second' : ' seconds');
+  const minutes = Math.round(seconds / 60);
+  return minutes + (minutes === 1 ? ' minute' : ' minutes');
+}
+
 function videoOptions(quality = 'best', format?: string, sourceFormat?: string) {
   const height = /^(\d{2,4})p?$/.exec(quality)?.[1];
   const audio =
@@ -257,6 +270,7 @@ function readAriaProgress(t: Transfer, line: string) {
 
 async function aria(t: Transfer, torrent: boolean) {
   const { job } = t;
+  const stall = torrent ? Math.round(torrentTimeout() * 60) : 0;
   const args = [
     // Ignore a personal ~/.aria2/aria2.conf, and exit if the engine dies so no orphan keeps transferring.
     '--no-conf=true',
@@ -281,6 +295,8 @@ async function aria(t: Transfer, torrent: boolean) {
       '--follow-torrent=mem',
       '--check-integrity=true',
     );
+    // Seeding is not affected: aria2 applies this only while pieces are missing.
+    if (stall) args.push('--bt-stop-timeout=' + stall);
     if (job.type === 'magnet') args.push('--bt-save-metadata=true', '--bt-load-saved-metadata=true');
   } else {
     const fast = t.highThroughput && !job.proxy && !job.retries;
@@ -296,11 +312,18 @@ async function aria(t: Transfer, torrent: boolean) {
   if (job.userAgent) args.push('--user-agent=' + job.userAgent);
   let result = t.path;
   const source = t.torrentPath ? ['--torrent-file=' + t.torrentPath] : ['--', job.url];
-  await run(t, await resolveBinary('aria2c'), [...args, ...source], (line) => {
-    readAriaProgress(t, line);
-    const saved = line.match(/Download complete:\s*(.+)$/);
-    if (torrent && saved) result = saved[1].trim();
-  });
+  try {
+    await run(t, await resolveBinary('aria2c'), [...args, ...source], (line) => {
+      readAriaProgress(t, line);
+      const saved = line.match(/Download complete:\s*(.+)$/);
+      if (torrent && saved) result = saved[1].trim();
+    });
+  } catch (err) {
+    // aria2 ends with 7 (unfinished downloads) when the stop timeout passes.
+    if (stall && err instanceof ToolError && err.code === 7 && !t.signal.aborted)
+      throw new Error('No peers sent data for ' + duration(stall) + '. Retry when the torrent has peers.');
+    throw err;
+  }
   return result;
 }
 

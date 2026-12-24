@@ -142,8 +142,8 @@ test('a version 1 state file keeps its queue and limits and gains default settin
   assert.equal(saved.body.limitBps, 1572864);
   const written = await until(
     async () => JSON.parse(await readFile(state, 'utf8')),
-    (s) => s.version === 2,
-    'State was not saved as version 2',
+    (s) => s.version === 3,
+    'State was not saved as version 3',
   );
   assert.deepEqual(written.settings, { maxConcurrent: 2, maxRetries: 0, torDefault: true });
   assert.equal(written.downloads[0].id, paused.id);

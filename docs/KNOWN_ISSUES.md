@@ -8,8 +8,6 @@ Open problems in FLUX 3.0 development builds, newest first. Each links to the au
 | --- | --- | --- |
 | Site passwords for video sites are stored unencrypted, in an owner-only file | Readable by anything running as your account | Planned: Keychain storage |
 | Pairing trusts the engine that answers when the extension pairs | A program squatting on port 3001 while FLUX is closed could pose as FLUX during pairing | Pair while FLUX is open; allow only codes you started |
-| Dead magnets and seeding torrents hold queue slots indefinitely | Other transfers wait | Planned |
-| After a restart the queue resumes newest-first | Surprising order | Planned |
 | Speed limits apply per transfer; changes do not reach running transfers | Limits behave differently from what the CLI describes | Planned (needs aria2 RPC) |
 
 ## Desktop and interface
@@ -36,6 +34,8 @@ The engine listens on loopback only, answers only requests addressed to this mac
 
 ## Fixed in 3.0 development
 
+- Dead magnets and seeding torrents held queue slots indefinitely. A torrent that receives nothing for 10 minutes now stops with a clear message, and seeding no longer counts toward transfers at once.
+- After a restart the queue resumed newest first and forgot "Download next". Its order is now saved.
 - Every list request carried each transfer's speed history, over half of its bytes, and the whole state file was rewritten every second while anything moved (241.5 MB in 30 s at 10,000 records). Lists now leave the history out, and progress alone is saved every 15 s (16.1 MB in the same test).
 - Killing or crashing the engine left curl, yt-dlp and the FFmpeg they start running, and cancelling a video could leave FFmpeg behind. Each tool now runs in a process group of its own, a cancel stops the whole group, and a watchdog stops every remaining group when the engine ends in any way.
 - With `FLUX_TOR_DEFAULT` on, a download could not opt out of Tor and every torrent was refused. An explicit choice now wins, torrents do not take the default, and the default can be set in Settings.
