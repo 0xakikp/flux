@@ -129,6 +129,8 @@ pub fn build(app: &AppHandle) -> tauri::Result<(tauri::menu::Menu<Wry>, MenuItem
     };
     let downloads = check("go-downloads", "Downloads", Some("CmdOrCtrl+1"))?;
     let studio = check("go-studio", "Media Studio", Some("CmdOrCtrl+2"))?;
+    let flow = check("presentation-flow", "as Flow", None)?;
+    let table = check("presentation-table", "as Table", None)?;
     let graphs = check("graphs", "Speed Graphs", None)?;
     let pane = check("pane", "Inspector", None)?;
     let themes = [
@@ -190,6 +192,9 @@ pub fn build(app: &AppHandle) -> tauri::Result<(tauri::menu::Menu<Wry>, MenuItem
     let view = SubmenuBuilder::new(app, "View")
         .item(&downloads)
         .item(&studio)
+        .separator()
+        .item(&flow)
+        .item(&table)
         .separator()
         .item(&command)
         .separator()
