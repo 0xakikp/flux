@@ -53,38 +53,38 @@ export function RemoveTransfers({
       title={'Remove ' + jobs.length + ' ' + plural + '?'}
       icon={<Trash2 size={18} />}
       onClose={close}
-      className="xd-dialog xd-remove"
+      className="dialog-remove"
       subtitle={
         (jobs.length === 1 ? 'It leaves' : 'They leave') + ' the queue. Files on disk are kept unless you choose otherwise.'
       }
     >
-      <ul className="xr-list" aria-label={'Transfers to remove'}>
+      <ul className="remove-list" aria-label={'Transfers to remove'}>
         {shown.map((job) => (
           <li key={job.id}>
-            <span className="xr-name">{job.filename}</span>
-            <span className="xr-note">{removalNote(job)}</span>
+            <span className="remove-name">{job.filename}</span>
+            <span className="remove-note">{removalNote(job)}</span>
           </li>
         ))}
-        {jobs.length > shown.length && <li className="xr-more">{jobs.length - shown.length} more</li>}
+        {jobs.length > shown.length && <li className="remove-more">{jobs.length - shown.length} more</li>}
       </ul>
       {active > 0 && (
-        <p className="xr-stop">
+        <p className="remove-stop">
           <i aria-hidden="true" />
           {active === 1 ? 'One of them is active and will stop.' : active + ' of them are active and will stop.'}
         </p>
       )}
       {files.length > 0 && (
-        <fieldset className="xr-files" disabled={busy}>
+        <fieldset className="remove-files" disabled={busy}>
           <legend>Files on disk</legend>
           <label className={!deleteFiles ? 'chosen' : undefined}>
-            <input type="radio" name="xr-files" checked={!deleteFiles} onChange={() => setDeleteFiles(false)} />
+            <input type="radio" name="remove-files" checked={!deleteFiles} onChange={() => setDeleteFiles(false)} />
             <span>
               <strong>Keep {files.length === 1 ? 'the file' : 'the files'}</strong>
               <small>{files.length === 1 ? 'It stays' : 'They stay'} in the download folder.</small>
             </span>
           </label>
           <label className={deleteFiles ? 'chosen danger' : undefined}>
-            <input type="radio" name="xr-files" checked={deleteFiles} onChange={() => setDeleteFiles(true)} />
+            <input type="radio" name="remove-files" checked={deleteFiles} onChange={() => setDeleteFiles(true)} />
             <span>
               <strong>Delete {fileWord} permanently</strong>
               <small>From disk, not to the Trash. This cannot be undone.</small>
@@ -168,12 +168,12 @@ function LimitField({
 }) {
   const meaning = limitMeaning(value);
   return (
-    <div className="xt-limit">
-      <label className="xt-label" htmlFor={id}>
+    <div className="limit-limit">
+      <label className="limit-label" htmlFor={id}>
         {label}
       </label>
-      <div className="xt-field">
-        <span className="xt-input">
+      <div className="limit-field">
+        <span className="limit-input">
           <input
             id={id}
             type="number"
@@ -186,7 +186,7 @@ function LimitField({
           />
           <span aria-hidden="true">KiB/s</span>
         </span>
-        <span className="xt-presets">
+        <span className="limit-presets">
           <button type="button" aria-pressed={value.trim() === ''} onClick={() => set('')}>
             Engine default
           </button>
@@ -195,7 +195,7 @@ function LimitField({
           </button>
         </span>
       </div>
-      <p className={'xt-meaning' + (meaning === null ? ' invalid' : '')} id={id + '-meaning'}>
+      <p className={'limit-meaning' + (meaning === null ? ' invalid' : '')} id={id + '-meaning'}>
         {meaning ?? 'Enter a number of KiB/s, 0 for unlimited, or leave it empty.'}
       </p>
     </div>
@@ -227,13 +227,13 @@ export function TorrentLimits({ job, close, notify }: DialogProps & { job: Job }
       title="Torrent limits"
       icon={<SlidersHorizontal size={18} />}
       onClose={close}
-      className="xd-dialog xd-limits"
+      className="dialog-limits"
       subtitle={job.filename}
     >
       <form onSubmit={(e) => void save(e)}>
         <LimitField label="Download" id={job.id + '-down'} value={down} set={setDown} />
         <LimitField label="Upload" id={job.id + '-up'} value={up} set={setUp} />
-        <p className="xt-when">
+        <p className="limit-when">
           These limits are for this torrent only. {limitTiming(job.status)}
         </p>
         {error && (

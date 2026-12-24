@@ -185,7 +185,7 @@ export function LayoutDialog({
       icon={<PanelsTopLeft size={18} />}
       onClose={close}
       dismissable
-      className="xd-dialog xd-layout"
+      className="dialog-layout"
       subtitle="Changes apply as you make them and are kept on this device."
     >
       <TabList

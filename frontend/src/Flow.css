@@ -1,0 +1,315 @@
+@keyframes flow-arrived {
+  0%,
+  35% {
+    background: color-mix(in srgb, var(--green) 14%, transparent);
+  }
+}
+/* Flow (Flow.tsx): the queue grouped by what each transfer needs. Rows are placed at computed
+   positions, so a transfer that changes state glides to its new group. */
+
+.flow-scroll {
+  position: relative;
+  border-top: 0 !important;
+}
+.flow-canvas {
+  position: relative;
+}
+.flow-head,
+.flow-row {
+  position: absolute;
+  left: 0;
+  right: 0;
+  top: 0;
+  transition: transform var(--m-shared) var(--m-standard);
+}
+.flow-head {
+  display: flex;
+  align-items: flex-end;
+}
+.flow-head-title > button {
+  display: inline-flex;
+  align-items: center;
+  height: 24px;
+  padding: 0 6px 0 2px;
+  border-radius: 6px;
+}
+.flow-head-title > button svg {
+  color: var(--muted);
+  transition: transform var(--m-change) var(--m-standard);
+}
+.flow-head-title > button[aria-expanded='false'] svg {
+  transform: rotate(-90deg);
+}
+.flow-head-title > button:hover {
+  color: var(--text);
+}
+.flow-count {
+  font-weight: 400;
+  color: var(--muted);
+}
+.flow-head-cell {
+  margin-left: auto;
+}
+.flow-head-action {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  height: 24px;
+  padding: 0 9px;
+  border-radius: 999px;
+  font-size: 12px;
+  color: var(--text-2);
+}
+.flow-head-action:hover {
+  background: var(--hover);
+}
+.flow-row {
+  display: flex;
+  align-items: center;
+  gap: 14px;
+  padding: 0 10px;
+  cursor: default;
+  user-select: none;
+}
+.flow-row:hover {
+  background: var(--row-hover);
+}
+.flow-row.inspected {
+  background: var(--selected);
+}
+.flow-row.selected {
+  background: var(--ink-soft);
+}
+.flow-row.fresh {
+  animation: flow-arrived 1.6s var(--m-standard);
+}
+.flow-row .file-cell {
+  flex: 1;
+  min-width: 0;
+}
+.flow-row .file-preview {
+  border: 0;
+  background: var(--hover);
+}
+.flow-row .file-stamp small {
+  display: none;
+}
+.flow-motion .file-preview {
+  width: 42px;
+  height: 42px;
+  border-radius: 11px;
+}
+/* Tiles shrink with the group's weight but stay centred in one 42 px column, so names line up
+   down the whole list. */
+
+.flow-attention .file-preview {
+  width: 36px;
+  height: 36px;
+  margin-inline: 3px;
+  border-radius: 10px;
+}
+.flow-next .file-preview,
+.flow-finished .file-preview {
+  width: 30px;
+  height: 30px;
+  margin-inline: 6px;
+  border-radius: 8px;
+}
+.flow-text {
+  display: grid;
+  gap: 2px;
+  flex: 1;
+  min-width: 0;
+}
+.flow-text strong,
+.flow-text small {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.flow-text strong {
+  color: var(--text);
+}
+.flow-text small {
+  font-size: 12px;
+  color: var(--muted);
+  font-variant-numeric: tabular-nums;
+}
+.flow-lane {
+  display: block;
+  border-radius: 2px;
+  background: var(--active);
+  overflow: hidden;
+}
+.flow-lane i {
+  display: block;
+  height: 100%;
+  border-radius: inherit;
+  background: var(--ink);
+}
+.flow-metrics {
+  display: grid;
+  justify-items: end;
+  gap: 2px;
+  min-width: 92px;
+  font-variant-numeric: tabular-nums;
+}
+.flow-metrics strong {
+  font-family: var(--mono);
+  font-size: 13px;
+  font-weight: 500;
+  color: var(--text);
+}
+.flow-metrics span {
+  font-family: var(--mono);
+  font-size: 11.5px;
+  color: var(--muted);
+}
+.flow-finished .flow-metrics span,
+.flow-next .flow-metrics span {
+  font-family: inherit;
+  font-size: 12px;
+}
+.flow-row .row-actions {
+  flex: none;
+  min-width: 64px;
+}
+.flow-row:hover .row-actions,
+.flow-row:focus-within .row-actions,
+.flow-row.inspected .row-actions,
+.flow-row.selected .row-actions,
+.flow-attention .row-actions {
+  opacity: 1;
+  transform: none;
+}
+.flow-retry {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  padding: 0 12px;
+  margin-right: 4px;
+  border-radius: 999px;
+  font-size: 12.5px;
+  font-weight: 500;
+}
+.flow-retry:not(:disabled):hover {
+  background: color-mix(in srgb, var(--ink) 86%, var(--bg));
+}
+.flow-row .row-check {
+  display: flex;
+  align-items: center;
+}
+/* Live progress glides between engine readings (about one a second) instead of stepping. */
+
+.progress .bar i,
+.inspector-bar i,
+.flow-lane i {
+  transition: width 1s linear;
+}
+:root :is(.file-cell strong, .flow-text strong, .inspector-name) {
+  font-variant-numeric: normal;
+}
+/* ── Flow: lifecycle groups. What moves sits on a surface of its own; the rest is plain. ── */
+
+.flow-scroll {
+  padding: 0 14px 18px;
+}
+.flow-head {
+  padding: 0 10px 8px;
+}
+.flow-head-title > button {
+  gap: 7px;
+  font-size: 11px;
+  font-weight: 500;
+  letter-spacing: 0.08em;
+  text-transform: uppercase;
+  color: var(--muted);
+}
+.flow-count {
+  font-family: inherit;
+  font-size: 11px;
+  font-variant-numeric: tabular-nums;
+  letter-spacing: 0;
+}
+.flow-count::before {
+  content: '· ';
+}
+.flow-head-attention .flow-count {
+  color: var(--state-fail);
+}
+.flow-row {
+  border-radius: var(--radius-lg);
+}
+/* In motion: a surface, inset 3 px top and bottom so neighbours read as separate transfers. The
+   row's transform makes it a stacking context, so the surface stays behind the row's content. */
+
+.flow-motion,
+.flow-motion:hover,
+.flow-motion.inspected {
+  background: transparent;
+}
+.flow-motion::after {
+  content: '';
+  position: absolute;
+  inset: 3px 0;
+  z-index: -1;
+  border-radius: var(--radius-lg);
+  background: var(--surface);
+  box-shadow: inset 0 0 0 1px var(--line-soft);
+  transition: background-color var(--m-change) var(--m-standard), box-shadow var(--m-change) var(--m-standard);
+}
+.flow-motion:hover::after {
+  background: var(--surface-hover);
+}
+.flow-motion.inspected::after {
+  background: var(--surface-hover);
+  box-shadow: inset 0 0 0 1px var(--line-strong);
+}
+.flow-motion.selected::after {
+  background: color-mix(in srgb, var(--ink) 9%, var(--surface));
+}
+.flow-row.inspected:not(.flow-motion)::before,
+.job-row.inspected::before {
+  content: '';
+  position: absolute;
+  left: 0;
+  top: 10px;
+  bottom: 10px;
+  width: 2px;
+  border-radius: 0 2px 2px 0;
+  background: var(--ink);
+}
+.flow-lane {
+  height: 2px;
+  margin-top: 7px;
+}
+.flow-text strong {
+  font-size: calc(var(--list-font) + 1px);
+  font-weight: 500;
+  letter-spacing: -0.008em;
+}
+.flow-next strong,
+.flow-finished strong {
+  font-size: var(--list-font);
+  font-weight: 450;
+  color: var(--text-2);
+}
+.flow-finished .file-preview,
+.flow-next .file-preview {
+  background: transparent;
+}
+.flow-text small.note-error {
+  color: var(--state-fail);
+}
+.flow-retry {
+  height: 28px;
+  background: var(--ink);
+  color: var(--bg);
+}
+/* The table's scroll area, beside Flow's. */
+
+.queue-scroll:not(.flow-scroll) {
+  border-top: 0;
+  padding: 0 12px 12px;
+}

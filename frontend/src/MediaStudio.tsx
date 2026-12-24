@@ -85,7 +85,6 @@ type Props = {
 // The canvas and the export inspector never get narrower than this when the split is dragged.
 const minCanvas = 360;
 const minPanel = 300;
-const panelWidth = 352;
 
 /** The split between the canvas and the inspector: measured, and moved by a handle on the edge. */
 function useSplit(share: number) {
@@ -101,9 +100,13 @@ function useSplit(share: number) {
     return () => observer.disconnect();
   }, []);
   // Under 900 px the inspector moves below the canvas, and there is nothing to split.
-  const split = useViewport().width >= 900 && width >= minCanvas + minPanel;
-  const panel = split && share > 0 ? clamp(Math.round(width * (1 - share)), minPanel, width - minCanvas) : panelWidth;
-  return { ref, width, split, panel };
+  const viewport = useViewport().width;
+  const split = viewport >= 900 && width >= minCanvas + minPanel;
+  const custom = split && share > 0;
+  // Without a share of the person's own, the inspector keeps its width (MediaStudio.css): 352 px,
+  // or 316 px in a window under 1280 px.
+  const panel = custom ? clamp(Math.round(width * (1 - share)), minPanel, width - minCanvas) : viewport < 1280 ? 316 : 352;
+  return { ref, width, split, panel, custom };
 }
 
 export function MediaStudio({ jobs, folder, seed, active, share, resize, shortLink, showJob }: Props) {
@@ -159,14 +162,14 @@ export function MediaStudio({ jobs, folder, seed, active, share, resize, shortLi
 
   return (
     <main
-      className="studio xds"
+      className="studio"
       hidden={!active}
       ref={split.ref}
-      style={{ '--xds-inspector': split.panel + 'px' } as CSSProperties}
+      style={split.custom ? ({ '--studio-inspector': split.panel + 'px' } as CSSProperties) : undefined}
     >
       <h1 className="sr">Media Studio</h1>
       {split.split && (
-        <div className="xds-split">
+        <div className="studio-split">
           <ResizeHandle
             label="Resize source and export"
             axis="vertical"
@@ -179,7 +182,7 @@ export function MediaStudio({ jobs, folder, seed, active, share, resize, shortLi
         </div>
       )}
       <section
-        className={'xds-canvas' + (s.dragging ? ' dragging' : '')}
+        className={'studio-canvas' + (s.dragging ? ' dragging' : '')}
         aria-label="Source"
         onDragOver={(e) => {
           if (e.dataTransfer.types.includes('Files')) {
@@ -196,14 +199,14 @@ export function MediaStudio({ jobs, folder, seed, active, share, resize, shortLi
           if (e.dataTransfer.files[0]) void s.open(e.dataTransfer.files[0]);
         }}
       >
-        <header className="xds-head">
-          <div className="xds-title">
+        <header className="studio-head">
+          <div className="studio-title">
             <h2 title={source?.name}>{source ? source.name : 'Media Studio'}</h2>
             {source ? <SourceFacts source={source} /> : <p>Convert, cut and reframe video and audio with FFmpeg.</p>}
           </div>
-          <div className="xds-head-actions">
+          <div className="studio-head-actions">
             {s.eligible.length > 0 && (
-              <label className="xds-pill xds-select">
+              <label className="studio-pill studio-select">
                 <FolderOpen size={14} />
                 <select
                   aria-label="Choose a completed download"
@@ -224,11 +227,11 @@ export function MediaStudio({ jobs, folder, seed, active, share, resize, shortLi
                 </select>
               </label>
             )}
-            <button className="xds-pill" onClick={() => s.picker.current?.click()}>
+            <button className="studio-pill" onClick={() => s.picker.current?.click()}>
               <FilePlus2 size={14} />
               {source ? 'Change file' : 'Open file'}
             </button>
-            <button className="xds-pill" title="Shorts & Reels" onClick={shortLink}>
+            <button className="studio-pill" title="Shorts & Reels" onClick={shortLink}>
               <Link2 size={14} />
               Shorts &amp; Reels
             </button>
@@ -269,10 +272,10 @@ export function MediaStudio({ jobs, folder, seed, active, share, resize, shortLi
           </>
         )}
       </section>
-      <aside className="xds-inspector" aria-label="Export">
+      <aside className="studio-inspector" aria-label="Export">
         <TabList
           id={tabs}
-          className="xds-tools"
+          className="studio-tools"
           label="Media tools"
           tabs={available}
           selected={tool}
@@ -287,17 +290,17 @@ export function MediaStudio({ jobs, folder, seed, active, share, resize, shortLi
             );
           }}
         />
-        <div {...tabPanel(tabs, tool)} className="xds-panel">
+        <div {...tabPanel(tabs, tool)} className="studio-panel">
           <Inspector studio={s} source={source} tool={tool} />
         </div>
-        <div className="xds-export">
+        <div className="studio-export">
           <ExportSummary studio={s} source={source} tool={tool} folder={folder} />
-          <button className="xds-primary" disabled={!s.valid || !!s.busy} onClick={() => void s.exportFile()}>
+          <button className="studio-primary" disabled={!s.valid || !!s.busy} onClick={() => void s.exportFile()}>
             {s.busy || (s.selected ? 'Export ' + s.selected.toUpperCase() : 'Export file')}
             <ArrowRight size={15} />
           </button>
           {(s.error || s.catalogError) && (
-            <p role="alert" className="xds-alert">
+            <p role="alert" className="studio-alert">
               {s.error || s.catalogError}
             </p>
           )}
@@ -324,7 +327,7 @@ function SourceFacts({ source }: { source: Source }) {
     source.size ? bytes(source.size) : '',
   ].filter(Boolean);
   return (
-    <p className="xds-facts" title={source.container || undefined}>
+    <p className="studio-facts" title={source.container || undefined}>
       {facts.map((fact, i) => (
         <span key={i}>{fact}</span>
       ))}
@@ -335,14 +338,14 @@ function SourceFacts({ source }: { source: Source }) {
 function Empty({ studio: s }: { studio: Studio }) {
   const recent = s.eligible.slice(0, 6);
   return (
-    <div className="xds-empty">
-      <button className="xds-drop" onClick={() => s.picker.current?.click()}>
+    <div className="studio-empty">
+      <button className="studio-drop" onClick={() => s.picker.current?.click()}>
         <Upload size={22} />
         <strong>{s.busy || 'Choose a media file'}</strong>
         <span>or drop video or audio here</span>
       </button>
       {recent.length > 0 && (
-        <div className="xds-recent">
+        <div className="studio-recent">
           <h3>From downloads</h3>
           <ul>
             {recent.map((job) => {
@@ -392,10 +395,10 @@ function Stage({
   const frame = useRef<HTMLDivElement>(null);
   const reframe = tool === 'Reframe' && s.box.unit > 0;
   return (
-    <div className="xds-stage">
+    <div className="studio-stage">
       <div
         ref={frame}
-        className="xds-frame"
+        className="studio-frame"
         style={{ '--ar': source.width / source.height } as CSSProperties}
       >
         {playable ? (
@@ -406,7 +409,7 @@ function Stage({
         {reframe && <CropBox studio={s} source={source} frame={frame} />}
       </div>
       {!playable && (
-        <p className="xds-stage-note">Frames from FFmpeg · this codec does not play in the window</p>
+        <p className="studio-stage-note">Frames from FFmpeg · this codec does not play in the window</p>
       )}
     </div>
   );
@@ -471,7 +474,7 @@ function CropBox({
   }
   return (
     <div
-      className="xds-crop"
+      className="studio-crop"
       role="group"
       tabIndex={0}
       aria-label={'Crop ' + s.ratio + ', ' + width + ' × ' + height + '. Arrow keys move it, plus and minus zoom.'}
@@ -484,12 +487,12 @@ function CropBox({
       onPointerDown={down('move')}
       onKeyDown={key}
     >
-      <i className="xds-guides" />
-      <span className="xds-crop-size">
+      <i className="studio-guides" />
+      <span className="studio-crop-size">
         {width} × {height}
       </span>
       {(['nw', 'ne', 'sw', 'se'] as const).map((corner) => (
-        <i key={corner} className={'xds-corner ' + corner} onPointerDown={down(corner)} />
+        <i key={corner} className={'studio-corner ' + corner} onPointerDown={down(corner)} />
       ))}
     </div>
   );
@@ -507,13 +510,13 @@ function Inspector({ studio: s, source, tool }: { studio: Studio; source?: Sourc
   return (
     <>
       {presets.length > 0 && (
-        <section className="xds-section">
+        <section className="studio-section">
           <h3>Presets</h3>
-          <div className="xds-presets">
+          <div className="studio-presets">
             {presets.map((preset) => (
               <button
                 key={preset.id}
-                className="xds-pill"
+                className="studio-pill"
                 aria-pressed={presetActive(preset, s.plan, source)}
                 onClick={() => s.applyPreset(preset)}
               >
@@ -524,16 +527,16 @@ function Inspector({ studio: s, source, tool }: { studio: Studio; source?: Sourc
         </section>
       )}
       {tool === 'Audio cutter' && (
-        <section className="xds-section">
+        <section className="studio-section">
           <h3>Selection</h3>
-          <div className="xds-pair">
+          <div className="studio-pair">
             {(
               [
                 ['Start', s.start, s.setStart],
                 ['End', s.end, s.setEnd],
               ] as const
             ).map(([label, value, set]) => (
-              <label key={label} className="xds-field">
+              <label key={label} className="studio-field">
                 <span>{label} (seconds)</span>
                 <input
                   type="number"
@@ -547,7 +550,7 @@ function Inspector({ studio: s, source, tool }: { studio: Studio; source?: Sourc
             ))}
           </div>
           {source && (
-            <p className="xds-note">
+            <p className="studio-note">
               {!source.audio
                 ? 'This source has no audio track.'
                 : s.clipOk
@@ -558,13 +561,13 @@ function Inspector({ studio: s, source, tool }: { studio: Studio; source?: Sourc
         </section>
       )}
       {tool === 'Reframe' && (
-        <section className="xds-section">
+        <section className="studio-section">
           <h3>Frame</h3>
-          <div className="xds-ratios" role="group" aria-label="Aspect ratio">
+          <div className="studio-ratios" role="group" aria-label="Aspect ratio">
             {ratios.map((r) => {
               const [p, q] = r.split(':').map(Number);
               return (
-                <button key={r} className="xds-ratio" aria-pressed={s.ratio === r} onClick={() => s.setRatio(r)}>
+                <button key={r} className="studio-ratio" aria-pressed={s.ratio === r} onClick={() => s.setRatio(r)}>
                   <i style={{ width: Math.min(22, (16 * p) / q), height: Math.min(16, (22 * q) / p) }} />
                   {r}
                 </button>
@@ -576,7 +579,7 @@ function Inspector({ studio: s, source, tool }: { studio: Studio; source?: Sourc
             { id: 'x', label: 'Horizontal', value: s.x, set: s.setX, min: 0, max: 1, shown: Math.round(s.x * 100) + '%' },
             { id: 'y', label: 'Vertical', value: s.y, set: s.setY, min: 0, max: 1, shown: Math.round(s.y * 100) + '%' },
           ].map((v) => (
-            <label key={v.id} className="xds-slider">
+            <label key={v.id} className="studio-slider">
               <span>{v.label}</span>
               <output>{v.shown}</output>
               <input
@@ -590,17 +593,17 @@ function Inspector({ studio: s, source, tool }: { studio: Studio; source?: Sourc
               />
             </label>
           ))}
-          <div className="xds-row">
-            <span className="xds-figure">{source?.video ? s.box.width + ' × ' + s.box.height + ' crop' : 'Choose a video source'}</span>
-            <button className="xds-text" onClick={s.resetFraming}>
+          <div className="studio-row">
+            <span className="studio-figure">{source?.video ? s.box.width + ' × ' + s.box.height + ' crop' : 'Choose a video source'}</span>
+            <button className="studio-text" onClick={s.resetFraming}>
               Reset framing
             </button>
           </div>
         </section>
       )}
-      <section className="xds-section">
+      <section className="studio-section">
         <h3>Output</h3>
-        <label className="xds-field">
+        <label className="studio-field">
           <span>Format</span>
           <select value={s.selected} onChange={(e) => s.setFormat(e.target.value)}>
             {(['video', 'audio'] as const).map(
@@ -619,12 +622,12 @@ function Inspector({ studio: s, source, tool }: { studio: Studio; source?: Sourc
             )}
           </select>
         </label>
-        <div className="xds-field">
+        <div className="studio-field">
           <span id={qualityLabel}>Quality</span>
           {fixed ? (
-            <p className="xds-fixed">Lossless</p>
+            <p className="studio-fixed">Lossless</p>
           ) : (
-            <div className="xds-seg" role="group" aria-labelledby={qualityLabel}>
+            <div className="studio-seg" role="group" aria-labelledby={qualityLabel}>
               {qualityNames.map(([value, name]) => (
                 <button key={value} aria-pressed={s.quality === value} onClick={() => s.setQuality(value)}>
                   {name}
@@ -634,7 +637,7 @@ function Inspector({ studio: s, source, tool }: { studio: Studio; source?: Sourc
           )}
         </div>
         {sizes.length > 0 && framed && (
-          <label className="xds-field">
+          <label className="studio-field">
             <span>Size</span>
             <select
               value={s.plan.scale && sizes.includes(s.plan.scale) ? String(s.plan.scale) : ''}
@@ -671,8 +674,8 @@ function ExportSummary({ studio: s, source, tool, folder }: { studio: Studio; so
   const trimmed = isTrimmed(s.start, s.end, source.duration);
   const length = s.clipOk ? Number(s.end) - Number(s.start) : 0;
   return (
-    <section className="xds-will" aria-label="What the export makes">
-      <dl className="xds-summary">
+    <section className="studio-will" aria-label="What the export makes">
+      <dl className="studio-summary">
         {video && out && (
           <div>
             <dt>Video</dt>
@@ -705,7 +708,7 @@ function ExportSummary({ studio: s, source, tool, folder }: { studio: Studio; so
         </div>
         <div>
           <dt>Saved in</dt>
-          <dd className="xds-path" title={folder ? folder + '/converted' : undefined}>
+          <dd className="studio-path" title={folder ? folder + '/converted' : undefined}>
             {folder ? shortPath(folder + '/converted') : 'Downloads / converted'}
           </dd>
         </div>
@@ -719,7 +722,7 @@ function Queue({ studio: s, jobs, showJob }: { studio: Studio; jobs: Job[]; show
   const exports = exportsOf(jobs);
   const running = exports.filter((j) => j.status === 'converting').length;
   return (
-    <section className="xds-queue" aria-label="Exports">
+    <section className="studio-queue" aria-label="Exports">
       <h3>
         Exports
         <span>
@@ -728,40 +731,40 @@ function Queue({ studio: s, jobs, showJob }: { studio: Studio; jobs: Job[]; show
         </span>
       </h3>
       {exports.length === 0 ? (
-        <p className="xds-note">Exports appear here while FFmpeg encodes them, and stay in Downloads.</p>
+        <p className="studio-note">Exports appear here while FFmpeg encodes them, and stay in Downloads.</p>
       ) : (
         <ul>
           {exports.map((job) => {
             const encoding = job.status === 'converting';
             const done = job.status === 'completed';
             return (
-              <li key={job.id} className={'xds-job ' + job.status + (job.id === s.last ? ' latest' : '')}>
-                <button className="xds-job-name" title="Show in Downloads" onClick={() => showJob(job.id)}>
-                  <i className="xds-dot" aria-hidden="true" />
+              <li key={job.id} className={'studio-job ' + job.status + (job.id === s.last ? ' latest' : '')}>
+                <button className="studio-job-name" title="Show in Downloads" onClick={() => showJob(job.id)}>
+                  <i className="studio-dot" aria-hidden="true" />
                   <span>{job.filename}</span>
                   <span className="sr">{encoding ? ', encoding' : done ? ', saved' : ', ' + (job.error || 'failed')}</span>
                 </button>
-                <span className="xds-job-figure">
+                <span className="studio-job-figure">
                   {encoding ? Math.floor(job.progress) + '%' : done ? bytes(job.size) : ''}
                 </span>
                 {encoding ? (
-                  <button className="xds-icon" aria-label={'Stop exporting ' + job.filename} title="Stop" onClick={() => void s.stopExport(job.id)}>
+                  <button className="studio-icon" aria-label={'Stop exporting ' + job.filename} title="Stop" onClick={() => void s.stopExport(job.id)}>
                     <Square size={12} />
                   </button>
                 ) : done && job.outputPath ? (
-                  <button className="xds-icon" aria-label={'Open ' + job.filename + ' in Media Studio'} title="Open as source" onClick={() => void s.open(job)}>
+                  <button className="studio-icon" aria-label={'Open ' + job.filename + ' in Media Studio'} title="Open as source" onClick={() => void s.open(job)}>
                     <Clapperboard size={14} />
                   </button>
                 ) : (
                   <span />
                 )}
                 {encoding ? (
-                  <span className="xds-lane" aria-hidden="true">
+                  <span className="studio-lane" aria-hidden="true">
                     <i style={{ width: job.progress + '%' }} />
                   </span>
                 ) : null}
                 {!done && (
-                  <small className="xds-job-note" aria-hidden="true">
+                  <small className="studio-job-note" aria-hidden="true">
                     {encoding ? 'Encoding · ' + bytes(job.downloaded) + ' written' : job.error || 'Failed'}
                   </small>
                 )}

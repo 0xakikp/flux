@@ -16,11 +16,11 @@ const mac = typeof navigator !== 'undefined' && /Mac|iPhone|iPad/.test(navigator
 
 function Stage({ label, children, id }: { label: string; children: ReactNode; id: string }) {
   return (
-    <section className="xn-stage" aria-labelledby={id}>
-      <h3 className="xn-label" id={id}>
+    <section className="add-stage" aria-labelledby={id}>
+      <h3 className="add-label" id={id}>
         {label}
       </h3>
-      <div className="xn-body">{children}</div>
+      <div className="add-body">{children}</div>
     </section>
   );
 }
@@ -87,7 +87,7 @@ export function NewDownload({
   let source: ReactNode = null;
   if (local)
     source = torrent ? (
-      <div className="xn-found">
+      <div className="add-found">
         <strong>{torrent.name}</strong>
         <small>
           Torrent file · {size(torrent.size)}
@@ -95,14 +95,14 @@ export function NewDownload({
         </small>
       </div>
     ) : (
-      <p className="xn-quiet">Choose a .torrent file, or drop one on the field above.</p>
+      <p className="add-quiet">Choose a .torrent file, or drop one on the field above.</p>
     );
   else if (several)
     source = (
-      <div className="xn-links">
-        <div className="xn-links-head">
+      <div className="add-links">
+        <div className="add-links-head">
           <strong>{links.length} links</strong>
-          <button type="button" className="xn-text-btn" onClick={state.reviewEach}>
+          <button type="button" className="add-text-btn" onClick={state.reviewEach}>
             Review each before adding
           </button>
         </div>
@@ -124,31 +124,31 @@ export function NewDownload({
           {links.length > 4 && <li className="more">{links.length - 4} more</li>}
         </ul>
         {wrong > 0 && (
-          <p className="xn-note-error">
+          <p className="add-note-error">
             {wrong === 1 ? 'One line is' : wrong + ' lines are'} not a complete HTTP, HTTPS or magnet link.
           </p>
         )}
       </div>
     );
   else if (links.length === 1 && links[0].kind === 'invalid')
-    source = <p className="xn-note-error">Enter a complete HTTP, HTTPS or magnet link.</p>;
+    source = <p className="add-note-error">Enter a complete HTTP, HTTPS or magnet link.</p>;
   else if (torrentLink && links.length === 1)
     source = (
-      <div className="xn-found">
+      <div className="add-found">
         <strong>{links[0].name}</strong>
         <small>{links[0].kind === 'magnet' ? 'Magnet link' : 'Torrent · ' + host} · peers connect directly</small>
       </div>
     );
   else if (waiting)
     source = (
-      <div className="xn-found reading" role="status">
-        <strong className="xn-link">{links[0]?.text}</strong>
+      <div className="add-found reading" role="status">
+        <strong className="add-link">{links[0]?.text}</strong>
         <small>Reading the name and available formats…</small>
       </div>
     );
   else if (inspectable && info)
     source = (
-      <div className="xn-found">
+      <div className="add-found">
         <strong>{info.title}</strong>
         <small>
           {info.kind === 'video'
@@ -160,12 +160,12 @@ export function NewDownload({
     );
   else if (resolved?.error)
     source = (
-      <div className="xn-unread" role="status">
+      <div className="add-unread" role="status">
         <p>
           <strong>Preview unavailable.</strong> {resolved.error}
         </p>
         <p>FLUX can still add it and detect the type when it starts.</p>
-        <button type="button" className="xn-text-btn" onClick={state.checkAgain}>
+        <button type="button" className="add-text-btn" onClick={state.checkAgain}>
           <RotateCw size={13} aria-hidden="true" />
           Check again
         </button>
@@ -173,8 +173,8 @@ export function NewDownload({
     );
   else if (links.length === 1)
     source = (
-      <div className="xn-found">
-        <strong className="xn-link">{links[0].text}</strong>
+      <div className="add-found">
+        <strong className="add-link">{links[0].text}</strong>
         <small>
           {route && tor === false
             ? 'Start your Tor proxy to read this source through Tor.'
@@ -187,7 +187,7 @@ export function NewDownload({
     );
   else
     source = (
-      <p className="xn-quiet">
+      <p className="add-quiet">
         {canInspect
           ? 'FLUX reads the name, size and formats of a link before anything is added.'
           : 'This engine adds links without reading them first.'}
@@ -199,7 +199,7 @@ export function NewDownload({
       title={shortLink ? 'Download a Short or Reel' : 'New download'}
       icon={<Link2 size={18} />}
       onClose={state.dismiss}
-      className="xd-dialog xd-new"
+      className="dialog-new"
       subtitle="Paste or drop links, check what FLUX found, then add."
     >
       <form ref={form} onSubmit={state.submit}>
@@ -216,14 +216,14 @@ export function NewDownload({
         />
         <Stage label={local ? 'File' : 'Links'} id={ids + '-links'}>
           {local ? (
-            <div className={'xn-drop' + (over ? ' over' : '')} {...dragging}>
+            <div className={'add-drop' + (over ? ' over' : '')} {...dragging}>
               <FileUp size={18} strokeWidth={1.7} aria-hidden="true" />
               <span>{torrent ? 'Drop another .torrent file to replace it' : 'Drop a .torrent file here'}</span>
-              <span className="xn-drop-actions">
+              <span className="add-drop-actions">
                 <button type="button" className="btn small" data-autofocus onClick={() => picker.current?.click()}>
                   {torrent ? 'Choose another' : 'Choose a file'}
                 </button>
-                <button type="button" className="xn-text-btn" onClick={() => state.changeMode('auto')}>
+                <button type="button" className="add-text-btn" onClick={() => state.changeMode('auto')}>
                   Use links instead
                 </button>
               </span>
@@ -232,7 +232,7 @@ export function NewDownload({
             <textarea
               autoFocus
               data-autofocus
-              className={'xn-field' + (over ? ' over' : '')}
+              className={'add-field' + (over ? ' over' : '')}
               rows={3}
               aria-label="Download links"
               aria-describedby={ids + '-links-hint'}
@@ -255,13 +255,13 @@ export function NewDownload({
             />
           )}
           {!local && (
-            <div className="xn-hint" id={ids + '-links-hint'}>
+            <div className="add-hint" id={ids + '-links-hint'}>
               <span>
                 One link per line.
                 {remaining.length > 0 && ' ' + remaining.length + ' more to review after this link.'}
               </span>
               {canImport && (
-                <button type="button" className="xn-text-btn" onClick={() => picker.current?.click()}>
+                <button type="button" className="add-text-btn" onClick={() => picker.current?.click()}>
                   <FileUp size={13} aria-hidden="true" />
                   Open a .torrent file
                 </button>
@@ -273,8 +273,8 @@ export function NewDownload({
           {source}
         </Stage>
         <Stage label="Options" id={ids + '-options'}>
-          <div className="xn-options">
-            <label className="xn-option">
+          <div className="add-options">
+            <label className="add-option">
               <span>Type</span>
               <select value={mode} onChange={(e) => state.changeMode(e.target.value)}>
                 <option value="auto">Detect automatically</option>
@@ -288,7 +288,7 @@ export function NewDownload({
             </label>
             {info?.kind === 'video' && (
               <>
-                <label className="xn-option">
+                <label className="add-option">
                   <span>Quality</span>
                   <select value={state.quality} onChange={(e) => state.changeQuality(e.target.value)}>
                     <option value="best">Best available</option>
@@ -300,7 +300,7 @@ export function NewDownload({
                     {info.hasAudio && <option value="audio">Audio only</option>}
                   </select>
                 </label>
-                <label className="xn-option">
+                <label className="add-option">
                   <span>Output</span>
                   <select value={state.format} onChange={(e) => state.setFormat(e.target.value)}>
                     {(state.quality === 'audio' ? ['mp3', 'm4a', 'flac', 'wav'] : ['', 'mp4', 'mkv', 'webm']).map((f) => (
@@ -313,11 +313,11 @@ export function NewDownload({
               </>
             )}
             {torrentLink ? (
-              <p className="xn-route-note">Torrents connect to their peers directly. Tor is not used for them.</p>
+              <p className="add-route-note">Torrents connect to their peers directly. Tor is not used for them.</p>
             ) : (
-              <label className="xn-option xn-route">
+              <label className="add-option add-route">
                 <span>Route</span>
-                <span className="xn-switch">
+                <span className="add-switch">
                   <input type="checkbox" checked={route} onChange={(e) => state.setRoute(e.target.checked)} />
                   Through Tor
                   <small className={tor ? 'on' : tor === false ? 'off' : undefined}>
@@ -353,7 +353,7 @@ export function NewDownload({
           </div>
         ) : (
           <footer>
-            {!local && <span className="xn-keys">{mac ? '⌘↵' : 'Ctrl+Enter'} adds</span>}
+            {!local && <span className="add-keys">{mac ? '⌘↵' : 'Ctrl+Enter'} adds</span>}
             <button className="btn" type="button" onClick={state.dismiss}>
               Cancel
             </button>

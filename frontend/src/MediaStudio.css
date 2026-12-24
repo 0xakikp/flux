@@ -1,15 +1,13 @@
 /* Media Studio (MediaStudio.tsx). The source on the canvas, the output in the inspector on the chrome surface, and
    the lane as the signature: the trim range, the playhead and export progress are 2 px of ink. */
-:root[data-direction='d'] {
-  --xds-inspector: 352px;
-  /* Over video, in every theme: what lies outside the crop. */
-  --xds-dim: rgb(0 0 0 / 0.58);
+:root {
+  --studio-inspector: var(--inspector-width);
 }
 
-[data-direction='d'] .studio.xds:not([hidden]) {
+.studio:not([hidden]) {
   position: relative;
   display: grid;
-  grid-template-columns: minmax(0, 1fr) var(--xds-inspector);
+  grid-template-columns: minmax(0, 1fr) var(--studio-inspector);
   width: 100%;
   /* Layout › Window: the full width, or the page width centred. */
   max-width: var(--page-width);
@@ -19,52 +17,52 @@
   font-variant-numeric: tabular-nums;
 }
 /* The edge between the canvas and the inspector: drag it, or use the arrow keys. */
-[data-direction='d'] .xds-split {
+.studio-split {
   position: absolute;
   top: 0;
   bottom: 0;
-  left: calc(100% - var(--xds-inspector) - 4px);
+  left: calc(100% - var(--studio-inspector) - 4px);
   width: 8px;
   z-index: 3;
 }
-[data-direction='d'] .xds-split .resize-handle {
+.studio-split .resize-handle {
   inset: 0;
 }
-[data-direction='d'] .xds :focus-visible {
+.studio :focus-visible {
   outline: 2px solid var(--ink);
   outline-offset: 2px;
 }
 
 /* ── Pills: what you act on ── */
-[data-direction='d'] .xds-pill {
+.studio-pill {
   display: inline-flex;
   align-items: center;
   gap: 6px;
   height: 30px;
   padding: 0 12px 0 10px;
-  border-radius: var(--xd-pill);
+  border-radius: var(--radius-pill);
   background: var(--hover);
   color: var(--text);
   font-size: 12.5px;
   font-weight: 500;
   white-space: nowrap;
 }
-[data-direction='d'] .xds-pill:not(:disabled):hover {
+.studio-pill:not(:disabled):hover {
   background: var(--active);
 }
-[data-direction='d'] .xds-pill[aria-pressed='true'] {
+.studio-pill[aria-pressed='true'] {
   background: var(--ink);
   color: var(--bg);
 }
-[data-direction='d'] .xds-pill:disabled {
+.studio-pill:disabled {
   opacity: 0.42;
   cursor: default;
 }
-[data-direction='d'] .xds-pill svg {
+.studio-pill svg {
   flex: none;
   color: currentColor;
 }
-[data-direction='d'] .xds-select select {
+.studio-select select {
   max-width: 170px;
   border: 0;
   background: transparent;
@@ -72,13 +70,13 @@
   font: inherit;
   outline: 0;
 }
-[data-direction='d'] .xds-select:focus-within {
+.studio-select:focus-within {
   outline: 2px solid var(--ink);
   outline-offset: 2px;
 }
 
 /* ── Canvas: the source ── */
-[data-direction='d'] .xds-canvas {
+.studio-canvas {
   display: flex;
   flex-direction: column;
   gap: 14px;
@@ -89,20 +87,20 @@
   background: var(--bg);
   border-top-right-radius: 12px;
 }
-[data-direction='d'] .xds-head {
+.studio-head {
   flex: none;
   display: flex;
   align-items: center;
   gap: 16px;
   min-height: 64px;
 }
-[data-direction='d'] .xds-title {
+.studio-title {
   flex: 1;
   min-width: 0;
   display: grid;
   gap: 3px;
 }
-[data-direction='d'] .xds-title h2 {
+.studio-title h2 {
   overflow: hidden;
   text-overflow: ellipsis;
   white-space: nowrap;
@@ -110,19 +108,19 @@
   font-weight: 600;
   letter-spacing: -0.015em;
 }
-[data-direction='d'] .xds-title p {
+.studio-title p {
   overflow: hidden;
   text-overflow: ellipsis;
   white-space: nowrap;
   font-size: 12px;
   color: var(--muted);
 }
-[data-direction='d'] .xds-facts span + span::before {
+.studio-facts span + span::before {
   content: '·';
   margin: 0 7px;
   color: var(--faint);
 }
-[data-direction='d'] .xds-head-actions {
+.studio-head-actions {
   flex: none;
   display: flex;
   align-items: center;
@@ -130,7 +128,7 @@
 }
 
 /* The preview adapts to the source: as large as the canvas allows, in the source's shape. */
-[data-direction='d'] .xds-stage {
+.studio-stage {
   position: relative;
   flex: 1 1 0;
   min-height: 140px;
@@ -138,51 +136,51 @@
   place-items: center;
   container-type: size;
 }
-[data-direction='d'] .xds-frame {
+.studio-frame {
   position: relative;
   width: min(100cqw, calc(100cqh * var(--ar)));
   aspect-ratio: var(--ar);
   overflow: hidden;
-  border-radius: var(--xd-radius);
-  background: var(--xd-surface);
+  border-radius: var(--radius-lg);
+  background: var(--surface);
 }
-[data-direction='d'] .xds-frame video,
-[data-direction='d'] .xds-frame img {
+.studio-frame video,
+.studio-frame img {
   display: block;
   width: 100%;
   height: 100%;
   object-fit: contain;
   user-select: none;
 }
-[data-direction='d'] .xds-stage-note {
+.studio-stage-note {
   position: absolute;
   left: 0;
   bottom: -2px;
   font-size: 11.5px;
   color: var(--muted);
 }
-[data-direction='d'] .xds-canvas.dragging .xds-frame,
-[data-direction='d'] .xds-canvas.dragging .xds-drop {
+.studio-canvas.dragging .studio-frame,
+.studio-canvas.dragging .studio-drop {
   outline: 1.5px dashed var(--ink);
   outline-offset: 4px;
 }
 
 /* Reframe: the crop the engine will cut, over the whole frame. */
-[data-direction='d'] .xds-crop {
+.studio-crop {
   position: absolute;
   box-shadow:
     0 0 0 1.5px var(--on-media),
-    0 0 0 100vmax var(--xds-dim);
+    0 0 0 100vmax var(--media-dim);
   cursor: grab;
   touch-action: none;
 }
-[data-direction='d'] .xds-crop:active {
+.studio-crop:active {
   cursor: grabbing;
 }
-[data-direction='d'] .xds-crop:focus-visible {
+.studio-crop:focus-visible {
   outline-offset: 4px;
 }
-[data-direction='d'] .xds-guides {
+.studio-guides {
   position: absolute;
   inset: 0;
   pointer-events: none;
@@ -210,42 +208,42 @@
       transparent calc(200% / 3 + 1px)
     );
 }
-[data-direction='d'] .xds-crop-size {
+.studio-crop-size {
   position: absolute;
   left: 8px;
   top: 8px;
   padding: 2px 7px;
-  border-radius: var(--xd-pill);
-  background: var(--xds-dim);
+  border-radius: var(--radius-pill);
+  background: var(--media-dim);
   color: var(--on-media);
   font: 11px var(--mono);
   pointer-events: none;
 }
-[data-direction='d'] .xds-corner {
+.studio-corner {
   position: absolute;
   width: 16px;
   height: 16px;
   border: 0 solid var(--on-media);
 }
-[data-direction='d'] .xds-corner.nw {
+.studio-corner.nw {
   left: -3px;
   top: -3px;
   border-width: 3px 0 0 3px;
   cursor: nwse-resize;
 }
-[data-direction='d'] .xds-corner.ne {
+.studio-corner.ne {
   right: -3px;
   top: -3px;
   border-width: 3px 3px 0 0;
   cursor: nesw-resize;
 }
-[data-direction='d'] .xds-corner.sw {
+.studio-corner.sw {
   left: -3px;
   bottom: -3px;
   border-width: 0 0 3px 3px;
   cursor: nesw-resize;
 }
-[data-direction='d'] .xds-corner.se {
+.studio-corner.se {
   right: -3px;
   bottom: -3px;
   border-width: 0 3px 3px 0;
@@ -253,7 +251,7 @@
 }
 
 /* ── Empty canvas ── */
-[data-direction='d'] .xds-empty {
+.studio-empty {
   flex: 1;
   display: grid;
   align-content: center;
@@ -262,40 +260,40 @@
   min-height: 0;
   overflow: auto;
 }
-[data-direction='d'] .xds-drop {
+.studio-drop {
   display: grid;
   justify-items: center;
   gap: 6px;
   width: min(520px, 100%);
   padding: 44px 24px;
   border-radius: 14px;
-  background: var(--xd-surface);
+  background: var(--surface);
   color: var(--text);
 }
-[data-direction='d'] .xds-drop:hover {
-  background: var(--xd-surface-hover);
+.studio-drop:hover {
+  background: var(--surface-hover);
 }
-[data-direction='d'] .xds-drop svg {
+.studio-drop svg {
   box-sizing: content-box;
   padding: 11px;
   margin-bottom: 6px;
   border-radius: 50%;
   background: var(--hover);
 }
-[data-direction='d'] .xds-drop strong {
+.studio-drop strong {
   font-size: 14px;
   font-weight: 560;
 }
-[data-direction='d'] .xds-drop span {
+.studio-drop span {
   font-size: 12.5px;
   color: var(--muted);
 }
-[data-direction='d'] .xds-recent {
+.studio-recent {
   width: min(520px, 100%);
 }
-[data-direction='d'] .xds-recent h3,
-[data-direction='d'] .xds-section h3,
-[data-direction='d'] .xds-queue h3 {
+.studio-recent h3,
+.studio-section h3,
+.studio-queue h3 {
   margin-bottom: 8px;
   font-size: 11px;
   font-weight: 500;
@@ -303,13 +301,13 @@
   text-transform: uppercase;
   color: var(--muted);
 }
-[data-direction='d'] .xds-recent ul,
-[data-direction='d'] .xds-queue ul {
+.studio-recent ul,
+.studio-queue ul {
   list-style: none;
   margin: 0;
   padding: 0;
 }
-[data-direction='d'] .xds-recent button {
+.studio-recent button {
   display: flex;
   align-items: center;
   gap: 10px;
@@ -321,40 +319,40 @@
   font-size: 13px;
   text-align: left;
 }
-[data-direction='d'] .xds-recent button:hover {
+.studio-recent button:hover {
   background: var(--hover);
   color: var(--text);
 }
-[data-direction='d'] .xds-recent button span {
+.studio-recent button span {
   flex: 1;
   min-width: 0;
   overflow: hidden;
   text-overflow: ellipsis;
   white-space: nowrap;
 }
-[data-direction='d'] .xds-recent small {
+.studio-recent small {
   font-size: 12px;
   color: var(--muted);
 }
 
 /* ── Timeline ── */
-[data-direction='d'] .xds-timeline {
+.studio-timeline {
   flex: none;
   display: flex;
   flex-direction: column;
   gap: 10px;
   min-height: 0;
 }
-[data-direction='d'] .xds-timeline.tall {
+.studio-timeline.tall {
   flex: 1 1 0;
 }
-[data-direction='d'] .xds-transport {
+.studio-transport {
   display: flex;
   align-items: center;
   gap: 6px;
   min-height: 32px;
 }
-[data-direction='d'] .xds-round {
+.studio-round {
   display: grid;
   place-items: center;
   flex: none;
@@ -364,26 +362,26 @@
   background: var(--ink);
   color: var(--bg);
 }
-[data-direction='d'] .xds-round:not(:disabled):hover {
-  background: var(--xi-primary-hover);
+.studio-round:not(:disabled):hover {
+  background: var(--primary-hover);
 }
-[data-direction='d'] .xds-round:disabled {
+.studio-round:disabled {
   opacity: 0.35;
   cursor: default;
 }
-[data-direction='d'] .xds-clock {
+.studio-clock {
   margin-left: 8px;
   font: 12.5px var(--mono);
   color: var(--text);
   white-space: nowrap;
 }
-[data-direction='d'] .xds-clock-total {
+.studio-clock-total {
   color: var(--muted);
 }
-[data-direction='d'] .xds-spacer {
+.studio-spacer {
   flex: 1;
 }
-[data-direction='d'] .xds-tracks {
+.studio-tracks {
   --ruler: 20px;
   position: relative;
   display: flex;
@@ -394,24 +392,24 @@
   touch-action: none;
   cursor: pointer;
 }
-[data-direction='d'] .xds-timeline.tall .xds-tracks {
+.studio-timeline.tall .studio-tracks {
   flex: 1 1 0;
 }
-[data-direction='d'] .xds-ruler {
+.studio-ruler {
   position: relative;
   flex: none;
   height: var(--ruler);
   font: 11px var(--mono);
   color: var(--muted);
 }
-[data-direction='d'] .xds-ruler span {
+.studio-ruler span {
   position: absolute;
   top: 0;
   bottom: 0;
   padding: 1px 0 0 7px;
   white-space: nowrap;
 }
-[data-direction='d'] .xds-ruler span::before {
+.studio-ruler span::before {
   content: '';
   position: absolute;
   left: 0;
@@ -420,59 +418,59 @@
   height: 7px;
   background: var(--line-strong);
 }
-[data-direction='d'] .xds-film {
+.studio-film {
   flex: none;
   display: flex;
   height: 40px;
   overflow: hidden;
   border-radius: 7px;
-  background: var(--xd-surface);
+  background: var(--surface);
 }
-[data-direction='d'] .xds-timeline.tall .xds-film {
+.studio-timeline.tall .studio-film {
   height: 56px;
 }
-[data-direction='d'] .xds-film img,
-[data-direction='d'] .xds-thumb-wait {
+.studio-film img,
+.studio-thumb-wait {
   flex: none;
   height: 100%;
   object-fit: cover;
 }
-[data-direction='d'] .xds-film img {
-  animation: x-fade-in var(--m-change) var(--m-enter);
+.studio-film img {
+  animation: fade-in var(--m-change) var(--m-enter);
 }
-[data-direction='d'] .xds-wave {
+.studio-wave {
   position: relative;
   flex: none;
   height: 52px;
   overflow: hidden;
   border-radius: 7px;
-  background: var(--xd-surface);
+  background: var(--surface);
 }
-[data-direction='d'] .xds-timeline.tall .xds-wave {
+.studio-timeline.tall .studio-wave {
   flex: 1 1 0;
   min-height: 90px;
 }
-[data-direction='d'] .xds-wave.none {
+.studio-wave.none {
   height: 26px;
 }
-[data-direction='d'] .xds-wave-svg {
+.studio-wave-svg {
   display: block;
   width: 100%;
   height: 100%;
 }
-[data-direction='d'] .xds-wave-out .xds-peak {
+.studio-wave-out .studio-peak {
   fill: var(--line-strong);
 }
-[data-direction='d'] .xds-wave-out .xds-rms {
+.studio-wave-out .studio-rms {
   fill: var(--faint);
 }
-[data-direction='d'] .xds-wave-in .xds-peak {
+.studio-wave-in .studio-peak {
   fill: color-mix(in srgb, var(--ink) 42%, transparent);
 }
-[data-direction='d'] .xds-wave-in .xds-rms {
+.studio-wave-in .studio-rms {
   fill: var(--ink);
 }
-[data-direction='d'] .xds-track-note {
+.studio-track-note {
   position: absolute;
   inset: 0;
   display: grid;
@@ -481,7 +479,7 @@
   color: var(--muted);
 }
 /* Outside the selection, the film and the sound step back. */
-[data-direction='d'] .xds-shade {
+.studio-shade {
   position: absolute;
   top: calc(var(--ruler) + 4px);
   bottom: 0;
@@ -489,7 +487,7 @@
   pointer-events: none;
 }
 /* The selection's lane, between the handles. */
-[data-direction='d'] .xds-range {
+.studio-range {
   position: absolute;
   top: calc(var(--ruler) - 1px);
   height: 2px;
@@ -497,7 +495,7 @@
   background: var(--ink);
   pointer-events: none;
 }
-[data-direction='d'] .xds-handle {
+.studio-handle {
   position: absolute;
   z-index: 2;
   top: calc(var(--ruler) - 3px);
@@ -507,7 +505,7 @@
   cursor: ew-resize;
   touch-action: none;
 }
-[data-direction='d'] .xds-handle::before {
+.studio-handle::before {
   content: '';
   position: absolute;
   top: 0;
@@ -518,7 +516,7 @@
   background: var(--ink);
 }
 /* A grip half-way down, on the inside of the selection, so start and end read as brackets. */
-[data-direction='d'] .xds-handle::after {
+.studio-handle::after {
   content: '';
   position: absolute;
   top: calc(50% - 11px);
@@ -527,19 +525,19 @@
   border-radius: 3px;
   background: var(--ink);
 }
-[data-direction='d'] .xds-handle-start::after {
+.studio-handle-start::after {
   left: 8px;
   border-radius: 0 4px 4px 0;
 }
-[data-direction='d'] .xds-handle-end::after {
+.studio-handle-end::after {
   right: 8px;
   border-radius: 4px 0 0 4px;
 }
-[data-direction='d'] .xds-handle:focus-visible {
+.studio-handle:focus-visible {
   outline-offset: 0;
   border-radius: 4px;
 }
-[data-direction='d'] .xds-playhead {
+.studio-playhead {
   position: absolute;
   z-index: 3;
   top: calc(var(--ruler) - 4px);
@@ -547,10 +545,10 @@
   left: calc(var(--at, 0) * 100%);
   width: 2px;
   margin-left: -1px;
-  background: var(--xd-live);
+  background: var(--state-live);
   pointer-events: none;
 }
-[data-direction='d'] .xds-playhead::before {
+.studio-playhead::before {
   content: '';
   position: absolute;
   top: -1px;
@@ -558,12 +556,12 @@
   width: 10px;
   height: 10px;
   border-radius: 50%;
-  background: var(--xd-live);
+  background: var(--state-live);
   box-shadow: 0 0 0 2px var(--bg);
 }
 
 /* ── Inspector: the output ── */
-[data-direction='d'] .xds-inspector {
+.studio-inspector {
   display: flex;
   flex-direction: column;
   min-width: 0;
@@ -571,15 +569,15 @@
   padding-top: 14px;
   background: var(--chrome);
 }
-[data-direction='d'] .xds-tools {
+.studio-tools {
   flex: none;
   display: flex;
   margin: 0 16px 4px;
   padding: 2px;
-  border-radius: var(--xd-pill);
+  border-radius: var(--radius-pill);
   background: var(--hover);
 }
-[data-direction='d'] .xds-tools button {
+.studio-tools button {
   flex: 1;
   display: inline-flex;
   align-items: center;
@@ -588,26 +586,26 @@
   min-width: 0;
   height: 28px;
   padding: 0 8px;
-  border-radius: var(--xd-pill);
+  border-radius: var(--radius-pill);
   color: var(--muted);
   font-size: 12.5px;
   font-weight: 500;
   white-space: nowrap;
 }
-[data-direction='d'] .xds-tools button:hover {
+.studio-tools button:hover {
   color: var(--text);
 }
-[data-direction='d'] .xds-tools button[aria-selected='true'] {
+.studio-tools button[aria-selected='true'] {
   background: var(--active);
   color: var(--text);
-  box-shadow: 0 1px 0 rgb(0 0 0 / 0.25);
+  box-shadow: var(--shadow-segment);
 }
-[data-direction='d'][data-theme='light'] .xds-tools button[aria-selected='true'],
-[data-direction='d'][data-theme='light'] .xds-seg button[aria-pressed='true'] {
+[data-theme='light'] .studio-tools button[aria-selected='true'],
+[data-theme='light'] .studio-seg button[aria-pressed='true'] {
   background: var(--bg);
-  box-shadow: 0 1px 2px rgb(0 0 0 / 0.08);
+  box-shadow: var(--shadow-segment-light);
 }
-[data-direction='d'] .xds-panel {
+.studio-panel {
   flex: 1 1 auto;
   min-height: 0;
   overflow: auto;
@@ -617,34 +615,34 @@
   scrollbar-width: thin;
   scrollbar-color: var(--scrollbar) transparent;
 }
-[data-direction='d'] .xds-section {
+.studio-section {
   padding: 14px 0 6px;
 }
-[data-direction='d'] .xds-presets {
+.studio-presets {
   display: flex;
   flex-wrap: wrap;
   gap: 6px;
 }
-[data-direction='d'] .xds-presets .xds-pill {
+.studio-presets .studio-pill {
   height: 28px;
   padding: 0 11px;
   font-size: 12px;
 }
-[data-direction='d'] .xds-field {
+.studio-field {
   display: grid;
   gap: 6px;
   margin-top: 10px;
 }
-[data-direction='d'] .xds-section h3 + .xds-field,
-[data-direction='d'] .xds-section h3 + .xds-pair .xds-field {
+.studio-section h3 + .studio-field,
+.studio-section h3 + .studio-pair .studio-field {
   margin-top: 0;
 }
-[data-direction='d'] .xds-field > span {
+.studio-field > span {
   font-size: 12px;
   color: var(--muted);
 }
-[data-direction='d'] .xds-field select,
-[data-direction='d'] .xds-field input {
+.studio-field select,
+.studio-field input {
   width: 100%;
   min-width: 0;
   height: 32px;
@@ -656,50 +654,50 @@
   font: inherit;
   font-size: 13px;
 }
-[data-direction='d'] .xds-field input {
+.studio-field input {
   font-family: var(--mono);
   font-size: 12.5px;
 }
-[data-direction='d'] .xds-pair {
+.studio-pair {
   display: grid;
   grid-template-columns: repeat(2, minmax(0, 1fr));
   gap: 10px;
 }
-[data-direction='d'] .xds-fixed {
+.studio-fixed {
   height: 32px;
   display: flex;
   align-items: center;
   font-size: 13px;
   color: var(--text-2);
 }
-[data-direction='d'] .xds-seg {
+.studio-seg {
   display: flex;
   padding: 2px;
-  border-radius: var(--xd-pill);
+  border-radius: var(--radius-pill);
   background: var(--hover);
 }
-[data-direction='d'] .xds-seg button {
+.studio-seg button {
   flex: 1;
   height: 28px;
-  border-radius: var(--xd-pill);
+  border-radius: var(--radius-pill);
   color: var(--muted);
   font-size: 12.5px;
   font-weight: 500;
 }
-[data-direction='d'] .xds-seg button:hover {
+.studio-seg button:hover {
   color: var(--text);
 }
-[data-direction='d'] .xds-seg button[aria-pressed='true'] {
+.studio-seg button[aria-pressed='true'] {
   background: var(--active);
   color: var(--text);
 }
-[data-direction='d'] .xds-ratios {
+.studio-ratios {
   display: grid;
   grid-template-columns: repeat(7, minmax(0, 1fr));
   gap: 4px;
   margin-bottom: 4px;
 }
-[data-direction='d'] .xds-ratio {
+.studio-ratio {
   display: grid;
   grid-template-rows: 20px auto;
   justify-items: center;
@@ -711,20 +709,20 @@
   color: var(--muted);
   font: 11px var(--mono);
 }
-[data-direction='d'] .xds-ratio i {
+.studio-ratio i {
   box-sizing: border-box;
   border: 1.5px solid currentColor;
   border-radius: 3px;
 }
-[data-direction='d'] .xds-ratio:hover {
+.studio-ratio:hover {
   background: var(--hover);
   color: var(--text);
 }
-[data-direction='d'] .xds-ratio[aria-pressed='true'] {
+.studio-ratio[aria-pressed='true'] {
   background: var(--active);
   color: var(--text);
 }
-[data-direction='d'] .xds-slider {
+.studio-slider {
   display: grid;
   grid-template-columns: minmax(0, 1fr) auto;
   align-items: center;
@@ -733,107 +731,107 @@
   font-size: 12px;
   color: var(--muted);
 }
-[data-direction='d'] .xds-slider output {
+.studio-slider output {
   font: 11.5px var(--mono);
   color: var(--text-2);
 }
-[data-direction='d'] .xds-slider input {
+.studio-slider input {
   grid-column: 1 / -1;
   width: 100%;
   margin: 2px 0 0;
   accent-color: var(--ink);
 }
-[data-direction='d'] .xds-row {
+.studio-row {
   display: flex;
   align-items: center;
   justify-content: space-between;
   gap: 8px;
   margin-top: 12px;
 }
-[data-direction='d'] .xds-figure {
+.studio-figure {
   font: 11.5px var(--mono);
   color: var(--muted);
 }
-[data-direction='d'] .xds-text {
+.studio-text {
   font-size: 12px;
   font-weight: 500;
   color: var(--text-2);
 }
-[data-direction='d'] .xds-text:hover {
+.studio-text:hover {
   color: var(--text);
   text-decoration: underline;
 }
-[data-direction='d'] .xds-note {
+.studio-note {
   margin-top: 10px;
   font-size: 12px;
   line-height: 1.45;
   color: var(--muted);
 }
-[data-direction='d'] .xds-summary {
+.studio-summary {
   display: grid;
   gap: 8px;
   margin: 0;
 }
-[data-direction='d'] .xds-summary div {
+.studio-summary div {
   display: grid;
   grid-template-columns: 64px minmax(0, 1fr);
   gap: 10px;
   font-size: 12.5px;
 }
-[data-direction='d'] .xds-summary dt {
+.studio-summary dt {
   color: var(--muted);
 }
-[data-direction='d'] .xds-summary dd {
+.studio-summary dd {
   margin: 0;
   min-width: 0;
   color: var(--text-2);
 }
-[data-direction='d'] .xds-summary .xds-path {
+.studio-summary .studio-path {
   overflow: hidden;
   text-overflow: ellipsis;
   white-space: nowrap;
   font: 11.5px var(--mono);
 }
-[data-direction='d'] .xds-export {
+.studio-export {
   flex: none;
   padding: 12px 16px 12px;
 }
 /* What Export makes, kept beside its button rather than below the fold of the settings. */
-[data-direction='d'] .xds-will {
+.studio-will {
   padding: 0 0 12px;
 }
-[data-direction='d'] .xds-will .xds-summary {
+.studio-will .studio-summary {
   gap: 5px;
 }
-[data-direction='d'] .xds-primary {
+.studio-primary {
   display: flex;
   align-items: center;
   justify-content: center;
   gap: 8px;
   width: 100%;
   height: 38px;
-  border-radius: var(--xd-pill);
+  border-radius: var(--radius-pill);
   background: var(--ink);
   color: var(--bg);
   font-size: 13.5px;
   font-weight: 600;
 }
-[data-direction='d'] .xds-primary:not(:disabled):hover {
-  background: var(--xi-primary-hover);
+.studio-primary:not(:disabled):hover {
+  background: var(--primary-hover);
 }
-[data-direction='d'] .xds-primary:disabled {
+.studio-primary:disabled {
   opacity: 0.38;
   cursor: default;
 }
-[data-direction='d'] .xds-alert {
+.studio-alert {
   margin-top: 8px;
   font-size: 12px;
   line-height: 1.45;
-  color: var(--xd-fail);
+  color: var(--state-fail);
 }
 
 /* ── Export queue: the engine's conversion jobs ── */
-[data-direction='d'] .xds-queue {
+.studio-queue {
   flex: 0 1 auto;
   max-height: min(34%, 260px);
   min-height: 92px;
@@ -842,18 +840,18 @@
   scrollbar-width: thin;
   scrollbar-color: var(--scrollbar) transparent;
 }
-[data-direction='d'] .xds-queue h3 {
+.studio-queue h3 {
   padding: 0 4px;
 }
-[data-direction='d'] .xds-queue h3 span {
+.studio-queue h3 span {
   letter-spacing: 0;
   font-family: var(--mono);
   text-transform: none;
 }
-[data-direction='d'] .xds-queue > .xds-note {
+.studio-queue > .studio-note {
   margin: 0 4px;
 }
-[data-direction='d'] .xds-job {
+.studio-job {
   position: relative;
   display: grid;
   grid-template-columns: minmax(0, 1fr) auto 26px;
@@ -862,16 +860,16 @@
   row-gap: 5px;
   min-height: 36px;
   padding: 5px 6px 5px 10px;
-  border-radius: var(--xd-radius);
+  border-radius: var(--radius-lg);
 }
-[data-direction='d'] .xds-job:has(.xds-job-note) {
+.studio-job:has(.studio-job-note) {
   padding-block: 7px 8px;
 }
-[data-direction='d'] .xds-job.converting {
-  background: var(--xd-surface);
+.studio-job.converting {
+  background: var(--surface);
   box-shadow: inset 0 0 0 1px var(--line-soft);
 }
-[data-direction='d'] .xds-job.latest::before {
+.studio-job.latest::before {
   content: '';
   position: absolute;
   left: 0;
@@ -881,7 +879,7 @@
   border-radius: 0 2px 2px 0;
   background: var(--ink);
 }
-[data-direction='d'] .xds-job-name {
+.studio-job-name {
   display: flex;
   align-items: center;
   gap: 8px;
@@ -891,35 +889,35 @@
   font-weight: 500;
   text-align: left;
 }
-[data-direction='d'] .xds-job-name span {
+.studio-job-name span {
   overflow: hidden;
   text-overflow: ellipsis;
   white-space: nowrap;
 }
-[data-direction='d'] .xds-job-name:hover span {
+.studio-job-name:hover span {
   text-decoration: underline;
 }
-[data-direction='d'] .xds-dot {
+.studio-dot {
   flex: none;
   width: 6px;
   height: 6px;
   border-radius: 50%;
   background: var(--faint);
 }
-[data-direction='d'] .xds-job.converting .xds-dot {
-  background: var(--xd-live);
+.studio-job.converting .studio-dot {
+  background: var(--state-live);
 }
-[data-direction='d'] .xds-job.completed .xds-dot {
-  background: var(--xd-done);
+.studio-job.completed .studio-dot {
+  background: var(--state-done);
 }
-[data-direction='d'] .xds-job.error .xds-dot {
-  background: var(--xd-fail);
+.studio-job.error .studio-dot {
+  background: var(--state-fail);
 }
-[data-direction='d'] .xds-job-figure {
+.studio-job-figure {
   font: 11.5px var(--mono);
   color: var(--text-2);
 }
-[data-direction='d'] .xds-icon {
+.studio-icon {
   display: grid;
   place-items: center;
   width: 26px;
@@ -927,11 +925,11 @@
   border-radius: 50%;
   color: var(--muted);
 }
-[data-direction='d'] .xds-icon:hover {
+.studio-icon:hover {
   background: var(--hover);
   color: var(--text);
 }
-[data-direction='d'] .xds-lane {
+.studio-lane {
   grid-column: 1 / -1;
   height: 2px;
   margin-right: 4px;
@@ -939,14 +937,14 @@
   background: var(--active);
   overflow: hidden;
 }
-[data-direction='d'] .xds-lane i {
+.studio-lane i {
   display: block;
   height: 100%;
   border-radius: inherit;
   background: var(--ink);
   transition: width 1s linear;
 }
-[data-direction='d'] .xds-job-note {
+.studio-job-note {
   grid-column: 1 / -1;
   overflow: hidden;
   text-overflow: ellipsis;
@@ -955,39 +953,39 @@
   font-size: 11.5px;
   color: var(--muted);
 }
-[data-direction='d'] .xds-job.error .xds-job-note {
-  color: color-mix(in srgb, var(--xd-fail) 70%, var(--muted));
+.studio-job.error .studio-job-note {
+  color: color-mix(in srgb, var(--state-fail) 70%, var(--muted));
 }
 
 /* ── Smaller windows: a narrower inspector, then the inspector below the canvas ── */
 @media (max-width: 1279px) {
-  :root[data-direction='d'] {
-    --xds-inspector: 316px;
+  :root {
+    --studio-inspector: 316px;
   }
-  [data-direction='d'] .xds-canvas {
+  .studio-canvas {
     padding: 0 18px 14px;
   }
-  [data-direction='d'] .xds-transport .xds-pill {
+  .studio-transport .studio-pill {
     padding: 0 10px 0 9px;
   }
 }
 @media (max-width: 1100px) {
-  [data-direction='d'] .xds-head-actions .xds-pill:last-child {
+  .studio-head-actions .studio-pill:last-child {
     padding: 0 9px;
     font-size: 0;
     gap: 0;
   }
 }
 @media (max-width: 899px) {
-  [data-direction='d'] .studio.xds:not([hidden]) {
+  .studio:not([hidden]) {
     grid-template-columns: minmax(0, 1fr);
     overflow: auto;
   }
-  [data-direction='d'] .xds-canvas {
+  .studio-canvas {
     min-height: 72vh;
     border-top-right-radius: 0;
   }
-  [data-direction='d'] .xds-queue {
+  .studio-queue {
     max-height: none;
   }
 }

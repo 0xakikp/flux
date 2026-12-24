@@ -74,15 +74,15 @@
    the page background with a rounded corner where they meet. No rules between rows; groups are
    told apart by spacing and a small uppercase label, and the row you are working in carries the
    2 px ink lane. */
-[data-direction='d'] .shell > main.xs-page {
+.shell > main.settings-page {
   display: grid;
   grid-template-columns: 244px minmax(0, 1fr);
   overflow: hidden;
   background: var(--chrome);
 }
 
-/* ── Sections: D's sidebar, with the search on top and About at the foot. ── */
-.xs-nav {
+/* ── Sections: a sidebar like Downloads', with the search on top and About at the foot. ── */
+.settings-nav {
   display: flex;
   flex-direction: column;
   min-height: 0;
@@ -90,26 +90,26 @@
   padding: 14px 12px 12px;
   scrollbar-width: thin;
 }
-.xs-title {
+.settings-title {
   padding: 4px 10px 14px;
   font-size: 17px;
   font-weight: 600;
   letter-spacing: -0.02em;
 }
-.xs-search {
+.settings-search {
   display: flex;
   align-items: center;
   gap: 8px;
   height: 32px;
   padding: 0 6px 0 12px;
-  border-radius: var(--xd-pill);
+  border-radius: var(--radius-pill);
   background: var(--hover);
   color: var(--muted);
 }
-.xs-search:focus-within {
+.settings-search:focus-within {
   box-shadow: 0 0 0 1px var(--line-strong);
 }
-.xs-search input {
+.settings-search input {
   flex: 1;
   min-width: 0;
   height: 100%;
@@ -119,13 +119,13 @@
   color: var(--text);
   font-size: 13px;
 }
-.xs-search input::placeholder {
+.settings-search input::placeholder {
   color: var(--muted);
 }
-.xs-search input::-webkit-search-cancel-button {
+.settings-search input::-webkit-search-cancel-button {
   appearance: none;
 }
-.xs-search-clear {
+.settings-search-clear {
   display: grid;
   place-items: center;
   width: 22px;
@@ -133,16 +133,16 @@
   border-radius: 50%;
   color: var(--muted);
 }
-.xs-search-clear:hover {
+.settings-search-clear:hover {
   background: var(--active);
   color: var(--text);
 }
-.xs-tabs {
+.settings-tabs {
   display: grid;
   gap: 2px;
   margin-top: 16px;
 }
-.xs-tabs [role='tab'] {
+.settings-tabs [role='tab'] {
   position: relative;
   display: flex;
   align-items: center;
@@ -155,22 +155,22 @@
   font-weight: 450;
   text-align: left;
 }
-.xs-tabs [role='tab'] svg {
+.settings-tabs [role='tab'] svg {
   flex: none;
   color: var(--muted);
 }
-.xs-tabs [role='tab']:hover {
+.settings-tabs [role='tab']:hover {
   background: var(--hover);
 }
-.xs-tabs [role='tab'][aria-selected='true'] {
-  background: var(--xd-surface-hover);
+.settings-tabs [role='tab'][aria-selected='true'] {
+  background: var(--surface-hover);
   color: var(--text);
   font-weight: 500;
 }
-.xs-tabs [role='tab'][aria-selected='true'] svg {
+.settings-tabs [role='tab'][aria-selected='true'] svg {
   color: var(--text);
 }
-.xs-tabs [role='tab'][aria-selected='true']::before {
+.settings-tabs [role='tab'][aria-selected='true']::before {
   content: '';
   position: absolute;
   left: -12px;
@@ -181,40 +181,40 @@
   background: var(--ink);
 }
 /* While searching, the canvas shows matches from every section, so no section is current. */
-.xs-tabs.searching [role='tab'][aria-selected='true'] {
+.settings-tabs.searching [role='tab'][aria-selected='true'] {
   background: none;
   font-weight: 450;
 }
-.xs-tabs.searching [role='tab'][aria-selected='true']::before {
+.settings-tabs.searching [role='tab'][aria-selected='true']::before {
   display: none;
 }
-.xs-tabs.searching [role='tab']:has(.xs-tab-count.none) {
+.settings-tabs.searching [role='tab']:has(.settings-tab-count.none) {
   color: var(--muted);
 }
-.xs-tab-name {
+.settings-tab-name {
   flex: 1;
   min-width: 0;
   overflow: hidden;
   text-overflow: ellipsis;
   white-space: nowrap;
 }
-.xs-tab-count {
+.settings-tab-count {
   font-size: 12px;
   font-variant-numeric: tabular-nums;
   color: var(--text-2);
 }
-.xs-tab-fixed {
+.settings-tab-fixed {
   display: inline-flex;
   color: var(--muted);
 }
-.xs-tabs [role='tab'] .xs-tab-fixed svg {
+.settings-tabs [role='tab'] .settings-tab-fixed svg {
   color: inherit;
 }
-.xs-nav-foot {
+.settings-nav-foot {
   margin-top: auto;
   padding-top: 12px;
 }
-.xs-about {
+.settings-about {
   display: flex;
   align-items: center;
   gap: 11px;
@@ -225,16 +225,16 @@
   color: var(--text-2);
   font-size: 13px;
 }
-.xs-about svg {
+.settings-about svg {
   color: var(--muted);
 }
-.xs-about:hover {
+.settings-about:hover {
   background: var(--hover);
   color: var(--text);
 }
 
 /* ── The canvas ── */
-.xs-canvas {
+.settings-canvas {
   container-type: inline-size;
   min-width: 0;
   min-height: 0;
@@ -244,45 +244,45 @@
   scrollbar-width: thin;
   scrollbar-color: var(--scrollbar) transparent;
 }
-.xs-content {
+.settings-content {
   max-width: 800px;
   padding: 30px 44px 56px;
 }
-.xs-head h2 {
+.settings-head h2 {
   font-size: 20px;
   font-weight: 600;
   letter-spacing: -0.02em;
   line-height: 1.25;
 }
-.xs-head p {
+.settings-head p {
   max-width: 62ch;
   margin-top: 5px;
   font-size: 13px;
   line-height: 1.5;
   color: var(--muted);
 }
-.xs-head .xs-head-fixed {
+.settings-head .settings-head-fixed {
   display: flex;
   align-items: flex-start;
   gap: 9px;
   max-width: none;
   margin-top: 16px;
   padding: 10px 14px;
-  border-radius: var(--xd-radius);
-  background: var(--xd-surface);
+  border-radius: var(--radius-lg);
+  background: var(--surface);
   color: var(--text-2);
   font-size: 12.5px;
 }
-.xs-head-fixed svg {
+.settings-head-fixed svg {
   flex: none;
   margin-top: 3px;
   color: var(--muted);
 }
-.xs-group {
+.settings-group {
   margin-top: 24px;
 }
-.xs-group-label,
-.xs-page .connected h3 {
+.settings-group-label,
+.settings-page .connected h3 {
   padding: 0 14px 6px;
   font-size: 11px;
   font-weight: 500;
@@ -290,7 +290,7 @@
   text-transform: uppercase;
   color: var(--muted);
 }
-.xs-empty {
+.settings-empty {
   margin-top: 30px;
   padding: 0 14px;
   font-size: 13px;
@@ -298,24 +298,24 @@
 }
 
 /* One setting: name, the variable that fixes it, its explanation; the control at the right. */
-.xs-row {
+.settings-row {
   position: relative;
   display: grid;
   grid-template-columns: minmax(0, 1fr) auto;
   align-items: center;
   gap: 6px 32px;
   padding: 11px 14px;
-  border-radius: var(--xd-radius);
+  border-radius: var(--radius-lg);
   transition: background-color var(--m-change) var(--m-standard);
 }
-.xs-row + .xs-row {
+.settings-row + .settings-row {
   margin-top: 2px;
 }
-/* The row you are working in: D's surface and lane. */
-.xs-row:focus-within {
-  background: var(--xd-surface);
+/* The row you are working in: the surface and the lane. */
+.settings-row:focus-within {
+  background: var(--surface);
 }
-.xs-row:focus-within::before {
+.settings-row:focus-within::before {
   content: '';
   position: absolute;
   left: 0;
@@ -325,34 +325,34 @@
   border-radius: 0 2px 2px 0;
   background: var(--ink);
 }
-.xs-row.wide {
+.settings-row.wide {
   grid-template-columns: minmax(0, 1fr);
 }
-.xs-text {
+.settings-text {
   min-width: 0;
 }
-.xs-label {
+.settings-label {
   font-size: 13.5px;
   font-weight: 500;
   color: var(--text);
 }
-.xs-label mark {
+.settings-label mark {
   border-radius: 3px;
   background: var(--ink-soft);
   box-shadow: 0 0 0 1px var(--ink-soft);
   color: var(--text);
 }
-.xs-text p {
+.settings-text p {
   max-width: 58ch;
   margin-top: 3px;
   font-size: 12.5px;
   line-height: 1.5;
   color: var(--muted);
 }
-.xs-text .xs-more-text {
+.settings-text .settings-more-text {
   margin-top: 6px;
 }
-.xs-more {
+.settings-more {
   padding: 0;
   color: var(--text);
   font-size: 12.5px;
@@ -361,64 +361,64 @@
   text-decoration-color: var(--line-strong);
   text-underline-offset: 3px;
 }
-.xs-more:hover {
+.settings-more:hover {
   text-decoration-color: currentColor;
 }
-.xs-fixed {
+.settings-fixed {
   display: block;
   margin-top: 5px;
   font-size: 12px;
   line-height: 1.6;
   color: var(--text-2);
 }
-.xs-fixed svg {
+.settings-fixed svg {
   margin-right: 5px;
   vertical-align: -1px;
   color: var(--muted);
 }
-.xs-fixed code {
+.settings-fixed code {
   padding: 1px 7px;
-  border-radius: var(--xd-pill);
+  border-radius: var(--radius-pill);
   background: var(--hover);
   color: var(--text);
   font: 11.5px var(--mono);
 }
-.xs-fixed-why {
+.settings-fixed-why {
   color: var(--muted);
 }
-.xs-control {
+.settings-control {
   display: flex;
   align-items: center;
   justify-content: flex-end;
   gap: 12px;
   min-width: 0;
 }
-.xs-row.wide .xs-control {
+.settings-row.wide .settings-control {
   display: block;
   margin-top: 10px;
 }
-.xs-saved {
+.settings-saved {
   order: -1;
   display: inline-flex;
   align-items: center;
   gap: 4px;
   font-size: 12px;
   white-space: nowrap;
-  color: var(--xd-done);
-  animation: x-fade-in var(--m-change) var(--m-enter);
+  color: var(--state-done);
+  animation: fade-in var(--m-change) var(--m-enter);
 }
-.xs-error {
+.settings-error {
   grid-column: 1 / -1;
   margin: 2px 0 0;
 }
-.xs-error-page {
+.settings-error-page {
   max-width: 712px;
   margin: 0 44px 40px;
 }
-.xs-found {
+.settings-found {
   margin-top: 26px;
 }
-.xs-found-section {
+.settings-found-section {
   margin-left: 10px;
   padding: 2px 4px;
   border-radius: 6px;
@@ -427,154 +427,154 @@
   letter-spacing: -0.01em;
   color: var(--text);
 }
-.xs-found-section:hover {
+.settings-found-section:hover {
   text-decoration: underline;
   text-underline-offset: 3px;
 }
-.xs-found .xs-group {
+.settings-found .settings-group {
   margin-top: 10px;
 }
 
-/* ── Controls on the page, in D's language: ink focus, pills, a switch for on and off. ── */
-.xs-page :is(.setting-select, .setting-input) {
+/* ── Controls on the page: ink focus, pills, a switch for on and off. ── */
+.settings-page :is(.setting-select, .setting-input) {
   height: 30px;
   border-radius: 8px;
   background: var(--chrome);
 }
-.xs-page :is(.setting-select, .setting-input):focus {
+.settings-page :is(.setting-select, .setting-input):focus {
   border-color: var(--ink);
   box-shadow: 0 0 0 3px var(--ink-soft);
 }
-.xs-page .setting-path {
+.settings-page .setting-path {
   max-width: 340px;
   font-size: 12.5px;
   color: var(--text-2);
 }
-.xs-page .btn {
+.settings-page .btn {
   border: 0;
-  border-radius: var(--xd-pill);
+  border-radius: var(--radius-pill);
   background: var(--hover);
 }
 /* The switch for on and off is shared with the dialogs (d-dialogs.css). */
-.xs-page .btn.small {
+.settings-page .btn.small {
   min-height: 30px;
   padding: 0 12px 0 10px;
   font-size: 12.5px;
   font-weight: 500;
 }
-.xs-page .btn:not(:disabled):hover {
+.settings-page .btn:not(:disabled):hover {
   background: var(--active);
 }
-.xs-page .theme-grid {
+.settings-page .theme-grid {
   grid-template-columns: repeat(4, minmax(0, 1fr));
 }
-.xs-page .theme-choice {
+.settings-page .theme-choice {
   border: 0;
-  border-radius: var(--xd-radius);
-  background: var(--xd-surface);
+  border-radius: var(--radius-lg);
+  background: var(--surface);
 }
-.xs-page .theme-choice:hover {
-  background: var(--xd-surface-hover);
+.settings-page .theme-choice:hover {
+  background: var(--surface-hover);
 }
-.xs-page .theme-choice[aria-checked='true'] {
+.settings-page .theme-choice[aria-checked='true'] {
   box-shadow: inset 0 0 0 1.5px var(--ink);
 }
-.xs-page .setting-state.on i {
-  background: var(--xd-done);
+.settings-page .setting-state.on i {
+  background: var(--state-done);
 }
-.xs-page .connected {
+.settings-page .connected {
   margin-top: 30px;
   padding-top: 0;
   border-top: 0;
 }
-.xs-page .connected .option-line,
-.xs-page .connected > .hint {
+.settings-page .connected .option-line,
+.settings-page .connected > .hint {
   margin: 0;
   padding: 11px 14px;
   font-size: 13px;
 }
-.xs-page .connected > .hint {
+.settings-page .connected > .hint {
   color: var(--muted);
 }
 
-/* ── Segmented controls everywhere in D: pills, like the workspace switch. ── */
-[data-direction='d'] .segmented {
+/* ── Segmented controls everywhere: pills, like the workspace switch. ── */
+.segmented {
   gap: 0;
   padding: 2px;
   border: 0;
-  border-radius: var(--xd-pill);
+  border-radius: var(--radius-pill);
   background: var(--hover);
 }
-[data-direction='d'] .segmented button {
+.segmented button {
   height: 26px;
   padding: 0 12px;
-  border-radius: var(--xd-pill);
+  border-radius: var(--radius-pill);
   font-size: 12.5px;
 }
-[data-direction='d'] .segmented [aria-checked='true'],
-[data-direction='d'] .segmented [aria-pressed='true'] {
+.segmented [aria-checked='true'],
+.segmented [aria-pressed='true'] {
   background: var(--active);
-  box-shadow: 0 1px 0 rgb(0 0 0 / 0.25);
+  box-shadow: var(--shadow-segment);
 }
-[data-direction='d'][data-theme='light'] .segmented [aria-checked='true'],
-[data-direction='d'][data-theme='light'] .segmented [aria-pressed='true'] {
+[data-theme='light'] .segmented [aria-checked='true'],
+[data-theme='light'] .segmented [aria-pressed='true'] {
   background: var(--bg);
-  box-shadow: 0 1px 2px rgb(0 0 0 / 0.08);
+  box-shadow: var(--shadow-segment-light);
 }
-[data-direction='d'] .segmented button:disabled {
+.segmented button:disabled {
   opacity: 0.55;
   cursor: default;
 }
 
 /* A narrow window: the sections move above the page as a row of pills. */
 @container (max-width: 760px) {
-  .xs-content {
+  .settings-content {
     padding: 24px 24px 48px;
   }
-  .xs-page .theme-grid {
+  .settings-page .theme-grid {
     grid-template-columns: repeat(2, minmax(0, 1fr));
   }
 }
 @media (max-width: 720px) {
-  [data-direction='d'] .shell > main.xs-page {
+  .shell > main.settings-page {
     grid-template-columns: minmax(0, 1fr);
     grid-template-rows: auto minmax(0, 1fr);
   }
-  .xs-nav {
+  .settings-nav {
     flex-direction: row;
     flex-wrap: wrap;
     align-items: center;
     gap: 8px 12px;
     padding: 10px 14px;
   }
-  .xs-title,
-  .xs-nav-foot {
+  .settings-title,
+  .settings-nav-foot {
     display: none;
   }
-  .xs-search {
+  .settings-search {
     flex: 1 1 200px;
   }
-  .xs-tabs {
+  .settings-tabs {
     display: flex;
     flex-wrap: wrap;
     margin: 0;
   }
-  .xs-tabs [role='tab'] {
+  .settings-tabs [role='tab'] {
     height: 28px;
-    border-radius: var(--xd-pill);
+    border-radius: var(--radius-pill);
   }
-  .xs-tabs [role='tab'][aria-selected='true']::before {
+  .settings-tabs [role='tab'][aria-selected='true']::before {
     display: none;
   }
-  .xs-canvas {
+  .settings-canvas {
     border-top-left-radius: 0;
   }
 }
 @container (max-width: 620px) {
-  .xs-row {
+  .settings-row {
     grid-template-columns: minmax(0, 1fr);
   }
-  .xs-control {
+  .settings-control {
     justify-content: flex-start;
   }
 }

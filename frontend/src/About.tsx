@@ -33,23 +33,23 @@ export function AboutDialog({ close }: { close: () => void }) {
   const loaded = !!about;
   const [copied, setCopied] = useState('');
   return (
-    <Modal title="About FLUX" icon={<Info size={18} />} onClose={close} dismissable className="xd-dialog xd-about">
-      <div className="xa-lockup">
+    <Modal title="About FLUX" icon={<Info size={18} />} onClose={close} dismissable className="dialog-about">
+      <div className="about-lockup">
         <FluxMark size={40} />
         <div>
           <FluxWordmark height={18} />
           <p>Control the flow.</p>
         </div>
-        <span className="xa-version">
+        <span className="about-version">
           <small>Version</small>
           {__FLUX_VERSION__}
         </span>
       </div>
-      <h3 className="xa-label">Components</h3>
+      <h3 className="about-label">Components</h3>
       {error ? (
-        <p className="xa-unavailable">Engine details are unavailable: {error}</p>
+        <p className="about-unavailable">Engine details are unavailable: {error}</p>
       ) : (
-        <dl className="xa-components">
+        <dl className="about-components">
           {rows.map(([name, value]) => (
             <div key={name}>
               <dt>{name}</dt>
@@ -59,14 +59,14 @@ export function AboutDialog({ close }: { close: () => void }) {
         </dl>
       )}
       <footer>
-        <span className="xa-links">
+        <span className="about-links">
           <a href="https://github.com/0xakikp/flux" target="_blank" rel="noreferrer">
             Source on GitHub
           </a>
           <span aria-hidden="true">·</span>
           <span>Formerly Kelex</span>
         </span>
-        <span className="xa-copied" role="status">
+        <span className="about-copied" role="status">
           {copied}
         </span>
         {loaded && !error && (

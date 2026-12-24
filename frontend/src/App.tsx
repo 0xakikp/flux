@@ -81,7 +81,14 @@ import { useNativeMenu } from './nativeMenu';
 import { canOpen } from './openable';
 import { droppedLinks, isTorrentFile, offersCapture } from './capture';
 import './App.css';
-import './explore/explore.css';
+// Stylesheets in cascade order: the workspace, then its regions, then the pages and dialogs.
+import './Sidebar.css';
+import './Pulse.css';
+import './Flow.css';
+import './Inspector.css';
+import './MediaStudio.css';
+import './Settings.css';
+import './Dialogs.css';
 import { Inspector, type Dock, type InspectorSection } from './Inspector';
 import { Sidebar } from './Sidebar';
 import { Flow, type FlowDensity } from './Flow';
@@ -90,8 +97,6 @@ import { PulseStrip } from './Pulse';
 
 // Media Studio loads the first time it opens, so starting FLUX does not wait for it.
 const MediaStudio = lazy(() => import('./MediaStudio').then((m) => ({ default: m.MediaStudio })));
-// Temporary while the styles move out of explore/: they are still scoped to this attribute.
-document.documentElement.dataset.direction = 'd';
 
 const mac = /Mac|iPhone|iPad/.test(navigator.platform);
 
@@ -619,7 +624,7 @@ function App() {
     if (
       inspecting &&
       event.key === 'Escape' &&
-      ((event.target instanceof Element && event.target.closest('.transfer-pane, .xi')) ||
+      ((event.target instanceof Element && event.target.closest('.inspector')) ||
         (!selection.selecting && event.target !== search.current))
     ) {
       closePane();
@@ -628,7 +633,7 @@ function App() {
     if (
       event.target instanceof Element &&
       event.target.closest(
-        'input:not([type="checkbox"]), textarea, select, .transfer-pane, .xi, [contenteditable="true"]',
+        'input:not([type="checkbox"]), textarea, select, .inspector, [contenteditable="true"]',
       )
     )
       return;
@@ -975,7 +980,7 @@ function App() {
           {downloadsShown && (
             <button
               ref={sideToggle}
-              className="xb-toggle"
+              className="sidebar-toggle"
               aria-label={sideMode === 'open' ? 'Collapse sidebar' : 'Show sidebar'}
               aria-expanded={sideMode === 'open'}
               title={sideMode === 'open' ? 'Collapse sidebar' : 'Show sidebar'}
@@ -1014,7 +1019,7 @@ function App() {
                     e.stopPropagation();
                     e.currentTarget.blur();
                     // Back to the current view: its sidebar item, or the view picker when the sidebar is away.
-                    const tab = document.querySelector<HTMLButtonElement>('.xb-item[aria-current="page"]');
+                    const tab = document.querySelector<HTMLButtonElement>('.sidebar-item[aria-current="page"]');
                     if (tab?.offsetWidth) tab.focus();
                     else
                       document.querySelector<HTMLSelectElement>('.queue-view-picker select')?.focus();
@@ -1133,10 +1138,10 @@ function App() {
           />
           <section className="queue-panel" aria-label="Transfer queue">
             <div className="queue-toolbar">
-              <h2 className="xb-title">
+              <h2 className="view-title">
                 {view === 'All transfers' ? 'All transfers' : view}
-                {fileType !== 'all' && <span className="xb-title-type"> · {categoryNames[fileType] || fileType}</span>}
-                <span className="xb-title-count">{items.length}</span>
+                {fileType !== 'all' && <span className="view-title-type"> · {categoryNames[fileType] || fileType}</span>}
+                <span className="view-title-count">{items.length}</span>
               </h2>
               {/* With the sidebar away, the views are still one control away. */}
               {sideMode === 'hidden' && (
@@ -1268,7 +1273,7 @@ function App() {
                   </button>
                 </div>
               )}
-              <div className="xd-present" role="group" aria-label="Presentation">
+              <div className="presentation-switch" role="group" aria-label="Presentation">
                 {(['flow', 'table'] as const).map((p) => {
                   const Icon = p === 'flow' ? ListTree : Rows3;
                   return (
@@ -1315,7 +1320,7 @@ function App() {
             {flowMode ? (
               <div
                 ref={queueViewport}
-                className="queue-scroll xf-scroll"
+                className="queue-scroll flow-scroll"
                 role={items.length ? 'grid' : 'region'}
                 aria-label="Transfers"
                 aria-rowcount={items.length || undefined}
@@ -1442,7 +1447,7 @@ function App() {
         )}
       </main>
       {studioVisited && (
-        <Suspense fallback={<main className="studio xds" hidden={!studio} />}>
+        <Suspense fallback={<main className="studio" hidden={!studio} />}>
           <MediaStudio
             share={layout.studioShare}
             resize={(studioShare) => change({ studioShare })}

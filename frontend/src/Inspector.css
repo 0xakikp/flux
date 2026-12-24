@@ -1,0 +1,399 @@
+@keyframes slide-in-left {
+  from {
+    opacity: 0;
+    transform: translateX(14px);
+  }
+}
+@keyframes rise-in {
+  from {
+    opacity: 0;
+    transform: translateY(6px);
+  }
+}
+.inspector {
+  grid-area: inspector;
+}
+[data-dock='bottom'] .inspector,
+[data-dock='collapsed'] .inspector {
+  grid-area: bottom;
+}
+/* ── Adaptive inspector ── */
+
+.inspector {
+  display: flex;
+  flex-direction: column;
+  min-width: 0;
+  min-height: 0;
+  background: var(--chrome);
+  outline: 0;
+}
+/* Tabular figures only where numbers line up; in Geist they also widen hyphens and
+   full stops, which spaces out file names. */
+
+.inspector-hero,
+.inspector-facts dd,
+.inspector-mini {
+  font-variant-numeric: tabular-nums;
+}
+.inspector-right {
+  width: var(--inspector-width);
+  animation: slide-in-left var(--m-panel) var(--m-enter);
+}
+.inspector-bottom {
+  position: relative;
+  /* Layout › Inspector: the height at the bottom, which a drag on the top edge also sets. */
+  height: var(--pane-height, min(300px, 38vh));
+  border-top: 1px solid var(--line);
+  animation: rise-in var(--m-panel) var(--m-enter);
+}
+.inspector-collapsed {
+  border-top: 1px solid var(--line);
+}
+.inspector-resize {
+  top: -4px;
+  left: 0;
+  right: 0;
+  height: 8px;
+}
+.inspector-head {
+  flex: none;
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  height: 42px;
+  padding: 0 8px 0 18px;
+}
+.inspector-state {
+  font-weight: 500;
+}
+.inspector-mini {
+  display: flex;
+  align-items: baseline;
+  gap: 10px;
+  min-width: 0;
+  flex: 1;
+}
+.inspector-mini strong {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  font-size: 13px;
+  font-weight: 500;
+}
+.inspector-mini span {
+  color: var(--muted);
+  font-size: 12px;
+  white-space: nowrap;
+}
+.inspector-tools {
+  display: flex;
+  gap: 1px;
+  margin-left: auto;
+}
+.inspector-tools button {
+  display: grid;
+  place-items: center;
+  width: 26px;
+  height: 26px;
+  border-radius: 6px;
+  color: var(--muted);
+}
+.inspector-tools button:not(:disabled):hover {
+  background: var(--hover);
+  color: var(--text);
+}
+.inspector-tools button:disabled {
+  opacity: 0.4;
+  cursor: default;
+}
+.inspector-tools button[aria-pressed='true'] {
+  color: var(--text);
+}
+.inspector-body {
+  flex: 1;
+  min-height: 0;
+  overflow: auto;
+  padding: 4px 18px 22px;
+  scrollbar-width: thin;
+  scrollbar-color: var(--scrollbar) transparent;
+}
+.inspector-bottom .inspector-body {
+  display: grid;
+  grid-template-columns: minmax(220px, 300px) minmax(0, 1fr) minmax(0, 1fr);
+  align-content: start;
+  column-gap: 32px;
+}
+/* Docked below, the actions sit under the name so a short window still shows them. */
+
+.inspector-bottom .inspector-identity {
+  grid-area: 1 / 1;
+  align-self: start;
+}
+.inspector-bottom .inspector-actions {
+  grid-area: 2 / 1;
+  align-self: start;
+  flex-wrap: wrap;
+}
+.inspector-bottom .inspector-log {
+  grid-column: 1 / -1;
+}
+@media (max-width: 820px) {
+/* In a narrow window two columns keep the facts on one line each; the chart moves below. */
+
+
+  .inspector-bottom .inspector-body {
+    grid-template-columns: minmax(190px, 0.9fr) minmax(0, 1fr);
+    column-gap: 24px;
+  }
+}
+.inspector-identity {
+  display: grid;
+  gap: 12px;
+  margin-bottom: 18px;
+}
+.inspector-identity:not(.finished) {
+  grid-template-columns: auto minmax(0, 1fr);
+  align-items: center;
+}
+.inspector-identity:not(.finished) .file-preview {
+  width: 40px;
+  height: 40px;
+  border-radius: 10px;
+}
+.inspector-identity .file-preview.large {
+  height: clamp(120px, 22vh, 190px);
+  margin: 0;
+  border-radius: 12px;
+}
+.inspector-identity h2 {
+  font-size: 15px;
+  font-weight: 600;
+  line-height: 1.35;
+  letter-spacing: -0.01em;
+  overflow-wrap: anywhere;
+  display: -webkit-box;
+  -webkit-line-clamp: 2;
+  -webkit-box-orient: vertical;
+  overflow: hidden;
+}
+.inspector-identity p {
+  margin-top: 3px;
+  color: var(--muted);
+  font-size: 12px;
+}
+.inspector-hero {
+  display: flex;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: 12px;
+  margin-bottom: 10px;
+}
+.inspector-percent {
+  line-height: 1;
+  letter-spacing: -0.03em;
+  color: var(--text);
+}
+.inspector-percent small {
+  margin-left: 2px;
+  font-size: 15px;
+  font-weight: 400;
+  color: var(--muted);
+  letter-spacing: 0;
+}
+.inspector-rate {
+  display: grid;
+  justify-items: end;
+  gap: 2px;
+  font-size: 12px;
+  color: var(--muted);
+}
+.inspector-rate strong {
+  font-size: 14px;
+  font-weight: 500;
+  color: var(--text);
+}
+.inspector-bar {
+  height: 4px;
+  margin-bottom: 18px;
+  border-radius: 2px;
+  background: var(--active);
+  overflow: hidden;
+}
+.inspector-bar i {
+  display: block;
+  height: 100%;
+  border-radius: inherit;
+  background: var(--progress-ink, var(--accent));
+}
+.inspector-facts {
+  display: grid;
+  gap: 9px;
+  margin: 0 0 18px;
+}
+.inspector-fact {
+  display: grid;
+  grid-template-columns: 88px minmax(0, 1fr);
+  gap: 10px;
+  font-size: 12.5px;
+}
+.inspector-fact dt {
+  color: var(--muted);
+}
+.inspector-fact dd {
+  margin: 0;
+  min-width: 0;
+  color: var(--text-2);
+  overflow-wrap: anywhere;
+}
+.inspector-fact dd.mono {
+  font-family: var(--mono);
+  font-size: 11.5px;
+}
+.inspector-actions,
+.inspector-secondary {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+  margin-bottom: 18px;
+}
+.inspector-actions button,
+.inspector-secondary button {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  height: 30px;
+  padding: 0 11px;
+  background: var(--control);
+  box-shadow: inset 0 0 0 1px var(--line);
+  color: var(--text);
+  font-size: 12.5px;
+  font-weight: 500;
+}
+.inspector-actions button:not(:disabled):hover,
+.inspector-secondary button:not(:disabled):hover {
+  background: var(--hover);
+}
+.inspector-actions .inspector-primary {
+  background: var(--primary-bg, var(--accent));
+  box-shadow: none;
+  color: var(--primary-ink, var(--accent-ink));
+}
+.inspector-actions .inspector-primary:not(:disabled):hover {
+  background: var(--primary-hover, var(--accent-hover));
+}
+.inspector-secondary button {
+  height: 26px;
+  padding: 0 8px;
+  background: none;
+  box-shadow: none;
+  color: var(--text-2);
+  font-size: 12px;
+}
+.inspector .danger-text {
+  color: var(--coral);
+}
+.inspector-diagnosis {
+  margin-bottom: 16px;
+  padding: 12px 14px;
+  border-radius: 10px;
+  background: color-mix(in srgb, var(--coral) 9%, transparent);
+}
+.inspector-diagnosis strong {
+  display: block;
+  margin-bottom: 4px;
+  font-size: 13px;
+  font-weight: 600;
+  color: var(--text);
+}
+.inspector-diagnosis.waiting {
+  background: color-mix(in srgb, var(--amber) 10%, transparent);
+}
+.inspector-diagnosis.notice {
+  background: var(--hover);
+}
+.inspector-diagnosis p {
+  font-size: 12.5px;
+  line-height: 1.5;
+  color: var(--text-2);
+}
+.inspector-raw {
+  margin-bottom: 16px;
+  font-size: 12px;
+  color: var(--muted);
+}
+.inspector-raw pre {
+  margin: 8px 0 0;
+  font: 11px/1.5 var(--mono);
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+}
+.inspector .speed-history {
+  margin-bottom: 18px;
+}
+.inspector .speed-history h3,
+.inspector .engine-output h3 {
+  display: none;
+}
+.inspector .speed-history svg {
+  width: 100%;
+  height: 54px;
+}
+.inspector .speed-history .rate-legend {
+  display: none;
+}
+.inspector .speed-history small {
+  font-size: 11px;
+  color: var(--muted);
+}
+.inspector-log {
+  border-top: 1px solid var(--line-soft);
+  padding-top: 10px;
+}
+.inspector-log > button {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  height: 26px;
+  padding: 0 6px 0 2px;
+  border-radius: 6px;
+  color: var(--muted);
+  font-size: 12px;
+  font-weight: 500;
+}
+.inspector-log > button:hover {
+  color: var(--text);
+}
+.inspector-log .log {
+  max-height: 220px;
+  margin: 8px 0 0;
+  font: 11px/1.55 var(--mono);
+  color: var(--text-2);
+  white-space: pre-wrap;
+  overflow: auto;
+}
+.inspector-log .log-empty {
+  margin-top: 6px;
+  font-size: 12px;
+  color: var(--muted);
+}
+/* ── Inspector: docked on the chrome surface, never floating over the list. ── */
+
+.inspector-right {
+  border-left: 0;
+}
+.inspector-bottom,
+.inspector-collapsed {
+  border-top: 0;
+}
+.inspector-actions button,
+.inspector-secondary button {
+  border-radius: var(--radius-pill);
+}
+.inspector-percent {
+  font-family: var(--mono);
+  font-weight: 400;
+  font-size: 28px;
+}
+.inspector-rate strong {
+  font-family: var(--mono);
+}
