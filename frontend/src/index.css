@@ -46,6 +46,10 @@
   --dur-fast: 120ms;
   --dur: 180ms;
   --dur-slow: 280ms;
+
+  /* Drawn over video frames, so the same in every theme */
+  --on-media: #ffffff;
+  --media-guide: rgb(255 255 255 / 0.33);
 }
 
 /* Contrast rules. Text uses --muted or stronger: --muted reaches 4.5:1 on every

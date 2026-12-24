@@ -2,7 +2,7 @@
 
 FLUX should feel like a native utility: dense, calm and quick to scan, closer to a torrent client or Finder's list view than to a dashboard. The brand (mark, name, colors outside the app) is in [`BRAND_IDENTITY.md`](BRAND_IDENTITY.md). This document covers the interface.
 
-Tokens live in `frontend/src/index.css`. Components read only these variables; a hex value in a component stylesheet is a bug.
+Tokens live in `frontend/src/index.css`. Components read only these variables; a hex value in a component stylesheet is a bug. The theme swatches in Appearance are the one exception: they preview themes that are not active, so they carry those themes' colors.
 
 ## Principles
 
@@ -32,6 +32,7 @@ Each theme defines the same token set:
 | Status | `--accent` downloading, `--green` completed and seeding, `--amber` paused, `--coral` failed, `--faint` queued (always beside a text label) |
 | Danger | `--danger`, `--danger-hover` (destructive buttons only) |
 | Depth | `--shadow-pop` (menus), `--shadow-modal` (dialogs), `--backdrop` |
+| Fixed | `--on-media` (white in every theme: text on the destructive button), `--media-guide` (crop guides drawn over video) |
 
 Measured contrast (WCAG 2.x) for the text tokens, worst case across `--bg`, `--chrome`, `--raised`, `--hover` and `--selected`:
 
