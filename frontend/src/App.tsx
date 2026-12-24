@@ -69,6 +69,7 @@ import { FluxMark, FluxWordmark } from './brand';
 import { MediaStudio } from './MediaStudio';
 import { QueueRow, type RowEvents } from './QueueRow';
 import { useVirtualRows } from './virtualRows';
+import { useAnnouncements } from './announce';
 import { CommandPalette } from './CommandPalette';
 import { buildCommands, findTransfers, type CommandContext } from './commands';
 import './App.css';
@@ -183,7 +184,14 @@ function App() {
   }
   function closePane() {
     change({ paneOpen: false });
-    requestAnimationFrame(() => dockButton.current?.focus({ preventScroll: true }));
+    // Back to the row that was open, so keyboard users keep their place in the list.
+    const id = detailJob?.id;
+    requestAnimationFrame(() => {
+      const cell = id
+        ? document.querySelector<HTMLButtonElement>('[data-job="' + CSS.escape(id) + '"] .file-cell')
+        : null;
+      (cell ?? dockButton.current)?.focus({ preventScroll: true });
+    });
   }
   function notify(message: string) {
     setSnack(message);
@@ -531,6 +539,7 @@ function App() {
     return () => window.removeEventListener('keydown', handle);
   }, []);
   const online = connection === 'Online';
+  const announce = useAnnouncements(jobs, connection);
   const torLabel = !online || tor === null ? 'unknown' : tor ? 'reachable' : 'offline';
   const torRequests = jobs.filter(
     (job) =>
@@ -593,6 +602,10 @@ function App() {
     [],
   );
   const rows = useVirtualRows(queueViewport, items.length, layout.rowHeight);
+  // The list has one tab stop: the current row when it is rendered, else the first rendered row.
+  const detailIndex = detailJob ? items.indexOf(detailJob) : -1;
+  const tabStop =
+    detailIndex >= rows.start && detailIndex < rows.end ? detailJob!.id : items[rows.start]?.id;
   useEffect(() => {
     if (!revealId) return;
     const index = items.findIndex((job) => job.id === revealId);
@@ -917,6 +930,8 @@ function App() {
               visible={visibleColumns}
               narrow={narrow}
               compact={compact}
+              rowCount={items.length}
+              selecting={selection.selecting}
               fileHeading={
                 <>
                   {selection.selecting ? (
@@ -951,9 +966,11 @@ function App() {
               }
             >
               {rows.before > 0 && <div className="row-spacer" aria-hidden="true" style={{ height: rows.before }} />}
-              {items.slice(rows.start, rows.end).map((job) => (
+              {items.slice(rows.start, rows.end).map((job, i) => (
                 <QueueRow
                   key={job.id}
+                  index={rows.start + i}
+                  tabbable={job.id === tabStop}
                   job={job}
                   columns={visibleColumns}
                   thumbnails={layout.thumbnails}
@@ -1037,7 +1054,7 @@ function App() {
                 ref={dockButton}
                 disabled={!detailJob}
                 aria-expanded={false}
-                aria-label="Expand activity pane"
+                aria-describedby="dock-hint"
                 onClick={() => {
                   if (detailJob) showJob(detailJob.id, paneTab);
                   requestAnimationFrame(() =>
@@ -1057,10 +1074,13 @@ function App() {
                       <i />
                       {labels[detailJob.status]}
                     </span>
-                    <ChevronUp size={15} />
+                    <ChevronUp size={15} aria-hidden="true" />
                   </>
                 )}
               </button>
+              <span className="sr" id="dock-hint">
+                Opens the activity pane
+              </span>
             </section>
           )}
         </div>
@@ -1209,14 +1229,16 @@ function App() {
         )}
         <span className="status-spacer" />
         {online && (
-          <span className="rate" title="Total download speed" aria-label={'Download ' + speed(net.down)}>
+          <span className="rate" title="Total download speed">
             <ArrowDown size={12} aria-hidden="true" className={net.down > 0 ? 'live-down' : undefined} />
+            <span className="sr">Download </span>
             {speed(net.down)}
           </span>
         )}
         {online && net.up !== null && (
-          <span className="rate" title="Total torrent upload speed" aria-label={'Upload ' + speed(net.up)}>
+          <span className="rate" title="Total torrent upload speed">
             <ArrowUp size={12} aria-hidden="true" className={net.up > 0 ? 'live-up' : undefined} />
+            <span className="sr">Upload </span>
             {speed(net.up)}
           </span>
         )}
@@ -1261,6 +1283,13 @@ function App() {
           confirm={(fileIds) => batch('remove', deletion, fileIds)}
         />
       )}
+      {/* Always mounted, so readers register them before anything is announced. */}
+      <div className="sr" role="status" aria-live="polite">
+        {announce.polite}
+      </div>
+      <div className="sr" role="alert">
+        {announce.urgent}
+      </div>
       {snack && (
         <div className="toast" role="status">
           {snack}

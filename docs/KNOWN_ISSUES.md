@@ -18,7 +18,8 @@ Open problems in FLUX 3.0 development builds, newest first. Each links to the au
 | Issue | Impact | Status |
 | --- | --- | --- |
 | Media Studio preview paths assume `/` | Preview fails on Windows | Planned |
-| The queue has no grid semantics for screen readers, and every row adds tab stops | Hard to use with assistive technology | Planned (accessibility) |
+| Inspector, layout and chart tabs are toggle buttons rather than tabs | Screen readers do not announce them as tabs | Planned |
+| Not yet tried with VoiceOver | The semantics are checked in the DOM only | Planned |
 | "Download again" for a signed-in source cannot reuse the browser session | The repeat may be refused by the site | Planned |
 | The hidden Media Studio and the Graphs panel still re-render on progress updates | Extra work while downloading | Planned |
 
@@ -53,5 +54,6 @@ The engine listens on loopback only, answers only requests addressed to this mac
 - The two "Download again" actions behaved differently. Both now add a new record.
 - The inspector jumped to another transfer when the one it showed finished.
 - Some text was below 4.5:1 contrast, and form field borders were below 3:1.
+- The queue had no grid semantics, every row added tab stops, closing the inspector lost the row, and completions and failures were never announced.
 
 Sources: [`audit/ENGINE_AUDIT.md`](audit/ENGINE_AUDIT.md), [`audit/FRONTEND_AUDIT.md`](audit/FRONTEND_AUDIT.md), [`audit/FEATURE_INVENTORY.md`](audit/FEATURE_INVENTORY.md) and [`SECURITY_REVIEW.md`](SECURITY_REVIEW.md).

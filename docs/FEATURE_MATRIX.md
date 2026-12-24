@@ -55,7 +55,7 @@ What FLUX does today, on which surface, and how it is verified. Updated 2026-12-
 | Media Studio: convert, cut audio, reframe video | ✅ | `media-studio.test.mjs` |
 | Keyboard: ⌘K palette, ⌘N, ⌘F search, ⌘, settings, ⌘1/⌘2, arrows, Space pause/resume, ⌘⌫ remove, ⌘A, Esc | ✅ | Checked in the browser, 2026-12-24 |
 | Keyboard: Shift+arrows to extend a selection, native menu bar | ○ | |
-| Screen reader grid semantics, roving focus | ○ | `FRONTEND_AUDIT.md` A1, A2 |
+| Screen reader grid semantics, one tab stop, announcements | ✅ | Checked in the DOM (roles, indexes, tab stops, live region), `announce.test.ts`; not yet tried with VoiceOver |
 
 ## Programme features
 

@@ -2,6 +2,10 @@
 
 Each entry records a decision, why it was made and what it rules out. Newest first. Change a decision by adding a new entry that replaces it, not by editing the old one.
 
+## D-17 · The queue is one tab stop; news is announced, not shown (2026-12-24)
+
+The queue is a grid with a single tab stop (the current row, plus its action buttons), so Tab moves past a list of any length in one step, and the arrow keys move between rows. Completions and failures the user did not trigger are read by screen readers in one batched sentence rather than shown as extra toasts; the visible interface already changes in the row and the status bar.
+
 ## D-16 · ⌘K is the command palette, ⌘F is search (2026-12-24)
 
 ⌘K used to focus the search field. It now opens FLUX Command, which can do everything the toolbar, menus and dialogs can, plus find any transfer by name; search moved to ⌘F, the usual find shortcut. The palette only calls the same functions as the visible controls, so it can never do something the interface cannot. Label matches rank above keyword matches, and punctuation is ignored ("theme light" finds "Theme: Light").

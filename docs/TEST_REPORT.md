@@ -6,7 +6,7 @@ Latest full run: 2026-12-24, branch `feat/kelex-next` at the commit that adds th
 
 Every run used a temporary `HOME`, temporary download folders, random loopback ports and local fixture servers. The owner's own folders were listed before and after the run and were unchanged.
 
-## Automated suite: 56 passed, 0 failed, 0 skipped
+## Automated suite: 57 passed, 0 failed, 0 skipped
 
 `HOME=$(mktemp -d) npm test` (about 42 s):
 
@@ -23,6 +23,7 @@ Every run used a temporary `HOME`, temporary download folders, random loopback p
 | `desktop/test/extension-handoff.test.mjs` | 5 | The extension sends nothing to an engine that cannot prove the token, trusts only FLUX or KELEX engines, asks to pair, saves and forgets tokens |
 | `frontend/test/layout-model.test.ts` | 8 | Layout preferences: fresh defaults, v1 migration that keeps customized values, corrupt values, KELEX keys |
 | `frontend/test/rate.test.ts` | 3 | Limit formatting round trip and parsing |
+| `frontend/test/announce.test.ts` | 1 | Wording of screen reader announcements |
 | `frontend/test/match.test.ts` | 4 | FLUX Command ranking: prefix, word start, substring, every word; punctuation and regex characters |
 
 ## Other checks
@@ -44,6 +45,7 @@ Done against an isolated dev engine on port 3101 with a scratch download folder,
 - Engine settings shows limits in whole units; form field borders visible.
 - New download: "Review each link" and the leave prompt (keep reviewing, discard, add without review); an outside click does not close it.
 - Selection: 12 selected, a search shows "2 selected · 10 hidden", no results keeps selection mode, clearing the search restores 12.
+- Accessibility on a 1,015-row demo queue: `role="grid"` with `aria-rowcount` 1016, 7 column headers and 7 cells per row; row indexes correct in the middle of the windowed list; one row's controls are the only tab stops in the body; Esc returns focus to the inspected row; the live region read "backup-00808.mkv finished."
 - FLUX Command on a 1,015-row demo queue: ⌘K opens it with focus in the field; "fedora" finds the transfer and ↵ shows and focuses its row; "theme light" switches the theme. Space paused a focused download, ⌘⌫ opened Remove for one transfer, ⌘, opened Engine settings, ⌘2 opened Media Studio.
 
 ## Not run, and why
@@ -54,7 +56,7 @@ Done against an isolated dev engine on port 3101 with a scratch download folder,
 | Extension popup in a real browser | Testing in the owner's browser would touch their profile; covered only by `extension-handoff.test.mjs` with fake storage |
 | Windows and Linux | Not available; nothing is claimed for them |
 | Real video sites | Tests use local fixtures only, by design |
-| VoiceOver | Not done yet |
+| VoiceOver | Not done yet; grid roles, tab stops and the live region were checked in the DOM |
 
 ## Coverage gaps
 
