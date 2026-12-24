@@ -55,7 +55,7 @@ export function PulseStrip({
   const pulse = usePulse(jobs, online);
   return (
     <section
-      className={'pulse-strip xd-pulse' + (pulse.live ? ' live' : '')}
+      className={'pulse-strip' + (pulse.live ? ' live' : '')}
       aria-label="FLUX Pulse"
       aria-hidden={!pulse.live}
     >

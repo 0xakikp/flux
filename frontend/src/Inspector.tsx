@@ -49,7 +49,7 @@ const folderOf = (path?: string) => (path ? path.replace(/[\\/][^\\/]+$/, '') : 
 
 function Fact({ label, children, mono }: { label: string; children: ReactNode; mono?: boolean }) {
   return (
-    <div className="xi-fact">
+    <div className="inspector-fact">
       <dt>{label}</dt>
       <dd className={mono ? 'mono' : undefined}>{children}</dd>
     </div>
@@ -83,20 +83,20 @@ function Details({ job }: { job: Job }) {
     facts.push(['Download limit', limit(job.torrentDownloadLimit)], ['Upload limit', limit(job.torrentUploadLimit)]);
   }
   return (
-    <div className="xi-details">
-      <dl className="xi-facts">
+    <div className="inspector-details">
+      <dl className="inspector-facts">
         {facts.map(([label, value]) => (
           <Fact key={label} label={label}>
             {value ?? '—'}
           </Fact>
         ))}
       </dl>
-      <label className="xi-path">
+      <label className="inspector-path">
         <span>{job.importedTorrent ? 'Magnet link' : 'Source URL'}</span>
         <input readOnly value={job.url} />
       </label>
       {job.outputPath && (
-        <label className="xi-path">
+        <label className="inspector-path">
           <span>Save location</span>
           <input readOnly value={job.outputPath} />
         </label>
@@ -166,18 +166,18 @@ export function Inspector({
     );
 
   const head = (
-    <header className="xi-head">
-      <span className={'xi-state status ' + job.status + (isWaiting(job) ? ' waiting' : '')}>
+    <header className="inspector-head">
+      <span className={'inspector-state status ' + job.status + (isWaiting(job) ? ' waiting' : '')}>
         <i aria-hidden="true" />
         {statusLabel(job)}
       </span>
       {dock === 'collapsed' && (
-        <span className="xi-mini" title={job.filename}>
+        <span className="inspector-mini" title={job.filename}>
           <strong>{job.filename}</strong>
           {isActive(job) && <span className="mono">{Math.round(pct)}% · {speed(job.speed)}</span>}
         </span>
       )}
-      <span className="xi-tools" role="group" aria-label="Inspector position">
+      <span className="inspector-tools" role="group" aria-label="Inspector position">
         <button
           aria-label="Dock on the right"
           aria-pressed={dock === 'right'}
@@ -204,9 +204,9 @@ export function Inspector({
   if (job.status === 'completed') {
     body = (
       <>
-        <div className="xi-actions">
+        <div className="inspector-actions">
           {isTauri && canOpen(job) && (
-            <button className="xi-primary" onClick={() => openFile(job.outputPath!).catch(fail)}>
+            <button className="inspector-primary" onClick={() => openFile(job.outputPath!).catch(fail)}>
               <SquareArrowOutUpRight size={14} />
               Open
             </button>
@@ -224,7 +224,7 @@ export function Inspector({
             </button>
           )}
         </div>
-        <dl className="xi-facts">
+        <dl className="inspector-facts">
           <Fact label="Size">{size(job.size || job.downloaded)}</Fact>
           {when(job.completedAt) && <Fact label="Finished">{when(job.completedAt)}</Fact>}
           <Fact label="Source">{source}</Fact>
@@ -235,7 +235,7 @@ export function Inspector({
           )}
           {job.format && <Fact label="Format">{job.format.toUpperCase()}</Fact>}
         </dl>
-        <div className="xi-secondary">
+        <div className="inspector-secondary">
           {job.type !== 'convert' && (
             <button disabled={busy} onClick={again}>
               <ArrowDownToLine size={13} />
@@ -258,13 +258,13 @@ export function Inspector({
   } else if (job.status === 'error') {
     body = (
       <>
-        <div className="xi-diagnosis" role="note">
+        <div className="inspector-diagnosis" role="note">
           <strong>Couldn’t finish this download</strong>
           <p>{diagnosis(job.error)}</p>
         </div>
-        <div className="xi-actions">
+        <div className="inspector-actions">
           {transferAction(job) === 'retry' && (
-            <button className="xi-primary" onClick={() => act('retry')}>
+            <button className="inspector-primary" onClick={() => act('retry')}>
               <RotateCw size={14} />
               Retry
             </button>
@@ -280,13 +280,13 @@ export function Inspector({
             Remove
           </button>
         </div>
-        <dl className="xi-facts">
+        <dl className="inspector-facts">
           <Fact label="Source">{source}</Fact>
           {job.downloaded > 0 && <Fact label="Received">{size(job.downloaded)}{job.size ? ' of ' + size(job.size) : ''}</Fact>}
           {!!job.retries && <Fact label="Attempts">{job.retries + 1}</Fact>}
         </dl>
         {job.error && (
-          <details className="xi-raw">
+          <details className="inspector-raw">
             <summary>Message from the engine</summary>
             <pre>{job.error}</pre>
           </details>
@@ -298,12 +298,12 @@ export function Inspector({
     const left = remaining(job);
     body = (
       <>
-        <div className="xi-hero">
-          <span className="xi-percent">
+        <div className="inspector-hero">
+          <span className="inspector-percent">
             {job.status === 'seeding' ? 'Seeding' : Math.floor(pct)}
             {job.status !== 'seeding' && <small>%</small>}
           </span>
-          <span className="xi-rate">
+          <span className="inspector-rate">
             {moving && job.status !== 'seeding' && <strong>{speed(job.speed)}</strong>}
             {left && <span>{left} left</span>}
             {!moving &&
@@ -317,17 +317,17 @@ export function Inspector({
           </span>
         </div>
         {job.status !== 'seeding' && (
-          <div className="xi-bar" role="progressbar" aria-valuenow={Math.round(pct)} aria-valuemin={0} aria-valuemax={100} aria-label="Progress">
+          <div className="inspector-bar" role="progressbar" aria-valuenow={Math.round(pct)} aria-valuemin={0} aria-valuemax={100} aria-label="Progress">
             <i style={{ width: pct + '%' }} />
           </div>
         )}
         {waiting && (
-          <div className="xi-diagnosis waiting" role="note">
+          <div className="inspector-diagnosis waiting" role="note">
             <strong>Waiting for the network</strong>
             <p>{waitingDetail(job)}</p>
           </div>
         )}
-        <dl className="xi-facts">
+        <dl className="inspector-facts">
           <Fact label={job.type === 'convert' ? 'Encoded' : 'Received'}>
             {size(job.downloaded)}
             {job.size > 0 && ' of ' + size(job.size)}
@@ -344,15 +344,15 @@ export function Inspector({
           <Fact label="Source">{source}</Fact>
         </dl>
         {moving && <SpeedHistory job={charted} />}
-        <div className="xi-actions">
+        <div className="inspector-actions">
           {transferAction(job) === 'pause' && (
-            <button className="xi-primary" onClick={() => act('pause')}>
+            <button className="inspector-primary" onClick={() => act('pause')}>
               <Pause size={14} />
               Pause
             </button>
           )}
           {transferAction(job) === 'resume' && (
-            <button className="xi-primary" onClick={() => act('resume')}>
+            <button className="inspector-primary" onClick={() => act('resume')}>
               <Play size={14} />
               Resume
             </button>
@@ -378,10 +378,10 @@ export function Inspector({
     </button>
   );
   return (
-    <aside className={'xi xi-' + dock} id="transfer-inspector" tabIndex={-1} aria-label={'Inspector: ' + job.filename}>
+    <aside className={'inspector inspector-' + dock} id="transfer-inspector" tabIndex={-1} aria-label={'Inspector: ' + job.filename}>
       {dock === 'bottom' && (
         <ResizeHandle
-          className="xi-resize"
+          className="inspector-resize"
           axis="horizontal"
           reverse
           label="Resize inspector"
@@ -394,30 +394,30 @@ export function Inspector({
       )}
       {head}
       {dock !== 'collapsed' && (
-        <div className="xi-body">
-          <div className={'xi-identity' + (visual ? ' finished' : '')}>
+        <div className="inspector-body">
+          <div className={'inspector-identity' + (visual ? ' finished' : '')}>
             <FilePreview job={job} large={visual} />
             <div>
-              <h2 className="xi-name" title={job.filename}>{job.filename}</h2>
+              <h2 className="inspector-name" title={job.filename}>{job.filename}</h2>
               <p>
                 {kind(job) === 'Files' ? 'File' : kind(job).replace(/s$/, '')} · {source}
               </p>
             </div>
           </div>
           {job.note && (
-            <div className="xi-diagnosis notice" role="note">
+            <div className="inspector-diagnosis notice" role="note">
               <strong>Saved, not started</strong>
               <p>{job.note}</p>
             </div>
           )}
           {body}
-          <div className="xi-log">
-            <div className="xi-folds">
+          <div className="inspector-log">
+            <div className="inspector-folds">
               {fold('Activity')}
               {fold('Details')}
             </div>
             {section === 'Activity' && (
-              <div id="inspector-activity" className="xi-activity">
+              <div id="inspector-activity" className="inspector-activity">
                 {readings && <SpeedHistory job={charted} />}
                 <EngineLog job={job} online={online} />
               </div>

@@ -41,18 +41,18 @@ function Row({ row, engine, query }: { row: SettingRow; engine: EngineSettings; 
   const here = engine.about === row.id;
   const [before, match, after] = highlight(row.label, query);
   return (
-    <div className={'xs-row' + (row.wide ? ' wide' : '') + (row.fixedBy ? ' fixed' : '')} data-setting={row.id}>
-      <div className="xs-text">
-        <span className="xs-label" id={id + '-label'}>
+    <div className={'settings-row' + (row.wide ? ' wide' : '') + (row.fixedBy ? ' fixed' : '')} data-setting={row.id}>
+      <div className="settings-text">
+        <span className="settings-label" id={id + '-label'}>
           {before}
           {match && <mark>{match}</mark>}
           {after}
         </span>
         {row.fixedBy && (
-          <span className="xs-fixed" id={id + '-fixed'}>
+          <span className="settings-fixed" id={id + '-fixed'}>
             <Lock size={11} strokeWidth={2} aria-hidden="true" />
             Set by <code>{row.fixedBy}</code>
-            <span className="xs-fixed-why">. Remove that variable and start FLUX again to change it here.</span>
+            <span className="settings-fixed-why">. Remove that variable and start FLUX again to change it here.</span>
           </span>
         )}
         {summary && (
@@ -63,7 +63,7 @@ function Row({ row, engine, query }: { row: SettingRow; engine: EngineSettings; 
                 {' '}
                 <button
                   type="button"
-                  className="xs-more"
+                  className="settings-more"
                   aria-expanded={open}
                   aria-controls={id + '-more'}
                   onClick={() => setOpen(!open)}
@@ -75,23 +75,23 @@ function Row({ row, engine, query }: { row: SettingRow; engine: EngineSettings; 
           </p>
         )}
         {more && (
-          <p id={id + '-more'} className="xs-more-text" hidden={!open}>
+          <p id={id + '-more'} className="settings-more-text" hidden={!open}>
             {more}
           </p>
         )}
       </div>
-      <div className="xs-control">
+      <div className="settings-control">
         {row.control({ 'aria-labelledby': id + '-label', 'aria-describedby': described || undefined })}
         {here && engine.status && !engine.error && (
           // The page's live region announces it; this is the visible confirmation at the row.
-          <span className="xs-saved" aria-hidden="true">
+          <span className="settings-saved" aria-hidden="true">
             <Check size={13} strokeWidth={2.2} />
             {row.id === 'extractor' ? engine.status.replace(/^Video extractor is /, '').replace(/\.$/, '') : 'Saved'}
           </span>
         )}
       </div>
       {here && engine.error && (
-        <p className="form-error xs-error" role="alert">
+        <p className="form-error settings-error" role="alert">
           {engine.error}
         </p>
       )}
@@ -102,9 +102,9 @@ function Row({ row, engine, query }: { row: SettingRow; engine: EngineSettings; 
 function Groups({ rows, engine, query = '' }: { rows: SettingRow[]; engine: EngineSettings; query?: string }) {
   const base = useId();
   return groupRows(rows).map((group, i) => (
-    <section className="xs-group" key={group.name} aria-labelledby={base + i}>
+    <section className="settings-group" key={group.name} aria-labelledby={base + i}>
       {/* A group of one row named like the group (Theme) needs no label over the row's own. */}
-      <h3 className={'xs-group-label' + (group.rows.length === 1 && group.rows[0].label === group.name ? ' sr' : '')} id={base + i}>
+      <h3 className={'settings-group-label' + (group.rows.length === 1 && group.rows[0].label === group.name ? ' sr' : '')} id={base + i}>
         {group.name}
       </h3>
       {group.rows.map((row) => (
@@ -126,7 +126,7 @@ export function SettingsPage(props: SettingsProps) {
   const fixedIn = (name: SettingsSection) => rows.filter((row) => row.section === name && row.fixedBy).length;
   const shown = rows.filter((row) => row.section === section);
   const fixedHere = fixedIn(section);
-  const empty = <p className="xs-empty">Engine settings appear when FLUX is connected to its engine.</p>;
+  const empty = <p className="settings-empty">Engine settings appear when FLUX is connected to its engine.</p>;
 
   const onSearchKey = (e: KeyboardEvent<HTMLInputElement>) => {
     if (e.key === 'Escape' && query) {
@@ -136,7 +136,7 @@ export function SettingsPage(props: SettingsProps) {
     } else if (e.key === 'Enter' || (e.key === 'ArrowDown' && searching)) {
       // Enter goes to the first result's control, so a search ends where the change is made.
       const first = results.current?.querySelector<HTMLElement>(
-        '.xs-control :is(input, select, button, [role=radio][aria-checked=true]):not(:disabled)',
+        '.settings-control :is(input, select, button, [role=radio][aria-checked=true]):not(:disabled)',
       );
       if (first) {
         e.preventDefault();
@@ -146,12 +146,12 @@ export function SettingsPage(props: SettingsProps) {
   };
 
   return (
-    <main className="settings-page xs-page" aria-labelledby={tabs + '-title'}>
-      <nav className="xs-nav" aria-labelledby={tabs + '-title'}>
-        <h1 className="xs-title" id={tabs + '-title'}>
+    <main className="settings-page" aria-labelledby={tabs + '-title'}>
+      <nav className="settings-nav" aria-labelledby={tabs + '-title'}>
+        <h1 className="settings-title" id={tabs + '-title'}>
           Settings
         </h1>
-        <div className="xs-search">
+        <div className="settings-search">
           <Search size={14} aria-hidden="true" />
           <input
             type="search"
@@ -166,7 +166,7 @@ export function SettingsPage(props: SettingsProps) {
             onKeyDown={onSearchKey}
           />
           {query && (
-            <button type="button" className="xs-search-clear" aria-label="Clear search" onClick={() => setQuery('')}>
+            <button type="button" className="settings-search-clear" aria-label="Clear search" onClick={() => setQuery('')}>
               <X size={13} aria-hidden="true" />
             </button>
           )}
@@ -174,7 +174,7 @@ export function SettingsPage(props: SettingsProps) {
         <TabList
           id={tabs}
           vertical
-          className={'xs-tabs' + (searching ? ' searching' : '')}
+          className={'settings-tabs' + (searching ? ' searching' : '')}
           label="Settings sections"
           tabs={settingsSections}
           selected={section}
@@ -190,15 +190,15 @@ export function SettingsPage(props: SettingsProps) {
             return (
               <>
                 <Icon size={16} strokeWidth={1.7} aria-hidden="true" />
-                <span className="xs-tab-name">{name}</span>
+                <span className="settings-tab-name">{name}</span>
                 {searching ? (
-                  <span className={'xs-tab-count' + (hits ? '' : ' none')}>
+                  <span className={'settings-tab-count' + (hits ? '' : ' none')}>
                     {hits || ''}
                     <span className="sr">{' ' + plural(hits, 'match', 'matches')}</span>
                   </span>
                 ) : (
                   fixed > 0 && (
-                    <span className="xs-tab-fixed" title={plural(fixed, 'setting', 'settings') + ' set by environment variables'}>
+                    <span className="settings-tab-fixed" title={plural(fixed, 'setting', 'settings') + ' set by environment variables'}>
                       <Lock size={12} strokeWidth={2} aria-hidden="true" />
                       <span className="sr">{', ' + plural(fixed, 'setting', 'settings') + ' set by environment variables'}</span>
                     </span>
@@ -208,17 +208,17 @@ export function SettingsPage(props: SettingsProps) {
             );
           }}
         />
-        <div className="xs-nav-foot">
-          <button type="button" className="xs-about" onClick={() => open('about')}>
+        <div className="settings-nav-foot">
+          <button type="button" className="settings-about" onClick={() => open('about')}>
             <Info size={15} strokeWidth={1.7} aria-hidden="true" />
             About FLUX
           </button>
         </div>
       </nav>
-      <div className="xs-canvas">
+      <div className="settings-canvas">
         {searching ? (
-          <div className="xs-content" ref={results} role="region" aria-label={'Settings matching ' + query.trim()}>
-            <header className="xs-head">
+          <div className="settings-content" ref={results} role="region" aria-label={'Settings matching ' + query.trim()}>
+            <header className="settings-head">
               <h2>{found.length ? plural(found.length, 'setting', 'settings') + ' found' : 'Nothing found'}</h2>
               <p>
                 {found.length
@@ -230,10 +230,10 @@ export function SettingsPage(props: SettingsProps) {
               const hits = found.filter((row) => row.section === name);
               if (!hits.length) return null;
               return (
-                <div className="xs-found" key={name}>
+                <div className="settings-found" key={name}>
                   <button
                     type="button"
-                    className="xs-found-section"
+                    className="settings-found-section"
                     onClick={() => {
                       setQuery('');
                       setSection(name);
@@ -247,12 +247,12 @@ export function SettingsPage(props: SettingsProps) {
             })}
           </div>
         ) : (
-          <section {...tabPanel(tabs, section)} className="xs-content">
-            <header className="xs-head">
+          <section {...tabPanel(tabs, section)} className="settings-content">
+            <header className="settings-head">
               <h2>{section}</h2>
               <p>{sectionSummaries[section]}</p>
               {fixedHere > 0 && (
-                <p className="xs-head-fixed">
+                <p className="settings-head-fixed">
                   <Lock size={12} strokeWidth={2} aria-hidden="true" />
                   {fixedHere === 1
                     ? 'One setting here is set by an environment variable, so it cannot be changed while FLUX runs with it.'
@@ -269,7 +269,7 @@ export function SettingsPage(props: SettingsProps) {
           {engine.status}
         </p>
         {engine.error && !rows.some((row) => row.id === engine.about && (!searching ? row.section === section : found.includes(row))) && (
-          <p className="form-error xs-error-page" role="alert">
+          <p className="form-error settings-error-page" role="alert">
             {engine.error}
           </p>
         )}
