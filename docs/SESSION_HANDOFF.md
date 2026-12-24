@@ -5,7 +5,7 @@
 ## State
 
 - Branch `feat/kelex-next`, pushed. `main` is untouched at `359679e`; only the owner merges.
-- 121 automated tests pass (`npm test`, which runs in a scratch home), 15 in the desktop shell (`cargo test --offline`, with and without `--features keychain`). Interface typecheck, lint and build are clean.
+- 143 automated tests pass (`npm test`, which runs in a scratch home; counted on the Direction D Media Studio branch), 15 in the desktop shell (`cargo test --offline`, with and without `--features keychain`). Interface typecheck, lint and build are clean.
 - Three design directions wait for the owner's choice. Nothing is released.
 
 ## What this session did (2026-12-24, second pass)
@@ -18,6 +18,15 @@
 6. A refused connection, and a file that cannot be written (full disk, read-only folder), now read as such instead of curl's or aria2's message (`frontend/src/diagnosis.ts`). The disk on this machine filled during a capture run (scratch test downloads); the engine has no free-space floor yet ([`KNOWN_ISSUES.md`](KNOWN_ISSUES.md)).
 7. Feature audit: 310 capabilities, 130 verified ([`FEATURE_MATRIX.md`](FEATURE_MATRIX.md)).
 8. **Packaged app checked natively** ([`verification/NATIVE_DESKTOP.md`](verification/NATIVE_DESKTOP.md)): 24 of 44 checks verified in a scratch build; FLUX Command's empty list in WebKit and dialog focus fixed; a network outage over about 15 s still fails transfers. **Debug builds are isolated** (`desktop/src-tauri/src/dev_profile.rs`): `npm run tauri dev` now runs on `desktop/.dev-profile` with port 3311, never on the real home. A second independent review then found that the shell's `PORT`, `FLUX_PORT` and token variables, links and another letter case could still reach real data, that a Keychain build shared the real login items, and two gate gaps (proxy variables, a shutdown hang); all are fixed with tests.
+
+## Direction D · Media Studio (review only)
+
+Built on `3b45c5b` in its own branch (`worktree-agent-a9e50f9a0534120c3`), not yet merged into `feat/kelex-next`.
+
+- **One state, two layouts.** `frontend/src/useStudio.ts` holds everything the Studio knew (source, tool, format, quality, crop, trim, scale, busy, errors); `frontend/src/studioModel.ts` holds the pure rules (crop maths matching the engine, export body, presets, labels), tested in `frontend/test/studio-model.test.ts`. `MediaStudio.tsx` renders the shipped layout or, when `direction === 'd'`, `explore/StudioD.tsx` (lazily, and only in review builds: the release bundle does not contain it). The shipped layout sends exactly the same export body as before (a test checks it).
+- **D's editor:** an adaptive preview (playable video, or engine frames), a timeline with a ruler, a filmstrip from the engine's frame route, the real waveform, trim handles that are the cutter's start and end, a playhead, Play selection, Start/End here. Crop box with move and corner drags, ratios, zoom and position. Inspector with the applicable tools, contextual presets (each a real format, quality and size), Output (format, quality, size), an export summary (encoder, CRF or bitrate, output size, length, folder) and the export queue from the engine's `convert` jobs with progress, Stop, Show in Downloads and Open as source. In D, the trim also applies to video exports and Size sends `resolution`; both are options the engine already had.
+- **Engine additions** (`backend/test/studio-media.test.mjs`): `GET /convert/source/:id/waveform?points=16–4000` (peak and rms per bucket from one FFmpeg decode per source to 8 kHz PCM, argument array, 120 s limit that says so when reached, aborted when the engine closes); `width` on the frame route (64–960); more metadata from ffprobe (size, container, bit rate, frame rate, sample rate, channels); the quality table in `GET /convert/formats`; and cancelling a conversion now stops FFmpeg and removes the partial output.
+- Captures (local, git-ignored): `design/review/kelex-next/d/studio/`.
 
 ## Earlier work on this branch
 
