@@ -781,6 +781,13 @@
   flex: none;
   padding: 12px 16px 12px;
 }
+/* What Export makes, kept beside its button rather than below the fold of the settings. */
+[data-direction='d'] .xds-will {
+  padding: 0 0 12px;
+}
+[data-direction='d'] .xds-will .xds-summary {
+  gap: 5px;
+}
 [data-direction='d'] .xds-primary {
   display: flex;
   align-items: center;
