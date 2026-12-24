@@ -774,7 +774,7 @@ test('proxy variables in the engine\'s environment do not take aria2 around the 
   assert.deepEqual(transfers, [], 'the transfer, and the gate login, did not go to the proxy named in the environment');
 });
 
-test('version 3 state loads with the total off; the choice is saved (version 5 now) and can be fixed', async (t) => {
+test('version 3 state loads with the total off; the choice is saved (version 6 now) and can be fixed', async (t) => {
   const { home, downloads, state } = await scratch(t);
   await writeFile(state, JSON.stringify({
     version: 3,
@@ -794,7 +794,7 @@ test('version 3 state loads with the total off; the choice is saved (version 5 n
   assert.equal((await first.call('/system/settings', 'POST', { totalLimit: true })).status, 200);
   const total = await first.call('/system/speed-limit', 'POST', { limit: '2M' });
   assert.match(total.body.message, /Total download limit set to 2\.00 MB\/s, shared by all web downloads/);
-  const written = await until(async () => JSON.parse(await readFile(state, 'utf8')), (s) => s.version === 5, 'Not saved as version 5');
+  const written = await until(async () => JSON.parse(await readFile(state, 'utf8')), (s) => s.version === 6, 'Not saved as version 6');
   assert.deepEqual(written.settings, { maxConcurrent: 2, maxRetries: 1, torDefault: false, totalLimit: true, networkWait: 30, resumeOnLaunch: false });
   assert.equal(written.speedLimitBps, 2 * MiB);
   await first.stop();
