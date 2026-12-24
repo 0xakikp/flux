@@ -1,18 +1,18 @@
-// Direction C, FLUX Flow (design review): the queue grouped by what each transfer needs from you.
+// Flow, one of the queue's two presentations: the queue grouped by what each transfer needs from you.
 // In motion first, then what needs attention, what is waiting, and what is finished. Each row
 // shows only what matters in its state. Rows are placed at computed positions, so a transfer
 // that changes state glides to its new group, and long queues render only the visible rows.
 import { memo, useEffect, useRef, useState, type MouseEvent as ReactMouseEvent, type RefObject } from 'react';
 import { ChevronDown, FolderOpen, MoreHorizontal, Pause, Play, RotateCw, SquareArrowOutUpRight } from 'lucide-react';
-import { isTauri } from '../api';
-import { canOpen } from '../openable';
-import { diagnosis, host, isWaiting, remaining, size, speed, waitingDetail, waitingNote, type Job } from '../downloads';
-import { useNow } from '../useNow';
-import { count } from '../diagnosis';
-import FilePreview from '../FilePreview';
-import type { RowEvents } from '../QueueRow';
-import { groupNames, groupOf, type Group } from './groups';
-import { transferAction } from '../queueSelection';
+import { isTauri } from './api';
+import { canOpen } from './openable';
+import { diagnosis, host, isWaiting, remaining, size, speed, waitingDetail, waitingNote, type Job } from './downloads';
+import { useNow } from './useNow';
+import { count } from './diagnosis';
+import FilePreview from './FilePreview';
+import type { RowEvents } from './QueueRow';
+import { groupNames, groupOf, type Group } from './flowGroups';
+import { transferAction } from './queueSelection';
 
 const heights = {
   compact: { head: 34, motion: 56, attention: 48, next: 38, finished: 38 },
@@ -85,7 +85,7 @@ const FlowRow = memo(function FlowRow({
 
   return (
     <div
-      className={'xf-row xf-' + group + (selected ? ' selected' : '') + (current ? ' inspected' : '') + (fresh ? ' fresh' : '')}
+      className={'flow-row flow-' + group + (selected ? ' selected' : '') + (current ? ' inspected' : '') + (fresh ? ' fresh' : '')}
       style={{ transform: `translateY(${top}px)`, height }}
       role="row"
       aria-rowindex={index + 1}
@@ -129,19 +129,19 @@ const FlowRow = memo(function FlowRow({
         }}
       >
         <FilePreview job={job} />
-        <span className="xf-text">
+        <span className="flow-text">
           <strong title={job.filename}>{job.filename}</strong>
           <small className={group === 'attention' ? 'note-error' : undefined} title={waiting ? waitingDetail(job) : job.note}>
             {sub}
           </small>
           {group === 'motion' && job.status !== 'seeding' && (
-            <span className="xf-lane" aria-hidden="true">
+            <span className="flow-lane" aria-hidden="true">
               <i style={{ width: pct + '%' }} />
             </span>
           )}
         </span>
       </button>
-      <span className="xf-metrics" role="gridcell">
+      <span className="flow-metrics" role="gridcell">
         {group === 'motion' && (
           <>
             {job.status !== 'seeding' && <strong>{speed(job.speed)}</strong>}
@@ -153,7 +153,7 @@ const FlowRow = memo(function FlowRow({
       </span>
       <div className="row-actions" role="gridcell">
         {group === 'attention' && verb === 'retry' && (
-          <button className="xf-retry" tabIndex={tab} disabled={pendingRow || batchBusy} onClick={() => events.action(job.id, 'retry')}>
+          <button className="flow-retry" tabIndex={tab} disabled={pendingRow || batchBusy} onClick={() => events.action(job.id, 'retry')}>
             <RotateCw size={13} />
             Retry
           </button>
@@ -320,20 +320,20 @@ export function Flow({
   const stop = shownRows.some((e) => e.job.id === tabStop) ? tabStop : shownRows[0]?.job.id;
 
   return (
-    <div className="xf-canvas" style={{ height: total }}>
+    <div className="flow-canvas" style={{ height: total }}>
       {shown.map((entry) =>
         entry.kind === 'head' ? (
-          <div key={'head-' + entry.group} className={'xf-head xf-head-' + entry.group} style={{ transform: `translateY(${entry.top}px)`, height: entry.height }} role="row">
-            <span role="rowheader" className="xf-head-title">
+          <div key={'head-' + entry.group} className={'flow-head flow-head-' + entry.group} style={{ transform: `translateY(${entry.top}px)`, height: entry.height }} role="row">
+            <span role="rowheader" className="flow-head-title">
               <button aria-expanded={!folded.includes(entry.group)} onClick={() => fold(entry.group)}>
                 <ChevronDown size={13} aria-hidden="true" />
                 {groupNames[entry.group]}
-                <span className="xf-count">{entry.count}</span>
+                <span className="flow-count">{entry.count}</span>
               </button>
             </span>
             {entry.group === 'attention' && entry.count > 1 && (
-              <span role="gridcell" className="xf-head-cell">
-                <button className="xf-head-action" disabled={batchBusy} onClick={() => retryAll(items.filter((j) => groupOf(j) === 'attention'))}>
+              <span role="gridcell" className="flow-head-cell">
+                <button className="flow-head-action" disabled={batchBusy} onClick={() => retryAll(items.filter((j) => groupOf(j) === 'attention'))}>
                   <RotateCw size={12} />
                   Retry all
                 </button>

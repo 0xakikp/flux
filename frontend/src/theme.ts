@@ -28,7 +28,7 @@ export function applyTheme(theme: Theme) {
   const root = document.documentElement;
   root.dataset.theme = resolved;
   const bg = getComputedStyle(root).getPropertyValue('--bg').trim();
-  document.querySelector('meta[name="theme-color"]')?.setAttribute('content', bg || '#000000');
+  if (bg) document.querySelector('meta[name="theme-color"]')?.setAttribute('content', bg);
   // Native window parts (traffic lights, menus, scrollbars outside the page) follow the theme too.
   if (isTauri)
     void import('@tauri-apps/api/window')

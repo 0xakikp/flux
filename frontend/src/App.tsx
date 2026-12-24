@@ -1,5 +1,7 @@
 import {
   type CSSProperties,
+  lazy,
+  Suspense,
   useCallback,
   useEffect,
   useEffectEvent,
@@ -18,9 +20,7 @@ import {
   ArrowUpDown,
   ChevronDown,
   Copy,
-  ChevronUp,
   Command,
-  PanelBottom,
   PanelsTopLeft,
   PanelLeft,
   ListTree,
@@ -44,7 +44,6 @@ import { AddDownload, Integration, RemoveTransfers, TorrentLimits } from './Dial
 import { SettingsPage } from './SettingsPage';
 import type { SettingsSection } from './settingsModel';
 import { TransferMenu, type MenuAction } from './TransferMenu';
-import { TransferPane } from './TransferPane';
 import ActivityCards from './Activity';
 import QueueTable, { SortButton } from './QueueTable';
 import { comparator, defaultSort, menuSorts, parseSort, sameSort, sortName, sortValue, type Sort } from './sortModel';
@@ -67,13 +66,12 @@ import { isMacDesktop, isTauri, jobPath, openFile, request, reveal } from './api
 import { demo } from './demo';
 import { transferAction, useQueueSelection, type TransferAction } from './queueSelection';
 import { useWorkspaceLayout, useViewport, clamp } from './layout';
-import { densityOf } from './layout-model';
+import { densities, densityOf } from './layout-model';
 import { LayoutDialog } from './LayoutDialog';
 import { useTheme } from './theme';
 import { AboutDialog } from './About';
 import { PairingPrompt } from './Pairing';
 import { FluxMark, FluxWordmark } from './brand';
-import { MediaStudio } from './MediaStudio';
 import { QueueRow, type RowEvents } from './QueueRow';
 import { useVirtualRows } from './virtualRows';
 import { useAnnouncements } from './announce';
@@ -83,16 +81,22 @@ import { useNativeMenu } from './nativeMenu';
 import { canOpen } from './openable';
 import { droppedLinks, isTorrentFile, offersCapture } from './capture';
 import './App.css';
-import { builtPresentation, DirectionContext, reviewEnabled, rowHeightFor, useDirection, useReviewSetting } from './explore/direction';
-import { DirectionSwitcher } from './explore/DirectionSwitcher';
-import { Inspector, type Dock } from './explore/Inspector';
-import { Sidebar } from './explore/Sidebar';
-import { Flow, type FlowDensity } from './explore/Flow';
-import { byGroup, groupOf, type Group } from './explore/groups';
-import { PulseInline, PulseStrip } from './explore/Pulse';
+// Stylesheets in cascade order: the workspace, then its regions, then the pages and dialogs.
+import './Sidebar.css';
+import './Pulse.css';
+import './Flow.css';
+import './Inspector.css';
+import './MediaStudio.css';
+import './Settings.css';
+import './Dialogs.css';
+import { Inspector, type Dock, type InspectorSection } from './Inspector';
+import { Sidebar } from './Sidebar';
+import { Flow, type FlowDensity } from './Flow';
+import { byGroup, groupOf, type Group } from './flowGroups';
+import { PulseStrip } from './Pulse';
 
-// Design review only: the directions' styles and fonts load in review builds and never ship in a release.
-if (import.meta.env.DEV || import.meta.env.VITE_FLUX_REVIEW === '1') void import('./explore/explore.css');
+// Media Studio loads the first time it opens, so starting FLUX does not wait for it.
+const MediaStudio = lazy(() => import('./MediaStudio').then((m) => ({ default: m.MediaStudio })));
 
 const mac = /Mac|iPhone|iPad/.test(navigator.platform);
 
@@ -116,19 +120,21 @@ function App() {
   }
   const [detail, setDetail] = useState('');
   const { layout, change, reset } = useWorkspaceLayout();
-  // Design review only (explore/): the shipped design is 'baseline' and nothing below changes it.
-  const [direction, setDirection] = useDirection();
-  const explore = direction !== 'baseline';
-  const rowHeight = rowHeightFor(direction, layout);
-  const [dock, setDock] = useReviewSetting<Dock>(direction, 'dock', 'right');
-  const [sideCollapsed, setSideCollapsed] = useReviewSetting(direction, 'sidebar', false);
-  const [folded, setFolded] = useReviewSetting<Group[]>(direction, 'folded', []);
-  // D shows one queue two ways, as a flow of groups or as a table: the same list, selection and
-  // filters, so switching changes only the presentation.
-  const [presentation, setPresentation] = useReviewSetting<'flow' | 'table'>(direction, 'presentation', builtPresentation);
-  const flowMode = direction === 'c' || (direction === 'd' && presentation === 'flow');
-  const sided = direction === 'b' || direction === 'd';
-  const [sideHidden, setSideHidden] = useReviewSetting(direction, 'sideHidden', false);
+  const { rowHeight, inspectorDock: dock, sidebarCollapsed: sideCollapsed, sidebarHidden: sideHidden } = layout;
+  const setDock = (inspectorDock: Dock) => change({ inspectorDock });
+  const setSideCollapsed = (sidebarCollapsed: boolean) => change({ sidebarCollapsed });
+  const setSideHidden = (sidebarHidden: boolean) => change({ sidebarHidden });
+  const folded = layout.foldedGroups;
+  const setFolded = useCallback((foldedGroups: Group[]) => change({ foldedGroups }), [change]);
+  // One queue shown two ways, as a flow of groups or as a table: the same list, selection and
+  // filters, so switching changes only the presentation. The choice is kept with the layout.
+  const presentation = layout.presentation;
+  const setPresentation = (p: typeof presentation) => change({ presentation: p });
+  const flowMode = presentation === 'flow';
+  // Flow has three spacings; a custom table row height takes the nearest.
+  const flowDensity: FlowDensity = (['compact', 'balanced', 'relaxed'] as const).reduce((best, name) =>
+    Math.abs(densities[name].rowHeight - rowHeight) < Math.abs(densities[best].rowHeight - rowHeight) ? name : best,
+  );
   const sideToggle = useRef<HTMLButtonElement>(null);
   const flowReveal = useRef<((index: number) => void) | null>(null);
   const [theme, setTheme] = useTheme();
@@ -138,7 +144,7 @@ function App() {
   const maxPadding = viewport.width < 900 ? Math.min(48, Math.floor(viewport.width * 0.07)) : 72;
   const padding = Math.round(
     Math.min(
-      layout.padding || (viewport.width <= 550 ? 8 : 16),
+      layout.padding || 24,
       maxPadding,
     ),
   );
@@ -146,24 +152,16 @@ function App() {
     () => layout.columns.filter((k) => !layout.hiddenColumns.includes(k) && (!compact || k === 'name' || k === 'status')),
     [layout.columns, layout.hiddenColumns, compact],
   );
+  // The inspector docked at the bottom: the person's height, or up to 300 px of a short window.
   const maxPane = Math.max(108, Math.min(1200, Math.floor(viewport.height * 0.52)));
   const paneHeight = Math.round(
-    clamp(
-      layout.paneHeight ||
-        clamp(
-          viewport.height * (viewport.width <= 550 ? 0.27 : 0.22),
-          146,
-          viewport.width <= 550 ? 205 : 188,
-        ),
-      108,
-      maxPane,
-    ),
+    clamp(layout.paneHeight || Math.min(300, viewport.height * 0.38), 108, maxPane),
   );
   const maxChart = Math.max(108, Math.min(240, Math.floor(viewport.height * 0.32)));
   const chartHeight = Math.min(layout.chartHeight, maxChart);
   const { paneOpen } = layout;
-  const dockButton = useRef<HTMLButtonElement>(null);
-  const [paneTab, setPaneTab] = useState<'Activity' | 'Details'>('Activity');
+  // The inspector's folded section that is open: the menu's Show activity and Show details open one.
+  const [paneTab, setPaneTab] = useState<InspectorSection | null>(null);
   const [menu, setMenu] = useState<{ id: string; x: number; y: number } | null>(null);
   const closeMenu = useCallback(() => setMenu(null), []);
   const { jobs, sys, tor, config, setConfig, connection, legacyVersion, canImport, canInspect } =
@@ -207,9 +205,9 @@ function App() {
   const search = useRef<HTMLInputElement>(null);
   const selectButton = useRef<HTMLButtonElement>(null);
   const timer = useRef<ReturnType<typeof setTimeout> | undefined>(undefined);
-  function showJob(id: string, tab: 'Activity' | 'Details' = 'Activity') {
+  function showJob(id: string, section?: InspectorSection | null) {
     setDetail(id);
-    setPaneTab(tab);
+    if (section !== undefined) setPaneTab(section);
     change({ paneOpen: true });
   }
   function showAdded(id: string) {
@@ -221,7 +219,7 @@ function App() {
     showJob(id);
   }
   function inspect(id: string, button: HTMLButtonElement, keyboard: boolean) {
-    showJob(id, paneTab);
+    showJob(id);
     requestAnimationFrame(() => {
       button.scrollIntoView({ block: 'nearest' });
       if (keyboard) document.getElementById('transfer-inspector')?.focus({ preventScroll: true });
@@ -238,7 +236,6 @@ function App() {
       // If that row is folded or scrolled out of the rendered window, the list's tab stop takes focus.
       (
         cell ??
-        dockButton.current ??
         document.querySelector<HTMLElement>('main.downloads [role="row"] .file-cell[tabindex="0"]')
       )?.focus({ preventScroll: true });
     });
@@ -420,17 +417,15 @@ function App() {
   // there it sits at the bottom; the person's choice comes back when the window widens.
   const sideless = viewport.width < 1000;
   const placed: Dock = dock === 'right' && sideless ? 'bottom' : dock;
-  // Directions B and D adapt: in a window under 1360 px an inspector on the right borrows the
-  // sidebar's room (it becomes a rail) until the person opens the sidebar again or closes the
-  // inspector. D also rails the sidebar under 1100 px and steps it aside under 720 px, so file
-  // names keep their room.
-  const crowded = (inspecting && placed === 'right' && viewport.width < 1360) || (direction === 'd' && viewport.width < 1100);
-  const tight = direction === 'd' && viewport.width < 720;
+  // The sidebar adapts: in a window under 1360 px an inspector on the right borrows its room (it
+  // becomes a rail) until the person opens the sidebar again or closes the inspector. It also
+  // rails under 1100 px and steps aside under 720 px, so file names keep their room.
+  const crowded = (inspecting && placed === 'right' && viewport.width < 1360) || viewport.width < 1100;
+  const tight = viewport.width < 720;
   const [sidePinned, setSidePinned] = useState(false);
   if (sidePinned && !crowded && !tight) setSidePinned(false);
-  const sideMode: 'open' | 'rail' | 'hidden' | undefined = !sided
-    ? undefined
-    : direction === 'd' && (sideHidden || (tight && !sidePinned))
+  const sideMode: 'open' | 'rail' | 'hidden' =
+    sideHidden || (tight && !sidePinned)
       ? 'hidden'
       : sideCollapsed || (crowded && !sidePinned)
         ? 'rail'
@@ -448,13 +443,13 @@ function App() {
       if (sideCollapsed && crowded) setSidePinned(true);
     }
   };
-  // D protects file names: in a narrow list (an inspector beside it, or a small window) the table
+  // File names come first: in a narrow list (an inspector beside it, or a small window) the table
   // sets aside Time left, then Speed. The inspector and Flow still show both, and the person's
   // column choices are not changed.
   const listWidth =
     viewport.width - (sideMode === 'open' ? 232 : sideMode === 'rail' ? 56 : 0) - (inspecting && placed === 'right' ? 352 : 0);
-  const dropEta = direction === 'd' && listWidth < 1000;
-  const dropSpeed = direction === 'd' && listWidth < 820;
+  const dropEta = listWidth < 1000;
+  const dropSpeed = listWidth < 820;
   // One array per change, so memoized rows do not draw again on every render.
   const tableColumns = useMemo(
     () => visibleColumns.filter((k) => !((k === 'eta' && dropEta) || (k === 'speed' && dropSpeed))),
@@ -542,6 +537,11 @@ function App() {
           label: 'Show ' + tab.toLowerCase(),
           run: () => {
             showJob(menuJob.id, tab);
+            // A one-line inspector has no room for the section: it opens to the side again.
+            if (dock === 'collapsed') setDock('right');
+            requestAnimationFrame(() =>
+              document.getElementById('inspector-' + tab.toLowerCase())?.scrollIntoView({ block: 'nearest' }),
+            );
           },
         });
       if (['http', 'youtube'].includes(menuJob.type))
@@ -624,7 +624,7 @@ function App() {
     if (
       inspecting &&
       event.key === 'Escape' &&
-      ((event.target instanceof Element && event.target.closest('.transfer-pane, .xi')) ||
+      ((event.target instanceof Element && event.target.closest('.inspector')) ||
         (!selection.selecting && event.target !== search.current))
     ) {
       closePane();
@@ -633,7 +633,7 @@ function App() {
     if (
       event.target instanceof Element &&
       event.target.closest(
-        'input:not([type="checkbox"]), textarea, select, .transfer-pane, .xi, [contenteditable="true"]',
+        'input:not([type="checkbox"]), textarea, select, .inspector, [contenteditable="true"]',
       )
     )
       return;
@@ -649,7 +649,7 @@ function App() {
       event.preventDefault();
       const at = detailJob ? items.indexOf(detailJob) : -1;
       const step = event.key === 'ArrowDown' ? 1 : -1;
-      // In C, rows in a folded group are skipped: the keys move only through what is on screen.
+      // In Flow, rows in a folded group are skipped: the keys move only through what is on screen.
       const listed = (job: Job) => !flowMode || !folded.includes(groupOf(job));
       let index = clamp(at + step, 0, items.length - 1);
       while (index >= 0 && index < items.length && !listed(items[index])) index += step;
@@ -767,7 +767,7 @@ function App() {
     rowHandlers.current = {
       pick,
       inspect,
-      show: (id) => showJob(id, paneTab),
+      show: (id) => showJob(id),
       menu: openMenu,
       action: (id, verb) => void action(id, verb),
       reveal: (job) => void reveal(job.outputPath).catch((err) => notify(String(err))),
@@ -817,7 +817,7 @@ function App() {
     rows.reveal(index);
     requestAnimationFrame(() => requestAnimationFrame(focus));
   }, [revealId, items, rows, flowMode, folded, setFolded]);
-  // D: after a switch between Flow and Table, the current transfer is scrolled back into view.
+  // After a switch between Flow and Table, the current transfer is scrolled back into view.
   const shownPresentation = useRef(presentation);
   useEffect(() => {
     if (shownPresentation.current === presentation) return;
@@ -880,6 +880,7 @@ function App() {
         workspace,
         theme,
         density: densityOf(layout),
+        presentation,
         graphs: layout.graphsOpen,
         pane: layout.paneOpen,
         transfers: jobs.length,
@@ -955,21 +956,20 @@ function App() {
                 </div>
   );
   return (
-    <DirectionContext value={direction}>
     <div
       className={
         'shell' + (studio ? ' studio-shell' : '') + (downloadsShown && inspecting ? ' inspecting' : '')
       }
-      data-direction={explore ? direction : undefined}
-      data-dock={explore && downloadsShown && inspecting ? placed : undefined}
-      data-side={sideMode}
-      data-presentation={direction === 'd' ? presentation : undefined}
+      data-dock={downloadsShown && inspecting ? placed : undefined}
+      // The sidebar shows only in Downloads; elsewhere the status bar names the engine's state.
+      data-side={downloadsShown ? sideMode : undefined}
+      data-presentation={presentation}
       style={
         {
           '--pane-height': paneHeight + 'px',
           '--queue-row-height': rowHeight + 'px',
           '--list-font': layout.listFont + 'px',
-          '--page-padding': padding + 'px',
+          '--studio-padding': layout.padding ? padding + 'px' : undefined,
           '--page-width': layout.fullWidth ? '100%' : '1450px',
         } as CSSProperties
       }
@@ -979,10 +979,10 @@ function App() {
         data-tauri-drag-region={isMacDesktop || undefined}
       >
         <div className="topbar-inner" data-tauri-drag-region={isMacDesktop || undefined}>
-          {sided && downloadsShown && (
+          {downloadsShown && (
             <button
               ref={sideToggle}
-              className="xb-toggle"
+              className="sidebar-toggle"
               aria-label={sideMode === 'open' ? 'Collapse sidebar' : 'Show sidebar'}
               aria-expanded={sideMode === 'open'}
               title={sideMode === 'open' ? 'Collapse sidebar' : 'Show sidebar'}
@@ -1020,9 +1020,8 @@ function App() {
                   if (e.key === 'Escape') {
                     e.stopPropagation();
                     e.currentTarget.blur();
-                    const tab = document.querySelector<HTMLButtonElement>(
-                      '.side-item[aria-current="page"], .nav-item[aria-current="page"]',
-                    );
+                    // Back to the current view: its sidebar item, or the view picker when the sidebar is away.
+                    const tab = document.querySelector<HTMLButtonElement>('.sidebar-item[aria-current="page"]');
                     if (tab?.offsetWidth) tab.focus();
                     else
                       document.querySelector<HTMLSelectElement>('.queue-view-picker select')?.focus();
@@ -1088,26 +1087,13 @@ function App() {
           </div>
         </div>
       </header>
-      {direction === 'c' && downloadsShown && (
-        <PulseStrip
-          jobs={jobs}
-          online={online}
-          expanded={layout.graphsOpen}
-          expand={() => change({ graphsOpen: !layout.graphsOpen })}
-        />
-      )}
       <main className="downloads" hidden={!downloadsShown}>
-        {sided && sideMode !== 'hidden' && (
+        {sideMode !== 'hidden' && (
           <Sidebar
-            variant={direction === 'd' ? 'd' : 'b'}
-            hide={
-              direction === 'd'
-                ? () => {
-                    setSideHidden(true);
-                    requestAnimationFrame(() => sideToggle.current?.focus());
-                  }
-                : undefined
-            }
+            hide={() => {
+              setSideHidden(true);
+              requestAnimationFrame(() => sideToggle.current?.focus());
+            }}
             collapsed={railed}
             views={navigation}
             counts={viewCounts}
@@ -1117,10 +1103,7 @@ function App() {
             typeCounts={typeCounts}
             fileType={fileType}
             setFileType={setFileType}
-            jobs={jobs}
             online={online}
-            expanded={layout.graphsOpen}
-            expand={() => change({ graphsOpen: !layout.graphsOpen })}
           />
         )}
         {dropping && (
@@ -1132,15 +1115,12 @@ function App() {
         )}
         <div className="downloads-column">
           <h1 className="sr">Downloads</h1>
-          {direction === 'd' && (
-            <PulseStrip
-              variant="d"
-              jobs={jobs}
-              online={online}
-              expanded={layout.graphsOpen}
-              expand={() => change({ graphsOpen: !layout.graphsOpen })}
-            />
-          )}
+          <PulseStrip
+            jobs={jobs}
+            online={online}
+            expanded={layout.graphsOpen}
+            expand={() => change({ graphsOpen: !layout.graphsOpen })}
+          />
           {legacyVersion && online && (
             <p className="engine-notice" role="status">
               This queue is running on engine version {legacyVersion}. When your transfers finish, close the older
@@ -1160,26 +1140,13 @@ function App() {
           />
           <section className="queue-panel" aria-label="Transfer queue">
             <div className="queue-toolbar">
-              {sided && (
-                <h2 className="xb-title">
-                  {view === 'All transfers' ? 'All transfers' : view}
-                  {fileType !== 'all' && <span className="xb-title-type"> · {categoryNames[fileType] || fileType}</span>}
-                  <span className="xb-title-count">{items.length}</span>
-                </h2>
-              )}
-              <nav className="transfer-nav" aria-label="Transfer views">
-                {navigation.map((name) => (
-                  <button
-                    key={name}
-                    className={'nav-item' + (name === 'Failed' && viewCounts[name] ? ' alert' : '')}
-                    aria-label={name + ', ' + viewCounts[name]}
-                    aria-current={view === name ? 'page' : undefined}
-                    onClick={() => select(name)}
-                  >
-                    {name === 'All transfers' ? 'All' : name}
-                    {viewCounts[name] > 0 && <span className="view-total">{viewCounts[name]}</span>}
-                  </button>
-                ))}
+              <h2 className="view-title">
+                {view === 'All transfers' ? 'All transfers' : view}
+                {fileType !== 'all' && <span className="view-title-type"> · {categoryNames[fileType] || fileType}</span>}
+                <span className="view-title-count">{items.length}</span>
+              </h2>
+              {/* With the sidebar away, the views are still one control away. */}
+              {sideMode === 'hidden' && (
                 <label className="queue-view-picker">
                   <select
                     aria-label="Transfer view"
@@ -1194,7 +1161,7 @@ function App() {
                   </select>
                   <ChevronDown size={12} aria-hidden="true" />
                 </label>
-              </nav>
+              )}
               <label className={'type-picker' + (fileType !== 'all' ? ' engaged' : '')}>
                 <span className="sr">File type</span>
                 <select value={fileType} onChange={(e) => setFileType(e.target.value)}>
@@ -1308,24 +1275,22 @@ function App() {
                   </button>
                 </div>
               )}
-              {direction === 'd' && (
-                <div className="xd-present" role="group" aria-label="Presentation">
-                  {(['flow', 'table'] as const).map((p) => {
-                    const Icon = p === 'flow' ? ListTree : Rows3;
-                    return (
-                      <button
-                        key={p}
-                        aria-pressed={presentation === p}
-                        title={p === 'flow' ? 'Group transfers by what they need' : 'Sortable table with columns'}
-                        onClick={() => setPresentation(p)}
-                      >
-                        <Icon size={14} strokeWidth={1.8} aria-hidden="true" />
-                        {p === 'flow' ? 'Flow' : 'Table'}
-                      </button>
-                    );
-                  })}
-                </div>
-              )}
+              <div className="presentation-switch" role="group" aria-label="Presentation">
+                {(['flow', 'table'] as const).map((p) => {
+                  const Icon = p === 'flow' ? ListTree : Rows3;
+                  return (
+                    <button
+                      key={p}
+                      aria-pressed={presentation === p}
+                      title={p === 'flow' ? 'Group transfers by what they need' : 'Sortable table with columns'}
+                      onClick={() => setPresentation(p)}
+                    >
+                      <Icon size={14} strokeWidth={1.8} aria-hidden="true" />
+                      {p === 'flow' ? 'Flow' : 'Table'}
+                    </button>
+                  );
+                })}
+              </div>
             </div>
             {filters && (
               <div className="filters">
@@ -1357,7 +1322,7 @@ function App() {
             {flowMode ? (
               <div
                 ref={queueViewport}
-                className="queue-scroll xf-scroll"
+                className="queue-scroll flow-scroll"
                 role={items.length ? 'grid' : 'region'}
                 aria-label="Transfers"
                 aria-rowcount={items.length || undefined}
@@ -1367,7 +1332,7 @@ function App() {
                 {items.length > 0 && (
                   <Flow
                     items={items}
-                    density={(densityOf(layout) === 'custom' ? 'balanced' : densityOf(layout)) as FlowDensity}
+                    density={flowDensity}
                     scrollRef={queueViewport}
                     revealRef={flowReveal}
                     events={rowEvents}
@@ -1439,7 +1404,7 @@ function App() {
                     job={job}
                     columns={tableColumns}
                     thumbnails={layout.thumbnails}
-                    contextual={direction === 'a' || direction === 'b' || direction === 'd'}
+                    stacked={rowHeight >= 34}
                     hidden={layout.hiddenColumns}
                     selecting={selection.selecting}
                     selected={!!selection.ids?.has(job.id)}
@@ -1457,59 +1422,8 @@ function App() {
               </QueueTable>
             )}
           </section>
-          {explore ? null : inspecting ? (
-            <TransferPane
-              key={detailJob.id}
-              online={online}
-              layout={layout}
-              change={change}
-              paneHeight={paneHeight}
-              maxPane={maxPane}
-              compact={viewport.width <= 550}
-              tab={paneTab}
-              setTab={setPaneTab}
-              added={showAdded}
-              job={detailJob}
-              close={closePane}
-              remove={() => setDeletion([detailJob])}
-            />
-          ) : (
-            <section className="activity-dock" aria-label="Download activity">
-              <button
-                ref={dockButton}
-                disabled={!detailJob}
-                aria-expanded={false}
-                aria-describedby="dock-hint"
-                onClick={() => {
-                  if (detailJob) showJob(detailJob.id, paneTab);
-                  requestAnimationFrame(() =>
-                    document.getElementById('transfer-inspector')?.focus({ preventScroll: true }),
-                  );
-                }}
-              >
-                <PanelBottom size={14} />
-                <strong>Details</strong>
-                <span className="dock-name">
-                  {detailJob?.filename ||
-                    (filtered || view !== 'All transfers' ? 'No matching downloads' : 'No downloads yet')}
-                </span>
-                {detailJob && (
-                  <>
-                    <span className={'status ' + detailJob.status}>
-                      <i />
-                      {labels[detailJob.status]}
-                    </span>
-                    <ChevronUp size={15} aria-hidden="true" />
-                  </>
-                )}
-              </button>
-              <span className="sr" id="dock-hint">
-                Opens the activity pane
-              </span>
-            </section>
-          )}
         </div>
-        {explore && inspecting && (
+        {inspecting && (
           <Inspector
             key={detailJob.id}
             job={detailJob}
@@ -1517,6 +1431,14 @@ function App() {
             dock={placed}
             narrow={sideless}
             setDock={setDock}
+            section={paneTab}
+            setSection={setPaneTab}
+            height={{
+              value: paneHeight,
+              max: maxPane,
+              change: (px) => change({ paneHeight: Math.round(px) }),
+              reset: () => change({ paneHeight: 0 }),
+            }}
             close={closePane}
             act={(verb) => void action(detailJob.id, verb)}
             remove={() => setDeletion([detailJob])}
@@ -1527,20 +1449,21 @@ function App() {
         )}
       </main>
       {studioVisited && (
-        <MediaStudio
-          direction={direction}
-          share={layout.studioShare}
-          resize={(studioShare) => change({ studioShare })}
-          active={studio}
-          seed={studioSource}
-          jobs={jobs}
-          folder={config?.downloadDir}
-          shortLink={() => {
-            setShortLink(true);
-            setModal('add');
-          }}
-          showJob={showAdded}
-        />
+        <Suspense fallback={<main className="studio" hidden={!studio} />}>
+          <MediaStudio
+            share={layout.studioShare}
+            resize={(studioShare) => change({ studioShare })}
+            active={studio}
+            seed={studioSource}
+            jobs={jobs}
+            folder={config?.downloadDir}
+            shortLink={() => {
+              setShortLink(true);
+              setModal('add');
+            }}
+            showJob={showAdded}
+          />
+        </Suspense>
       )}
       {workspace === 'Settings' && (
         <SettingsPage
@@ -1603,7 +1526,6 @@ function App() {
         />
       )}
       <PairingPrompt notify={notify} />
-      {reviewEnabled && <DirectionSwitcher direction={direction} choose={setDirection} />}
       <footer className="statusbar" aria-label="Status bar">
         <span className="engine-state">
           <i className={'engine-dot' + (online ? ' on' : '')} />
@@ -1631,12 +1553,11 @@ function App() {
           </span>
         )}
         {demo !== null && (
-          <span className="demo-badge" title="Synthetic queue for design review. No engine is connected.">
+          <span className="demo-badge" title="Synthetic queue for demonstrations and screenshots. No engine is connected.">
             Demo data
           </span>
         )}
         <span className="status-spacer" />
-        {direction === 'a' && downloadsShown && <PulseInline jobs={jobs} online={online} />}
         {online && (
           <span className="rate" title="Total download speed">
             <ArrowDown size={12} aria-hidden="true" className={net.down > 0 ? 'live-down' : undefined} />
@@ -1708,7 +1629,6 @@ function App() {
         </div>
       )}
     </div>
-    </DirectionContext>
   );
 }
 export default App;

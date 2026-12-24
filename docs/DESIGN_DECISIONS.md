@@ -2,6 +2,27 @@
 
 Each entry records a decision, why it was made and what it rules out. Newest first. Change a decision by adding a new entry that replaces it, not by editing the old one.
 
+## D-25 · An upgrade keeps its layout and opens in Table (2026-12-24)
+
+The workspace layout is now version 3 (`flux.workspace.v3`, `frontend/src/layout-model.ts`). It adds the presentation (Flow or Table), where the inspector sits (right, bottom or one line), the sidebar's rail and hidden modes, and the folded Flow groups, all remembered between launches.
+
+- **A new installation** opens in Flow, with the inspector on the right, the sidebar shown and D's Balanced density (46 px rows, 13 px text).
+- **An upgrade** from version 2, and from version 1 or the KELEX keys through their own migrations, opens in Table with the inspector at the bottom, where the activity pane was. Every customized value is kept: row height and list font, columns with their order, widths and visibility, thumbnails, charts and their order, sizes and visibility, chart height, padding, the inspector's height, full width, the status bar items and the Media Studio split.
+- Only values still at version 2's shipped defaults take version 3's: the density pair 38 px and 13 px (both must be default) becomes 46 px and 13 px, and a Media Studio split left at 0.65 gives the export inspector its own width. A density that matches none of D's presets, such as the old Compact (30 px), stays exactly as it was and reads as a custom density, so no preset is checked in the menus.
+- Version 2's key is left in place, so going back to the previous release finds its layout as it was.
+- The Direction D settings that review builds stored under `flux.review.direction.d.*` (presentation, dock, sidebar, hidden sidebar, folded groups) are read once as the starting values of a first version 3 layout, and are never changed or removed.
+
+Defaults never overwrite a choice the person made (D-05). Tests: `frontend/test/layout-model.test.ts`, on synthetic version 1, version 2, pre-version 1 and review-build fixtures.
+
+## D-24 · Direction D · Adaptive Flow is the one design (owner decision, 2026-12-24)
+
+The owner approved Direction D for the whole application: "Adopt Direction D across the entire application. Flow is the default presentation for new installations. Table remains a first-class professional alternative." It replaces the earlier interface and the directions A, B and C it was drawn from. Those are archived outside the app in `design/archive/directions-2026-12-24/`; the last commit with all four live is `b63018f`. The review switch, the `VITE_FLUX_REVIEW*` variables, `?direction=` and the `data-direction` scoping are gone, and D's styles and tokens are the production ones. The design note is [`design/DIRECTION_D.md`](design/DIRECTION_D.md).
+
+- D has a sidebar for views and file types (expanded, a rail of icons, or hidden), and docks the inspector on the right by default. This supersedes D-02 and D-03.
+- Table keeps every capability of the earlier queue: sortable, movable and resizable columns, column visibility, densities, thumbnails, and windowing. The choice of presentation is remembered (D-25), and FLUX Command and the macOS View menu switch it.
+- Nothing the earlier interface could do was dropped. The inspector can still sit at the bottom with an adjustable height or fold to one line, shows the speed history, the engine log and the transfer's details, and Media Studio keeps its draggable split.
+- Obsidian stays true black, and Graphite, Light and System are kept (D-06). D-01 (no cards around regions), D-04 (monochrome glyphs) and D-15 (faint grey is decoration only) still hold.
+
 ## D-23 · Columns move by dragging their title, or with Alt and an arrow (2026-12-24)
 
 A column title dragged sideways moves the column, with a marker where it will land; Alt with ← or → moves the focused column one place. The Layout dialog's list stays the full editor, with visibility. Hidden columns keep their place in the order, so a column shown again returns where it was. A drag starts only after 6 px of movement, so an ordinary click still sorts.
@@ -86,9 +107,13 @@ File types are told apart by shape, not color. Rainbow file icons compete with t
 
 The selected transfer's activity and details sit in a dock under the queue. That keeps the full width for columns, and the dock collapses to one line that still names the selection.
 
+*Superseded by D-24 (2026-12-24): the inspector docks on the right by default, and the bottom dock remains a choice. Upgrades keep it at the bottom (D-25).*
+
 ## D-02 · No sidebar (owner decision, 2026-12-24)
 
 A left sidebar for views was tried and rejected by the owner. Views are text tabs with counts in the toolbar, and workspaces (Downloads, Media Studio) are a segmented switch in the top bar. Do not reintroduce a sidebar without asking.
+
+*Superseded by D-24 (2026-12-24): the owner approved Direction D, which has a sidebar for views and file types that can rail or hide.*
 
 ## D-01 · One surface, rules instead of boxes (2026-12-24)
 

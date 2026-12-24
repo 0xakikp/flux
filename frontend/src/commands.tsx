@@ -7,6 +7,7 @@ import {
   Info,
   ListChecks,
   ListFilter,
+  ListTree,
   Monitor,
   Moon,
   PanelBottom,
@@ -27,7 +28,7 @@ import { matcher } from './match';
 import { labels, size, type Job } from './downloads';
 import { FileIcon } from './FilePreview';
 import { densities, densityOf, type Density } from './layout-model';
-import type { Layout } from './layout-model';
+import type { Layout, Presentation } from './layout-model';
 import { transferAction, type TransferAction } from './queueSelection';
 import { themes, type Theme } from './theme';
 import { sectionKeywords, settingsSections, type SettingsSection } from './settingsModel';
@@ -124,6 +125,15 @@ export function buildCommands(ctx: CommandContext): Command[] {
     const Icon = themeIcon[t.id];
     list.push({ id: 'theme-' + t.id, group: 'Appearance', label: 'Theme: ' + t.name, keywords: t.note + ' dark light color', icon: <Icon size={15} />, checked: ctx.theme === t.id, run: () => ctx.setTheme(t.id) });
   }
+  // Flow and Table show the same transfers; the choice is kept with the layout.
+  const present = (presentation: Presentation) => () => {
+    ctx.change({ presentation });
+    ctx.goDownloads();
+  };
+  list.push(
+    { id: 'presentation-flow', group: 'Appearance', label: 'Presentation: Flow', keywords: 'view grouped groups list', icon: <ListTree size={15} />, checked: layout.presentation === 'flow', run: present('flow') },
+    { id: 'presentation-table', group: 'Appearance', label: 'Presentation: Table', keywords: 'view columns sortable rows list', icon: <Rows3 size={15} />, checked: layout.presentation === 'table', run: present('table') },
+  );
   const density = densityOf(layout);
   for (const name of Object.keys(densities) as Density[])
     list.push({

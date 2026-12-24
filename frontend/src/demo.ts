@@ -1,4 +1,4 @@
-// Demo mode: a synthetic, in-memory queue for design review, screenshots and
+// Demo mode: a synthetic, in-memory queue for interface work, screenshots and
 // performance tests. Enabled only in development builds (or when built with
 // VITE_FLUX_DEMO=1, or the older VITE_KELEX_DEMO=1) by opening the app with ?demo,
 // ?demo=1000, ?demo=empty or ?demo=offline. Add &live=0 to freeze progress.
