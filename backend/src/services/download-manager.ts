@@ -1136,6 +1136,7 @@ class DownloadManager {
       await new Promise((done) => setTimeout(done, 25));
     }
     await this.flushState(true);
+    await bandwidthGate.stop();
   }
 
   get(id: string): Download | undefined {

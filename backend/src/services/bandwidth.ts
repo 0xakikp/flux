@@ -9,7 +9,9 @@
 //
 // Only the direction that brings data in is held back. HTTPS stays end to end: the proxy relays
 // CONNECT tunnels and never sees inside them. A transfer that already uses a proxy (Tor, or one
-// the person set) is chained through it, so names still resolve where they did before.
+// the person set) is chained through it, so names still resolve where they did before. A plain
+// HTTP request (absolute form) gets exactly one request per connection, so a server can never
+// receive a request meant for another host on a connection it keeps open.
 //
 // BitTorrent peer traffic does not go through HTTP proxies, so the gate cannot hold torrents back.
 // The engine reports what running torrents receive (setReserved) and web transfers share what is
@@ -27,7 +29,18 @@ export interface GateLease {
   pass: string;
   /** The proxy URL with credentials, for tools that only take a URL (yt-dlp). */
   url: string;
+  /**
+   * Whether tools should tunnel plain HTTP too (CONNECT). False when the transfer's own proxy is
+   * an HTTP proxy: plain HTTP then goes to it as an ordinary proxy request, as it did without the
+   * gate, because many HTTP proxies allow CONNECT only to port 443.
+   */
+  tunnel: boolean;
   close(): void;
+}
+
+export interface GateOptions {
+  /** How long reaching a source through a proxy may take, handshake included. Tor needs up to 2 minutes. */
+  handshakeTimeoutMs?: number;
 }
 
 export interface FlowStats {
@@ -50,9 +63,21 @@ interface Upstream {
 
 interface Conn {
   client: net.Socket;
+  /** The socket being connected, before the proxy handshake is done. */
+  pending?: net.Socket;
   upstream?: net.Socket;
   throttled: boolean;
   blocked: boolean;
+}
+
+/** A plain HTTP request, ready to send upstream. */
+interface PlainRequest {
+  head: Buffer;
+  /** Request body bytes that follow the head. */
+  body: number;
+  /** Where to connect when the request does not go to an HTTP upstream proxy. */
+  host: string;
+  port: number;
 }
 
 interface Flow {
@@ -82,8 +107,14 @@ const TICK_MS = 200;
 const BURST_S = 0.1;
 const MIN_BUCKET = 32 * 1024;
 const MAX_HEAD = 16 * 1024;
+const MAX_RESPONSE_HEAD = 64 * 1024;
 const MAX_CONNECTIONS_PER_FLOW = 64;
 const CONNECT_TIMEOUT_MS = 15000;
+// Tor answers a SOCKS request once it has built a circuit; it gives up after 2 minutes itself.
+const HANDSHAKE_TIMEOUT_MS = 120000;
+// SOCKS5 sends names, users and passwords with a one-byte length (RFC 1928, RFC 1929).
+const SOCKS_FIELD_MAX = 255;
+const HOP_BY_HOP = /^(proxy-authorization|proxy-connection|connection|keep-alive)\s*:/i;
 
 /** The upstream a transfer's own proxy setting asks for, or undefined if the gate cannot chain it. */
 export function parseUpstream(proxy?: string): Upstream | undefined {
@@ -98,10 +129,17 @@ export function parseUpstream(proxy?: string): Upstream | undefined {
   const kind =
     scheme === 'http' ? 'http' : scheme === 'socks5' ? 'socks5' : scheme === 'socks5h' ? 'socks5h' : undefined;
   if (!kind || !url.hostname) return undefined;
+  // A missing port is 80 for HTTP, as aria2 and yt-dlp take it (curl alone assumes 1080).
   const port = Number(url.port) || (kind === 'http' ? 80 : 1080);
   const auth = url.username
     ? { user: decodeURIComponent(url.username), pass: decodeURIComponent(url.password) }
     : undefined;
+  if (
+    auth &&
+    kind !== 'http' &&
+    (Buffer.byteLength(auth.user) > SOCKS_FIELD_MAX || Buffer.byteLength(auth.pass) > SOCKS_FIELD_MAX)
+  )
+    return undefined;
   return { kind, host: url.hostname.replace(/^\[|\]$/g, ''), port, auth };
 }
 
@@ -144,9 +182,12 @@ const headEnd = (data: Buffer) => {
   return i < 0 ? undefined : i + 4;
 };
 
-function connectSocket(host: string, port: number, ipv4: boolean) {
+type Track = (socket: net.Socket) => void;
+
+function connectSocket(host: string, port: number, ipv4: boolean, track?: Track) {
   return new Promise<net.Socket>((resolve, reject) => {
     const socket = net.connect({ host, port, ...(ipv4 ? { family: 4 } : {}) });
+    track?.(socket);
     const timer = setTimeout(() => {
       socket.destroy();
       reject(new Error('Timed out connecting to ' + host + ':' + port));
@@ -164,12 +205,13 @@ function connectSocket(host: string, port: number, ipv4: boolean) {
   });
 }
 
-async function viaHttpProxy(up: Upstream, host: string, port: number) {
-  const socket = await connectSocket(up.host!, up.port!, false);
+const proxyLogin = (up: Upstream) =>
+  up.auth ? 'Proxy-Authorization: Basic ' + Buffer.from(up.auth.user + ':' + up.auth.pass).toString('base64') : '';
+
+async function viaHttpProxy(up: Upstream, host: string, port: number, track?: Track) {
+  const socket = await connectSocket(up.host!, up.port!, false, track);
   const target = (host.includes(':') ? '[' + host + ']' : host) + ':' + port;
-  const auth = up.auth
-    ? 'Proxy-Authorization: Basic ' + Buffer.from(up.auth.user + ':' + up.auth.pass).toString('base64') + '\r\n'
-    : '';
+  const auth = up.auth ? proxyLogin(up) + '\r\n' : '';
   socket.write('CONNECT ' + target + ' HTTP/1.1\r\nHost: ' + target + '\r\n' + auth + '\r\n');
   try {
     const { head, rest } = await readUntil(socket, headEnd);
@@ -192,8 +234,10 @@ function ipv6Bytes(ip: string) {
   return out;
 }
 
-async function viaSocks(up: Upstream, host: string, port: number, ipv4: boolean) {
-  const socket = await connectSocket(up.host!, up.port!, false);
+async function viaSocks(up: Upstream, host: string, port: number, ipv4: boolean, track?: Track) {
+  const name = up.kind === 'socks5h' && !net.isIP(host) ? Buffer.from(host) : undefined;
+  if (name && name.length > SOCKS_FIELD_MAX) throw new Error('The name is too long for SOCKS');
+  const socket = await connectSocket(up.host!, up.port!, false, track);
   const take = async (n: number) => {
     const { head, rest } = await readUntil(socket, (d) => (d.length >= n ? n : undefined), 1024);
     if (rest.length) socket.unshift(rest);
@@ -212,9 +256,8 @@ async function viaSocks(up: Upstream, host: string, port: number, ipv4: boolean)
       if ((await take(2))[1] !== 0) throw new Error('The SOCKS proxy refused the login');
     }
     let address: Buffer;
-    if (up.kind === 'socks5h' && !net.isIP(host)) {
+    if (name) {
       // socks5h: the proxy resolves the name, so no lookup happens outside it (Tor).
-      const name = Buffer.from(host);
       address = Buffer.concat([Buffer.from([3, name.length]), name]);
     } else {
       const ip = net.isIP(host) ? host : (await lookup(host, ipv4 ? { family: 4 } : {})).address;
@@ -236,11 +279,49 @@ async function viaSocks(up: Upstream, host: string, port: number, ipv4: boolean)
   }
 }
 
-function openUpstream(flow: Flow, host: string, port: number) {
+function openUpstream(flow: Flow, host: string, port: number, track: Track) {
   const up = flow.upstream;
-  if (up.kind === 'direct') return connectSocket(host, port, flow.ipv4);
-  if (up.kind === 'http') return viaHttpProxy(up, host, port);
-  return viaSocks(up, host, port, flow.ipv4);
+  if (up.kind === 'direct') return connectSocket(host, port, flow.ipv4, track);
+  if (up.kind === 'http') return viaHttpProxy(up, host, port, track);
+  return viaSocks(up, host, port, flow.ipv4, track);
+}
+
+/**
+ * Turns an absolute-form request (`GET http://host/path`) into one to send upstream: origin form
+ * for the source itself, or unchanged for an HTTP upstream proxy, which also gets its own login.
+ * Returns the status to answer with when the request cannot go through.
+ */
+function plainRequest(flow: Flow, method: string, target: string, version: string | undefined, lines: string[]) {
+  let url: URL;
+  try {
+    url = new URL(target);
+  } catch {
+    return '400 Bad Request';
+  }
+  const viaProxy = flow.upstream.kind === 'http';
+  // An HTTP upstream proxy also takes ftp:// requests, as it did when the tools reached it directly.
+  if (url.protocol !== 'http:' && !(viaProxy && url.protocol === 'ftp:')) return '501 Not Implemented';
+  const headers = lines.slice(1).filter(Boolean);
+  // One request per connection means knowing where the body ends: no chunked request bodies.
+  if (headers.some((l) => /^transfer-encoding\s*:/i.test(l))) return '411 Length Required';
+  const lengths = headers.filter((l) => /^content-length\s*:/i.test(l)).map((l) => l.slice(l.indexOf(':') + 1).trim());
+  if (lengths.some((v) => !/^\d{1,15}$/.test(v)) || new Set(lengths).size > 1) return '400 Bad Request';
+  const kept = headers.filter((l) => !HOP_BY_HOP.test(l));
+  if (!kept.some((l) => /^host\s*:/i.test(l))) kept.unshift('Host: ' + url.host);
+  if (viaProxy && flow.upstream.auth) kept.push(proxyLogin(flow.upstream));
+  const requestLine = method + ' ' + (viaProxy ? target : url.pathname + url.search) + ' ' + (version || 'HTTP/1.1');
+  return {
+    head: Buffer.from([requestLine, ...kept, 'Connection: close', '', ''].join('\r\n'), 'latin1'),
+    body: lengths.length ? Number(lengths[0]) : 0,
+    host: url.hostname.replace(/^\[|\]$/g, ''),
+    port: Number(url.port) || 80,
+  } satisfies PlainRequest;
+}
+
+/** A response head with `Connection: close`, so the tool does not send another request on it. */
+function closingHead(head: string) {
+  const lines = head.slice(0, -4).split('\r\n').filter((l) => !HOP_BY_HOP.test(l));
+  return Buffer.from([...lines, 'Connection: close', '', ''].join('\r\n'), 'latin1');
 }
 
 function answer(socket: net.Socket, status: string, extra = '') {
@@ -249,6 +330,7 @@ function answer(socket: net.Socket, status: string, extra = '') {
 }
 
 export class BandwidthGate {
+  private readonly handshakeMs: number;
   private server?: net.Server;
   private starting?: Promise<number>;
   private port = 0;
@@ -257,6 +339,10 @@ export class BandwidthGate {
   private flows = new Map<string, Flow>();
   private ticker?: NodeJS.Timeout;
   private lastTick = Date.now();
+
+  constructor(options: GateOptions = {}) {
+    this.handshakeMs = options.handshakeTimeoutMs ?? HANDSHAKE_TIMEOUT_MS;
+  }
 
   /** Starts the proxy on loopback if it is not running. Resolves to its port. */
   start(): Promise<number> {
@@ -350,6 +436,7 @@ export class BandwidthGate {
       user,
       pass,
       url: 'http://' + user + ':' + pass + '@127.0.0.1:' + port,
+      tunnel: upstream.kind !== 'http',
       close: () => {
         if (!this.flows.delete(user)) return;
         this.drop(flow);
@@ -371,6 +458,7 @@ export class BandwidthGate {
   private drop(flow: Flow) {
     clearTimeout(flow.timer);
     for (const conn of flow.conns) {
+      conn.pending?.destroy();
       conn.upstream?.destroy();
       conn.client.destroy();
     }
@@ -410,43 +498,38 @@ export class BandwidthGate {
     if (!flow) return answer(client, '407 Proxy Authentication Required', 'Proxy-Authenticate: Basic realm="FLUX"\r\n');
     if (flow.conns.size >= MAX_CONNECTIONS_PER_FLOW) return answer(client, '429 Too Many Requests');
 
-    let host: string, port: number, first: Buffer;
-    if (method === 'CONNECT') {
+    const tunnel = method === 'CONNECT';
+    let host: string, port: number, first: Buffer, body = 0;
+    if (tunnel) {
       const m = /^\[?([^\]]+?)\]?:(\d+)$/.exec(target);
       if (!m) return answer(client, '400 Bad Request');
       host = m[1];
       port = Number(m[2]);
       first = rest;
     } else {
-      let url: URL;
-      try {
-        url = new URL(target);
-      } catch {
-        return answer(client, '400 Bad Request');
-      }
-      if (url.protocol !== 'http:') return answer(client, '501 Not Implemented');
-      host = url.hostname.replace(/^\[|\]$/g, '');
-      port = Number(url.port) || 80;
-      // One request per connection: the server closes after its answer and the tool reconnects,
-      // so a keep-alive request for another host can never reach this one.
-      const kept = lines
-        .slice(1)
-        .filter((l) => l && !/^(proxy-authorization|proxy-connection|connection|keep-alive)\s*:/i.test(l));
-      if (!kept.some((l) => /^host\s*:/i.test(l))) kept.unshift('Host: ' + url.host);
-      const requestLine = method + ' ' + url.pathname + url.search + ' ' + (version || 'HTTP/1.1');
-      first = Buffer.concat([
-        Buffer.from([requestLine, ...kept, 'Connection: close', '', ''].join('\r\n'), 'latin1'),
-        rest,
-      ]);
+      const plain = plainRequest(flow, method, target, version, lines);
+      if (typeof plain === 'string') return answer(client, plain);
+      // A second request already sent behind this one (pipelining) would go to the same server.
+      if (rest.length > plain.body) return answer(client, '400 Bad Request');
+      ({ host, port, body } = plain);
+      first = Buffer.concat([plain.head, rest]);
+      body -= rest.length;
     }
-    if (!port || port > 65535) return answer(client, '400 Bad Request');
+    const toProxy = !tunnel && flow.upstream.kind === 'http';
+    if (!toProxy && (!port || port > 65535)) return answer(client, '400 Bad Request');
 
     const conn: Conn = { client, throttled: false, blocked: false };
     flow.conns.add(conn);
     flow.seen = Date.now();
+    // Set before reaching the source, so a tool that gives up during a slow handshake frees its slot.
+    client.on('close', () => {
+      conn.pending?.destroy();
+      conn.upstream?.destroy();
+      flow.conns.delete(conn);
+    });
     let upstream: net.Socket;
     try {
-      upstream = await openUpstream(flow, host, port);
+      upstream = await this.reach(flow, conn, toProxy ? undefined : { host, port });
     } catch {
       flow.conns.delete(conn);
       return answer(client, '502 Bad Gateway');
@@ -458,10 +541,6 @@ export class BandwidthGate {
     }
     conn.upstream = upstream;
     upstream.on('error', () => client.destroy());
-    client.on('close', () => {
-      upstream.destroy();
-      flow.conns.delete(conn);
-    });
     upstream.on('close', () => {
       flow.conns.delete(conn);
       if (!client.destroyed) client.end();
@@ -470,16 +549,102 @@ export class BandwidthGate {
       conn.blocked = false;
       this.wake(conn);
     });
-    upstream.on('data', (chunk: Buffer) => this.deliver(flow, conn, chunk));
-    if (method === 'CONNECT') client.write('HTTP/1.1 200 Connection Established\r\n\r\n');
-    if (first.length) upstream.write(first);
-    client.pipe(upstream);
+    if (tunnel) {
+      upstream.on('data', (chunk: Buffer) => this.deliver(flow, conn, chunk));
+      client.write('HTTP/1.1 200 Connection Established\r\n\r\n');
+      if (first.length) upstream.write(first);
+      client.pipe(upstream);
+    } else {
+      this.relayPlain(flow, conn, upstream, first, body);
+    }
     client.resume();
     // A newcomer gets its share now rather than at the next tick.
     this.allocate();
     // A socket read through a proxy handshake is paused; a 'data' listener alone does not resume it.
     if (flow.paused) this.hold(conn);
     else upstream.resume();
+  }
+
+  /** Connects to the source (or to an HTTP upstream proxy itself), within the handshake timeout. */
+  private reach(flow: Flow, conn: Conn, target?: { host: string; port: number }) {
+    const track: Track = (socket) => (conn.pending = socket);
+    const up = flow.upstream;
+    const work = target ? openUpstream(flow, target.host, target.port, track) : connectSocket(up.host!, up.port!, false, track);
+    return new Promise<net.Socket>((resolve, reject) => {
+      let settled = false;
+      const timer = setTimeout(() => {
+        settled = true;
+        conn.pending?.destroy();
+        reject(new Error('Timed out reaching the source'));
+      }, this.handshakeMs);
+      work.then(
+        (socket) => {
+          clearTimeout(timer);
+          conn.pending = undefined;
+          if (settled) return void socket.destroy();
+          settled = true;
+          resolve(socket);
+        },
+        (err) => {
+          clearTimeout(timer);
+          conn.pending = undefined;
+          if (!settled) reject(err);
+          settled = true;
+        },
+      );
+    });
+  }
+
+  /**
+   * One plain HTTP request on this connection. The request and its declared body go upstream; any
+   * byte after them would be a second request, possibly for another host, and closes both sides.
+   * The response says `Connection: close`, so tools open a new connection for the next request.
+   */
+  private relayPlain(flow: Flow, conn: Conn, upstream: net.Socket, first: Buffer, body: number) {
+    const { client } = conn;
+    upstream.write(first);
+    client.on('data', (chunk: Buffer) => {
+      if (chunk.length > body) {
+        client.destroy();
+        upstream.destroy();
+        return;
+      }
+      body -= chunk.length;
+      if (!upstream.write(chunk)) {
+        client.pause();
+        upstream.once('drain', () => client.resume());
+      }
+    });
+    let head: Buffer | undefined = Buffer.alloc(0);
+    upstream.on('data', (chunk: Buffer) => {
+      if (!head) return this.deliver(flow, conn, chunk);
+      head = Buffer.concat([head, chunk]);
+      const out: Buffer[] = [];
+      while (head) {
+        const end = headEnd(head);
+        if (end === undefined) {
+          if (head.length > MAX_RESPONSE_HEAD) {
+            upstream.destroy();
+            return void client.destroy();
+          }
+          break;
+        }
+        const text = head.subarray(0, end).toString('latin1');
+        const status = /^HTTP\/\d\.\d (\d{3})/.exec(text);
+        if (!status) {
+          upstream.destroy();
+          return void client.destroy();
+        }
+        out.push(closingHead(text));
+        head = head.subarray(end);
+        // 1xx answers come before the real one, which needs the same treatment.
+        if (!status[1].startsWith('1')) {
+          out.push(head);
+          head = undefined;
+        }
+      }
+      if (out.length) this.deliver(flow, conn, Buffer.concat(out));
+    });
   }
 
   private deliver(flow: Flow, conn: Conn, chunk: Buffer) {
