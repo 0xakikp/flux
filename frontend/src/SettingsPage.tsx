@@ -9,7 +9,7 @@ import { DensityPicker, ThemePicker } from './LayoutDialog';
 import type { ChangeLayout, Layout } from './layout-model';
 import { ConnectedBrowsers } from './Pairing';
 import { formatRate, parseRate } from './rate';
-import { settingsSections, type SettingsSection } from './settingsModel';
+import { minutesLabel, networkWaitChoices, settingsSections, type SettingsSection } from './settingsModel';
 import { TabList } from './Tabs';
 import { tabPanel } from './tabModel';
 import type { Theme } from './theme';
@@ -245,6 +245,47 @@ export function SettingsPage({
                         range={config!.ranges?.maxRetries ?? [0, 10]}
                         disabled={!!fixed('maxRetries')}
                         save={(maxRetries) => void save({ maxRetries }, 'Automatic retries')}
+                      />
+                    )}
+                  </Setting>
+                )}
+                {config!.networkWait !== undefined && (
+                  <Setting
+                    label="Wait for the network"
+                    note="When the network or a proxy goes away, a transfer waits for it after its retries instead of failing, and frees its place among transfers at once. It tries again after 5, 10, 20 and 40 seconds, then every minute, through its own proxy or Tor, and carries on from where it stopped. It fails if the network is still down after this long."
+                    fixedBy={fixed('networkWait')}
+                  >
+                    {(ids) => (
+                      <select
+                        {...ids}
+                        className="setting-select"
+                        value={config!.networkWait}
+                        disabled={!!fixed('networkWait')}
+                        onChange={(e) => void save({ networkWait: Number(e.target.value) }, 'Network wait')}
+                      >
+                        {networkWaitChoices(config!.networkWait!, config!.ranges?.networkWait).map((minutes) => (
+                          <option key={minutes} value={minutes}>
+                            {minutesLabel(minutes)}
+                          </option>
+                        ))}
+                      </select>
+                    )}
+                  </Setting>
+                )}
+                {config!.resumeOnLaunch !== undefined && (
+                  <Setting
+                    label="Resume transfers at launch"
+                    note="Transfers that were running, or waiting for the network, when FLUX quit start again in the order they started, within transfers at once. Off, they come back paused until you resume them."
+                    fixedBy={fixed('resumeOnLaunch')}
+                  >
+                    {(ids) => (
+                      <input
+                        {...ids}
+                        type="checkbox"
+                        className="setting-check"
+                        checked={config!.resumeOnLaunch}
+                        disabled={!!fixed('resumeOnLaunch')}
+                        onChange={(e) => void save({ resumeOnLaunch: e.target.checked }, 'Resume at launch')}
                       />
                     )}
                   </Setting>
