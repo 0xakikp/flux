@@ -6,7 +6,7 @@ Latest full run: 2026-12-24, branch `feat/kelex-next` at the commit that adds th
 
 Every run used a temporary `HOME`, temporary download folders, random loopback ports and local fixture servers. The owner's own folders were listed before and after the run and were unchanged.
 
-## Automated suite: 71 passed, 0 failed, 0 skipped
+## Automated suite: 73 passed, 0 failed, 0 skipped
 
 `HOME=$(mktemp -d) npm test` (about 42 s):
 
@@ -17,6 +17,7 @@ Every run used a temporary `HOME`, temporary download folders, random loopback p
 | `backend/test/torrents.test.mjs` | 1 | `.torrent` file, torrent URL and magnet against a local tracker and seed, peers and seeds, upload limits, a paused torrent and its limits surviving an engine restart |
 | `backend/test/media-studio.test.mjs` | 1 | Export, trim, frames, names and sources |
 | `backend/test/settings.test.mjs` | 4 | Environment variables fix settings (FLUX_ over KELEX_, unprefixed `MAX_CONCURRENT`); a synthetic version 1 state keeps its queue and limits and gains defaults; invalid and partly invalid changes are refused whole; settings survive a restart; a fixed setting answers 409 and keeps the stored choice; raising transfers at once starts a queued transfer at once; an explicit Tor choice wins and torrents skip the Tor default |
+| `backend/test/processes.test.mjs` | 2 | The watchdog stops the groups it holds when its input ends, ignores signals and malformed lines, and never touches an unlisted group; cancelling a video transfer stops yt-dlp; SIGKILL on the engine while aria2c, curl and yt-dlp run leaves none of them running (this part fails with process groups turned off) |
 | `backend/test/brand-migration.test.mjs` | 5 | KELEX folders used in place, `.flux` for new folders, default folder choice, `FLUX_` over `KELEX_` variables, health compatibility |
 | `backend/test/rate.test.mjs` | 3 | Engine and app parse limits identically; decimals for upload limits; aria2 notation |
 | `backend/test/version.test.mjs` | 1 | One version across packages |

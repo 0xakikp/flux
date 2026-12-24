@@ -5,7 +5,7 @@
 ## State
 
 - Branch `feat/kelex-next`, pushed. `main` is untouched at `359679e`; only the owner merges.
-- 71 automated tests pass (`HOME=$(mktemp -d) npm test`), and 2 in the desktop shell (`cargo test --offline`). Interface typecheck, lint and build are clean.
+- 73 automated tests pass (`HOME=$(mktemp -d) npm test`), and 2 in the desktop shell (`cargo test --offline`). Interface typecheck, lint and build are clean.
 - The owner has not yet reviewed the branch. Nothing is released.
 
 ## What the last session did
@@ -20,12 +20,13 @@
 8. macOS menu bar (`desktop/src-tauri/src/menu.rs`, `nativeMenu.ts`, `menuModel.ts`), Shift+arrow ranges, ⌘O and Open (`openable.ts`, `open_download`), which never opens programs.
 9. Real tabs everywhere a set of views switches (`Tabs.tsx`, `tabModel.ts`).
 10. Settings workspace (`SettingsPage.tsx`, `settingsModel.ts`, `Settings.css`) in place of the Engine settings dialog. Transfers at once, retries and the Tor default are stored in `state.json` version 2 (`backend/src/utils/settings.ts`, `POST /system/settings`); an environment variable still fixes each one. Each section is in FLUX Command; the menu bar keeps its single Settings… item.
+11. Tools in process groups with a watchdog (`backend/src/utils/children.ts`): a cancel stops what a tool started, and a killed engine leaves nothing running (`processes.test.mjs`). Start any new long-running tool with `spawnTool` and stop it with `stopTool`.
 
 ## Pick up here
 
 In order ([`ROADMAP.md`](ROADMAP.md) has the detail):
 
-1. **Engine:** lighter list payloads, aria2 RPC (a global limit that reaches running transfers; restart order; slots for seeding and dead magnets), process groups, Keychain.
+1. **Engine:** lighter list payloads, aria2 RPC (a global limit that reaches running transfers; restart order; slots for seeding and dead magnets), Keychain. Windows still needs job objects for tool cleanup.
 2. **Then:** CSP and the capability review (F-11), the extension's fixed ID (F-16), FLUX Capture drop and opt-in clipboard.
 
 ## Practical notes

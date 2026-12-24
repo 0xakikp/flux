@@ -9,7 +9,7 @@
 | Area | State |
 |---|---|
 | Brand (FLUX) | Done: name, mark, icons, themes, About, docs. Existing KELEX installs, folders, variables and the CLI name keep working |
-| Security | Done for the high-risk findings: loopback boundary, token auth, engine proof, extension pairing, file confinement, durable state. Open: Keychain passwords, CSP, process groups, extension ID ([`SECURITY_REVIEW.md`](SECURITY_REVIEW.md)) |
+| Security | Done for the high-risk findings: loopback boundary, token auth, engine proof, extension pairing, file confinement, durable state. Tools stop with the engine even when it is killed (macOS). Open: Keychain passwords, CSP, extension ID, tool groups on Windows ([`SECURITY_REVIEW.md`](SECURITY_REVIEW.md)) |
 | Downloads workspace | Redesigned: one top bar, one toolbar, the queue, a bottom inspector, a status bar. No sidebar |
 | Performance | Queue windowing, memoized rows, batched updates. Measured in [`PERFORMANCE_REPORT.md`](PERFORMANCE_REPORT.md) |
 | Interface correctness | Audit bugs 1, 2, 4–7 and 9–17 fixed; 3 and 8 open |
@@ -20,7 +20,7 @@
 
 ## Verification
 
-71 automated tests pass, plus 2 in the desktop shell ([`TEST_REPORT.md`](TEST_REPORT.md)). The desktop lifecycle test and the extension popup in a real browser have not been run in this session.
+73 automated tests pass, plus 2 in the desktop shell ([`TEST_REPORT.md`](TEST_REPORT.md)). The desktop lifecycle test and the extension popup in a real browser have not been run in this session.
 
 ## Decisions waiting for the owner
 
@@ -35,7 +35,8 @@ See `git log main..feat/kelex-next`. The recent ones:
 
 | Commit | Change |
 |---|---|
-| (latest) | Settings workspace; transfers at once, retries and the Tor default become saved settings (state version 2) |
+| (latest) | Tools stop with a cancelled transfer and with a killed engine (process groups and a watchdog) |
+| `f478aea` | Settings workspace; transfers at once, retries and the Tor default become saved settings (state version 2) |
 | `43f0fb5` | Real tabs: inspector, Appearance and layout, Graphs, Media Studio |
 | `4f34d01` | macOS menu bar, Shift+arrow ranges, ⌘O and Open that never runs programs |
 | `e337f8e` | Accessible queue grid, one tab stop, focus return, announcements |

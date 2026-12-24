@@ -1,8 +1,8 @@
 import type { FastifyInstance } from 'fastify';
 import { z } from 'zod';
-import { spawn } from 'child_process';
 import { downloadManager } from '../services/download-manager.js';
 import { resolveBinary } from '../utils/dependencies.js';
+import { spawnTool } from '../utils/children.js';
 
 const downloadSchema = z.object({
   url: z.string().url(),
@@ -19,12 +19,12 @@ export async function youtubeRoutes(fastify: FastifyInstance) {
 
     const binary = await resolveBinary('yt-dlp');
     return new Promise((resolve, reject) => {
-      const proc = spawn(binary, [
+      const proc = spawnTool(binary, [
         '--dump-json',
         '--no-download',
         '--no-warnings',
         url,
-      ], { stdio: ['ignore', 'pipe', 'pipe'] });
+      ]);
 
       let output = '';
       proc.stdout?.on('data', (d) => { output += d; });
@@ -72,14 +72,14 @@ export async function youtubeRoutes(fastify: FastifyInstance) {
 
     const binary = await resolveBinary('yt-dlp');
     return new Promise((resolve, reject) => {
-      const proc = spawn(binary, [
+      const proc = spawnTool(binary, [
         '--dump-json',
         '--no-download',
         '--no-warnings',
         '--playlist-items', '10',
         '--extractor-args', 'youtube:player_client=web',
         `ytsearch10:${q}`,
-      ], { stdio: ['ignore', 'pipe', 'pipe'] });
+      ]);
 
       let output = '';
       let stderr = '';

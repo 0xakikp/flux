@@ -6,7 +6,6 @@ Open problems in FLUX 3.0 development builds, newest first. Each links to the au
 
 | Issue | Impact | Status |
 | --- | --- | --- |
-| Killing the engine can leave yt-dlp, curl or FFmpeg running (aria2 now exits with the engine) | A transfer can continue after a crash | Planned: process groups |
 | Site passwords for video sites are stored unencrypted, in an owner-only file | Readable by anything running as your account | Planned: Keychain storage |
 | Pairing trusts the engine that answers when the extension pairs | A program squatting on port 3001 while FLUX is closed could pose as FLUX during pairing | Pair while FLUX is open; allow only codes you started |
 | Dead magnets and seeding torrents hold queue slots indefinitely | Other transfers wait | Planned |
@@ -27,6 +26,7 @@ Open problems in FLUX 3.0 development builds, newest first. Each links to the au
 ## Platforms
 
 - macOS (Apple silicon) is the only platform tested at runtime. Windows and Linux bundles are configured but have not been built or run.
+- On Windows, tools are not yet grouped with the engine: if the engine is killed, curl, yt-dlp or FFmpeg can keep running (aria2 still exits). macOS and Linux stop them; only macOS was tested.
 - Open on Windows passes the file to `explorer.exe`, which may misread a name that contains a comma. Untested, like the rest of Windows.
 - Release builds are ad-hoc signed. Developer ID signing and notarization need a paid Apple account, which is the owner's decision.
 
@@ -36,6 +36,7 @@ The engine listens on loopback only, answers only requests addressed to this mac
 
 ## Fixed in 3.0 development
 
+- Killing or crashing the engine left curl, yt-dlp and the FFmpeg they start running, and cancelling a video could leave FFmpeg behind. Each tool now runs in a process group of its own, a cancel stops the whole group, and a watchdog stops every remaining group when the engine ends in any way.
 - With `FLUX_TOR_DEFAULT` on, a download could not opt out of Tor and every torrent was refused. An explicit choice now wins, torrents do not take the default, and the default can be set in Settings.
 - Transfers at once, automatic retries and the Tor default could be set only with environment variables, before the engine started. They are now in Settings, apply at once and are kept across restarts.
 - The inspector, Appearance and layout, Graphs panel and Media Studio tabs were toggle buttons that screen readers did not announce as tabs. They are now tab lists with labelled panels and arrow-key movement.
