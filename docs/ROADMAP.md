@@ -16,10 +16,11 @@ Ordered by what most improves FLUX for the person using it, then by risk. Status
 - Settings workspace (⌘,): Transfers, Speed, Privacy, Browser, Appearance. Transfers at once, retries and the Tor default are now saved settings that apply at once; environment variables still fix them. The download folder stays a startup choice.
 - Tools stop with a cancelled transfer and with the engine, even when it is killed: process groups and a watchdog (tested on macOS; Linux runs the same code, untested; Windows not yet).
 - Lighter engine traffic: lists without speed histories, progress saved every 15 s instead of every second (measured in [`PERFORMANCE_REPORT.md`](PERFORMANCE_REPORT.md)).
+- Queue order kept across restarts; seeding torrents free their slot; torrents that receive nothing for 10 minutes stop.
 
 ## Next
 
-1. **Engine control through aria2 RPC.** A real global speed limit that applies to running transfers, ordered restart, and seeding or dead magnets that no longer hold queue slots.
+1. **Engine control through aria2 RPC.** A real global speed limit that applies to running transfers.
 2. **Site passwords in the Keychain** (with migration from the current owner-only file).
 
 ## Later

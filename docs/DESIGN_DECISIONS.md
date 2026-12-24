@@ -2,6 +2,10 @@
 
 Each entry records a decision, why it was made and what it rules out. Newest first. Change a decision by adding a new entry that replaces it, not by editing the old one.
 
+## D-20 · A torrent that receives nothing stops after 10 minutes (2026-12-24)
+
+A magnet with no peers used to look for metadata forever and hold one of the transfer slots, so everything behind it waited. Now a torrent that receives nothing for 10 minutes stops with "No peers sent data for 10 minutes. Retry when the torrent has peers." It is not retried automatically, because an immediate retry would usually wait another 10 minutes in the same slot. Seeding is not affected, and a seeding torrent no longer counts toward transfers at once, since its files are complete. `FLUX_TORRENT_TIMEOUT` changes the wait, and `0` restores waiting forever.
+
 ## D-19 · Settings is a page, and a setting saves when it changes (2026-12-24)
 
 The Engine settings dialog became a Settings workspace beside Downloads and Media Studio, opened with ⌘, or the gear, with tabs for Transfers, Speed, Privacy, Browser and Appearance; FLUX Command opens each tab by name. There is no Save button: a choice saves when it is made, and a typed limit when the field is left or Enter is pressed (Escape restores it), with the result announced. Settings that only an environment variable could change (transfers at once, retries, Tor for new downloads) are now kept by the engine; when the variable is set it still wins, and the row shows its name read-only rather than accepting a change that would not take effect. The download folder stays a startup choice, because moving it would move the queue's state with it. An explicit Tor choice in New download always wins, and torrents never take the Tor default, since aria2 cannot route peer traffic through Tor. This replaces the Engine settings part of D-13.

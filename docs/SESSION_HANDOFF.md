@@ -5,7 +5,7 @@
 ## State
 
 - Branch `feat/kelex-next`, pushed. `main` is untouched at `359679e`; only the owner merges.
-- 76 automated tests pass (`HOME=$(mktemp -d) npm test`), and 2 in the desktop shell (`cargo test --offline`). Interface typecheck, lint and build are clean.
+- 79 automated tests pass (`HOME=$(mktemp -d) npm test`), and 2 in the desktop shell (`cargo test --offline`). Interface typecheck, lint and build are clean.
 - The owner has not yet reviewed the branch. Nothing is released.
 
 ## What the last session did
@@ -22,12 +22,13 @@
 10. Settings workspace (`SettingsPage.tsx`, `settingsModel.ts`, `Settings.css`) in place of the Engine settings dialog. Transfers at once, retries and the Tor default are stored in `state.json` version 2 (`backend/src/utils/settings.ts`, `POST /system/settings`); an environment variable still fixes each one. Each section is in FLUX Command; the menu bar keeps its single Settings… item.
 11. Tools in process groups with a watchdog (`backend/src/utils/children.ts`): a cancel stops what a tool started, and a killed engine leaves nothing running (`processes.test.mjs`). Start any new long-running tool with `spawnTool` and stop it with `stopTool`.
 12. Lighter engine traffic: `GET /downloads` leaves out speed histories (`listed()` in `models/download.ts`; the inspector reads `GET /downloads/:id`, and `history.ts` keeps known histories across list refreshes), and progress alone is saved every 15 s (`noteProgress()` versus `saveState()` in the download manager). A change that must survive a crash goes through `saveState()`. Measured in `PERFORMANCE_REPORT.md` with `scripts/perf/engine.mjs`.
+13. Queue slots and order (`queue.test.mjs`): the order is saved (`state.json` version 3), seeding torrents do not count toward transfers at once, and torrents that receive nothing for `FLUX_TORRENT_TIMEOUT` minutes (default 10) stop through aria2's `--bt-stop-timeout`, which does not affect seeding (checked by hand with a trackerless torrent).
 
 ## Pick up here
 
 In order ([`ROADMAP.md`](ROADMAP.md) has the detail):
 
-1. **Engine:** aria2 RPC (a global limit that reaches running transfers; restart order; slots for seeding and dead magnets), Keychain. Windows still needs job objects for tool cleanup.
+1. **Engine:** aria2 RPC for a global limit that reaches running transfers; Keychain. Windows still needs job objects for tool cleanup.
 2. **Then:** CSP and the capability review (F-11), the extension's fixed ID (F-16), FLUX Capture drop and opt-in clipboard.
 
 ## Practical notes

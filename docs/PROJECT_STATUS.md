@@ -20,7 +20,7 @@
 
 ## Verification
 
-76 automated tests pass, plus 2 in the desktop shell ([`TEST_REPORT.md`](TEST_REPORT.md)). The desktop lifecycle test and the extension popup in a real browser have not been run in this session.
+79 automated tests pass, plus 2 in the desktop shell ([`TEST_REPORT.md`](TEST_REPORT.md)). The desktop lifecycle test and the extension popup in a real browser have not been run in this session.
 
 ## Decisions waiting for the owner
 
@@ -35,7 +35,8 @@ See `git log main..feat/kelex-next`. The recent ones:
 
 | Commit | Change |
 |---|---|
-| (latest) | Lighter engine traffic: lists without speed histories; progress saved every 15 s |
+| (latest) | Queue order kept across restarts; seeding torrents free their slot; dead torrents stop after 10 minutes |
+| `6297395` | Lighter engine traffic: lists without speed histories; progress saved every 15 s |
 | `8bdbe69` | Tools stop with a cancelled transfer and with a killed engine (process groups and a watchdog) |
 | `f478aea` | Settings workspace; transfers at once, retries and the Tor default become saved settings (state version 2) |
 | `43f0fb5` | Real tabs: inspector, Appearance and layout, Graphs, Media Studio |

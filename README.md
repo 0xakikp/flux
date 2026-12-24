@@ -111,7 +111,8 @@ The queue and the engine settings are saved under the download folder (`<downloa
 | `FLUX_PORT` (or `PORT`) | `3001` | Engine port (loopback only) |
 | `FLUX_MAX_CONCURRENT` (or `MAX_CONCURRENT`) | `5` | Transfers at once. Fixes the setting |
 | `FLUX_MAX_RETRIES` | `3` | Automatic retries per failed transfer. Fixes the setting |
-| `FLUX_SEED_TIME` | `0` | Torrent seeding time in minutes |
+| `FLUX_SEED_TIME` | `0` | Torrent seeding time in minutes. A seeding torrent does not count toward transfers at once |
+| `FLUX_TORRENT_TIMEOUT` | `10` | Minutes a torrent may receive nothing before it stops, so a dead magnet frees its slot. `0` waits forever |
 | `FLUX_MAX_UPLOAD` | `1K` | Starting torrent upload limit (aria2 format, e.g. `500K`). A limit saved in Settings replaces it |
 | `FLUX_TOR_PROXY` | `socks5h://127.0.0.1:9050` | Tor SOCKS address. `socks5h` resolves names through Tor, so lookups do not leak |
 | `FLUX_TOR_DEFAULT` | off | `true` routes new file and video transfers through Tor. Fixes the setting. Torrents do not take this default, because aria2 cannot send peer traffic through Tor |
