@@ -1,8 +1,8 @@
 # Direction D · FLUX Adaptive Flow
 
-**Status (2026-12-24):** a review candidate in review builds only (the dev server, or a build with `VITE_FLUX_REVIEW=1`). Release builds still ship the current design. The owner reviews D against A, B, C and the current design before any consolidation.
+**Status (2026-12-24):** the production design of FLUX. The owner adopted D for the whole application (decision D-24): "Flow is the default presentation for new installations. Table remains a first-class professional alternative." Upgrades keep their layout and open in Table (D-25). Directions A, B and C, and the review switch that chose between them, are archived outside the app in `design/archive/directions-2026-12-24/`; the last commit with all four live is `b63018f`.
 
-The owner's brief: B is the strongest practical workspace, C the strongest identity, A has the most useful table refinements; none is to be adopted unchanged. D combines them:
+The brief D was built from: B is the strongest practical workspace, C the strongest identity, A has the most useful table refinements; none is to be adopted unchanged. D combines them:
 
 | From | What D takes | What D changes |
 | --- | --- | --- |
@@ -10,14 +10,14 @@ The owner's brief: B is the strongest practical workspace, C the strongest ident
 | C · FLUX Flow | The Pulse strip, the queue grouped by lifecycle, monochrome controls, Geist with Geist Mono for live figures | Pulse sits in the canvas beside the sidebar and opens a monitoring view; the inspector is docked, never floating over the list |
 | A · Refined Precision | The contextual table (finished time, Retry and waiting reasons in the Progress cell), no rules between rows | Offered as the second presentation of the same queue, with sortable, movable and resizable columns |
 
-The sidebar goes against decision D-02 ("No sidebar"). The owner asked for it in this brief, so D has one. D-02 still governs the shipped design until the owner chooses.
+The sidebar replaced decision D-02 ("No sidebar") when the owner adopted D (D-24).
 
 ## Identity
 
-`frontend/src/explore/d.css`. Everything is scoped to `[data-direction='d']` or to D-only classes.
+The tokens are in `frontend/src/index.css`, for every theme; the layout is in the component stylesheets (`App.css`, `Sidebar.css`, `Pulse.css`, `Flow.css`, `Inspector.css`, `MediaStudio.css`, `Settings.css`, `Dialogs.css`). [`DESIGN_SYSTEM.md`](../DESIGN_SYSTEM.md) lists the tokens and the measured contrast.
 
-- **Ink for action, colour for state.** Primary actions, progress and the current item use ink (`--ink`). Colour appears only as a small signal: green for finished, amber for paused or waiting, coral for failure. The existing accent blue remains only inside the inspector's charts.
-- **Surfaces, not rules.** The title bar, sidebar, inspector and status bar share one chrome surface (`--chrome`). The list sits on the page background with a rounded top-left corner where it meets the sidebar. Transfers in motion sit on a raised surface (`--xd-surface`). The only lines left are the table's header hairline and a raised item's inner edge.
+- **Ink for action, colour for state.** Primary actions, progress and the current item use ink (`--ink`). Colour appears only as a small signal: green for finished, amber for paused or waiting, coral for failure. The accent blue stays for focus rings, engaged filters, drop targets and the charts.
+- **Surfaces, not rules.** The title bar, sidebar, inspector and status bar share one chrome surface (`--chrome`). The list sits on the page background with a rounded top-left corner where it meets the sidebar. Transfers in motion sit on a raised surface (`--surface`). The only lines left are the table's header hairline and a raised item's inner edge.
 - **The lane.** A 2 px ink lane marks progress, the Pulse line, the current view in the sidebar and the current row. It repeats the lane in the FLUX mark, so the interface reads as FLUX without the logo.
 - **Type.** Geist for the interface, file names one step above the list size (14 px at the default density) in medium weight. Geist Mono is kept for live figures (rates, times left, the Pulse rate). Counts use tabular Geist, which avoids Mono's slashed zero in "0".
 - **Controls.** Pill-shaped segmented controls for workspaces and presentations, a labelled ink New download, small uppercase group labels with wide letter spacing ("IN MOTION · 5").
@@ -39,27 +39,29 @@ The sidebar goes against decision D-02 ("No sidebar"). The owner asked for it in
 
 ### Pulse
 
-C's strip, inside the canvas: a "Live transfer" label, the engine's total rate (and the torrent upload rate when there is one), the last 90 seconds as a line, counts of active, waiting and failed transfers, and a Monitor button that opens the activity charts under it. It folds away when nothing moves or the engine is offline. As its column narrows, it gives up the waiting count first, then the Monitor button's label, then the line. Every figure is the engine's own reading, sampled once a second (`explore/pulse-store.ts`).
+C's strip, inside the canvas: a "Live transfer" label, the engine's total rate (and the torrent upload rate when there is one), the last 90 seconds as a line, counts of active, waiting and failed transfers, and a Monitor button that opens the activity charts under it. It folds away when nothing moves or the engine is offline. As its column narrows, it gives up the waiting count first, then the Monitor button's label, then the line. Every figure is the engine's own reading, sampled once a second (`pulseStore.ts`).
 
 ### Flow and Table
 
-One queue, two presentations (the Flow | Table switch at the right of the toolbar). Both read the same filtered and sorted list, so the view, file type, search, status filter, sort and selection carry across a switch, and the current transfer is scrolled back into view. The choice is stored per direction under `flux.review.direction.d.presentation`.
+One queue, two presentations (the Flow | Table switch at the right of the toolbar). Both read the same filtered and sorted list, so the view, file type, search, status filter, sort and selection carry across a switch, and the current transfer is scrolled back into view. The choice is stored with the workspace layout (D-25), and FLUX Command (Presentation: Flow, Presentation: Table) and the macOS View menu (as Flow, as Table) switch it too.
 
 - **Flow** groups transfers by what they need: In motion, Needs attention, Up next, Finished. Groups fold. Within each group the queue's sort applies. In-motion rows sit on a surface with their progress lane, rate and time left. Failures show the diagnosis and a Retry. Finished rows show size, source and the time they finished.
-- **Table** is A's contextual table, with the production table's sortable headers, column drag and resize, and density.
+- **Table** is A's contextual table, with sortable headers, column drag, resize and visibility, and density. Rows of 34 px or more carry a second line under the name; lower rows keep one line.
   - When the list column is narrow, D's table sets aside Time left (list under 1000 px), then Speed (under 820 px), so names keep their room. The inspector and Flow still show both for each transfer, and the stored column choices are not changed.
 
 ### Inspector
 
-The explore inspector, docked right, docked at the bottom, collapsed to one line, or closed. It sits on the chrome surface with no border. Under 1000 px a right dock moves to the bottom until the window widens. In a narrow window, the bottom dock uses two columns so each fact stays on one line.
+Docked right (the default for new installations), docked at the bottom with a height you drag, collapsed to one line, or closed; its own buttons and Appearance and layout › Inspector set it. It sits on the chrome surface with no border. Under 1000 px a right dock moves to the bottom until the window widens. In a narrow window, the bottom dock uses two columns so each fact stays on one line.
+
+Under the state, progress and actions, two sections fold out: **Activity** (the transfer's speed history and the engine log) and **Details** (every fact the engine reports, and the source URL and save location). The row menu's Show activity and Show details open them.
 
 ## Settings and dialogs
 
-D gives Settings and the dialogs layouts of their own, not only its colours. They render only when the shown direction is D: `useShownDirection()` reads `DirectionContext` (`explore/direction.ts`), which `App.tsx` provides once. Their styles are `explore/d-settings.css` and `explore/d-dialogs.css`, loaded through `explore/explore.css`, so a release build has none of them. Both designs read and write the same state through shared code (`settingRows.tsx`, `useAddDownload.ts`), so a setting or a link behaves the same in either.
+D gives Settings and the dialogs layouts of their own, not only its colours. Their styles are `Settings.css` and `Dialogs.css`. They read and write state through shared code (`settingRows.tsx`, `useAddDownload.ts`), so a setting or a link behaves as it did before D.
 
 ### Settings
 
-`explore/SettingsD.tsx`.
+`SettingsPage.tsx`.
 
 - **Two regions, as in the workspace.** Section navigation sits on the chrome surface at the left (244 px), with the ink lane on the current section; the section sits on the page background beside it, with the same rounded corner as the queue. The sections are a vertical tab list (`aria-orientation="vertical"`, ↑ and ↓ move, as `tabFromKey(…, vertical)` in `tabModel.ts`). Under 720 px the navigation moves to a row above the section.
 - **Each section explains itself and is grouped.** A title and one line on what the section is for (`sectionSummaries`), then small uppercase group labels: Transfers has Storage, Queue, Recovery (the network wait and resume at launch) and Tools; Speed has Download limit, Torrents and Connections; Privacy has Tor; Appearance has Theme and Workspace. A group with a single row of the same name keeps its label for screen readers only.
@@ -71,32 +73,32 @@ D gives Settings and the dialogs layouts of their own, not only its colours. The
 
 ### New download
 
-`explore/NewDownloadD.tsx`, sharing `useAddDownload.ts` with the current dialog. The dialog is three labelled stages, read top to bottom:
+`NewDownload.tsx`, with its state in `useAddDownload.ts`. The dialog is three labelled stages, read top to bottom:
 
 1. **Links.** Paste, type or drop links (one per line) or drop a `.torrent` file onto the field; "Open a .torrent file" picks one. ⌘↵ (Ctrl+Enter) adds from the field. Choosing "Torrent file from device" as the type turns the stage into a file stage with a drop zone.
 2. **Source.** What the engine's inspection found: the name with the ink lane, then "File · size · host" or "Video · length". Several links list what each names (an invalid one is flagged) with "Review each before adding". A link that could not be read shows why, with Check again.
 3. **Options.** Type, then Quality and Output for a video, and the route: a "Through Tor" switch with Tor's state, or for a torrent a line that says Tor is not used.
 
-The primary button says what will happen: "Add download", "Add 3 downloads", "Add torrent", "Add with automatic detection". Focus, Escape, outside clicks (D-13) and the review of several links work as in the current dialog.
+The primary button says what will happen: "Add download", "Add 3 downloads", "Add torrent", "Add with automatic detection". Focus, Escape, outside clicks (D-13) and the review of several links work as they did before D.
 
 ### The other dialogs
 
 All dialogs in D: a 16 px radius and no border, the title with a one-line subtitle, a round close button, pill buttons, the footer on the chrome surface, and item surfaces mixed from the dialog's own surface so they show in Obsidian too.
 
-- **Remove** (`RemoveTransfersD`): the transfers being removed, each with its state ("Completed · 1.5 MB", "Paused at 3%"), up to five and a count of the rest; an amber line when one of them is active and will stop; then "Files on disk" as two choices, Keep and "Delete permanently: from disk, not to the Trash". Cancel has focus; the destructive button names what it does.
-- **Torrent limits** (`TorrentLimitsD`): the file name as subtitle; each limit as a field with its unit (KiB/s), choices for Engine default and Unlimited, and a line that says what the value means (`limitMeaning`: "2.5 MiB/s", or "Engine default: the limit set in Settings › Speed"); then when the limits apply, from the torrent's state (`limitTiming`).
-- **Appearance and layout:** its sections become a vertical tab list beside the options, in a wider dialog that keeps one height while switching sections.
-- **About** (`AboutD`): the mark and wordmark, the version, the components (a missing one in amber, as something waiting), and Copy versions, which puts them on the clipboard as plain lines (`versionsText`) for a report.
+- **Remove** (`RemoveTransfers` in `Dialogs.tsx`): the transfers being removed, each with its state ("Completed · 1.5 MB", "Paused at 3%"), up to five and a count of the rest; an amber line when one of them is active and will stop; then "Files on disk" as two choices, Keep and "Delete permanently: from disk, not to the Trash". Cancel has focus; the destructive button names what it does.
+- **Torrent limits** (`TorrentLimits`): the file name as subtitle; each limit as a field with its unit (KiB/s), choices for Engine default and Unlimited, and a line that says what the value means (`limitMeaning`: "2.5 MiB/s", or "Engine default: the limit set in Settings › Speed"); then when the limits apply, from the torrent's state (`limitTiming`).
+- **Appearance and layout** (`LayoutDialog.tsx`): its sections (Appearance, Queue, Charts, Inspector, Status bar, Window) are a vertical tab list beside the options, in a wider dialog that keeps one height while switching sections. Queue has the presentation, density, row height, list font, columns and thumbnails; Inspector has whether it shows, where it sits and its height at the bottom.
+- **About** (`About.tsx`): the mark and wordmark, the version, the components (a missing one in amber, as something waiting), and Copy versions, which puts them on the clipboard as plain lines (`versionsText`) for a report.
 - **FLUX Command, the browser extension and pairing** keep their structure, which already fits D. They take D's surfaces and type: in FLUX Command the current option carries the lane, and the extension's setup steps read as a numbered stepper.
 
 ## Media Studio
 
-`explore/StudioD.tsx`, `explore/StudioTimeline.tsx`, `explore/studio-d.css`. `MediaStudio.tsx` renders it when the shown direction is D, lazily, so a release bundle does not contain it. Both layouts read one state (`useStudio.ts`) and one set of rules (`studioModel.ts`, tested in `studio-model.test.ts`); the shipped layout sends the same export body as before.
+`MediaStudio.tsx`, `StudioTimeline.tsx`, `MediaStudio.css`, in a chunk of its own that loads when Media Studio first opens. It reads one state (`useStudio.ts`) and one set of rules (`studioModel.ts`, tested in `studio-model.test.ts`).
 
 - **Editor, not a form.** The source's name and facts (length, size, frame rate, codecs, sample rate, channels, bit rate, from ffprobe) head the canvas. Under them: the preview (a playable video, or the engine's frames), then a transport (Play, Play selection, the time, Start here, End here, Full length) and the timeline.
 - **Timeline.** A ruler, a filmstrip of the engine's frames, the source's real waveform (peak and RMS per bucket from one FFmpeg decode, `GET /convert/source/:id/waveform`), trim handles that are the cutter's start and end, and a playhead. Handles and the playhead are dragged with the pointer or moved with the arrow keys.
 - **Crop.** For Reframe, a crop box over the preview that moves and resizes from its corners, with ratio choices (9:16, 4:5, 1:1, 16:9, 4:3, 3:2, 2:3), zoom and position. The figures it shows are the engine's crop arithmetic.
-- **Inspector.** The tools that fit the source (Convert, Audio cutter, Reframe) as tabs; presets that fit the source and tool, each a real format, quality and size; Output (format, quality, size, where a size sends `resolution`). In D, the trim also applies to video exports.
+- **Inspector.** The tools that fit the source (Convert, Audio cutter, Reframe) as tabs; presets that fit the source and tool, each a real format, quality and size; Output (format, quality, size, where a size sends `resolution`). The trim also applies to video exports. The inspector keeps its own width (352 px, 316 px under 1280 px) until the split between source and inspector is dragged; the share is then stored with the layout (`studioShare`).
 - **What Export makes** sits in the footer directly above the Export button: encoder and quality setting (CRF or bit rate), output size, length and the folder. It stays in view however far the settings above it scroll.
 - **Export queue.** The engine's conversion jobs, newest first, with FFmpeg's progress, Stop (which ends FFmpeg and removes the partial output), Show in Downloads and Open as source.
 
@@ -113,25 +115,25 @@ No control is decorative: each one changes what the engine is asked to do, or wh
 
 ## Production changes that came with D
 
-- **Sortable headers** (all designs): see D-22. `frontend/src/sortModel.ts`, tests in `frontend/test/sort-model.test.ts`.
-- **Movable columns** (all designs): see D-23. `moveColumn` in `frontend/src/layout-model.ts`.
+- **Sortable headers:** see D-22. `frontend/src/sortModel.ts`, tests in `frontend/test/sort-model.test.ts`.
+- **Movable columns:** see D-23. `moveColumn` in `frontend/src/layout-model.ts`.
 - The status bar's Tor label no longer shrinks under the folder path in a narrow window.
-- With Settings and the dialogs (no change to how the current design looks or behaves): `Modal` moved to `Modal.tsx` and takes an optional class and subtitle; `TabList` takes `vertical`; New download's state is the `useAddDownload` hook, and the Settings rows and their saving are `settingRows.tsx`, shared by both designs. Tests: `settingsModel.test.ts`, `tabs.test.ts`, `newDownloadModel.test.ts`, `dialogModel.test.ts`.
+- With Settings and the dialogs: `Modal` moved to `Modal.tsx` and takes an optional class and subtitle; `TabList` takes `vertical`; New download's state is the `useAddDownload` hook, and the Settings rows and their saving are `settingRows.tsx`. Tests: `settingsModel.test.ts`, `tabs.test.ts`, `newDownloadModel.test.ts`, `dialogModel.test.ts`.
+- **Workspace layout version 3** (D-25): the presentation, the inspector's dock, the sidebar mode and the folded Flow groups are stored with the layout. Tests: `layout-model.test.ts`.
 
-## Trying D
+## Consolidation (2026-12-24)
 
-- In a development build: the switcher at the foot of the window, `?direction=d` in the address, or the stored `flux.review.direction`.
-- A packaged review app opens on D when it is built with `VITE_FLUX_REVIEW=1 VITE_FLUX_REVIEW_DIRECTION=d` (add `VITE_FLUX_REVIEW_PRESENTATION=table` to start in Table). A stored choice still wins. Release builds ignore these variables.
+D became the only interface in five steps on `feat/kelex-next`: the layout's version 3, the archive of A, B and C, D in place of the earlier interface (keeping its bottom dock, pane height, Media Studio split and Layout options), the move out of `explore/` under plain names, and D's styles and tokens as the production ones. The review switch, `VITE_FLUX_REVIEW*`, `?direction=`, `data-direction` and the baseline-only components are gone. Review builds stored D's own settings under `flux.review.direction.d.*`; a first version 3 layout starts from them, and they are never removed.
 
 ## Verification
 
-- **Browser:** 68 captures of D (900, 1280 and 1440 px; Obsidian, Graphite and Light) beside 160 of the current design and A–C, all against a scratch engine fed by local fixtures; recordings of Flow and Table, the adaptive layout, inspection, views, the workspaces, and a network outage and its recovery in Flow and in Table. Local board: `design/review/kelex-next/d/index.html`.
+- **Consolidation:** the computed styles of every element in 38 states (themes, sizes, docks, sidebar modes, Flow and Table, dialogs, Settings, Media Studio) match the last review build of D, apart from the intended changes; captures in `design/review/kelex-next/rc/consolidation/` (local).
+- **Browser (review):** 68 captures of D (900, 1280 and 1440 px; Obsidian, Graphite and Light) beside 160 of the earlier design and A–C, all against a scratch engine fed by local fixtures; recordings of Flow and Table, the adaptive layout, inspection, views, the workspaces, and a network outage and its recovery in Flow and in Table. Local board: `design/review/kelex-next/d/index.html`.
 - **Packaged app:** review builds with a scratch identifier (`com.flux.dreviewtest`), one opening in Flow at the default window size and one in Table at 1080 × 760, run on a scratch home, download folder and port, captured window by window. The run includes a network outage and recovery ([`verification/NATIVE_DESKTOP.md`](../verification/NATIVE_DESKTOP.md#direction-d-review-builds)).
 - **Tests:** `sort-model.test.ts`, `transferStatus.test.ts`, `settingsModel.test.ts`, `newDownloadModel.test.ts`, `dialogModel.test.ts`, `studio-model.test.ts`, `studio-media.test.mjs`, `extension-handoff.test.mjs` ([`TEST_REPORT.md`](../TEST_REPORT.md)).
 
 ## Not covered yet
 
 - FLUX Command, the extension's setup dialog and pairing are restyled only (see above).
-- D's Table has no column menu of its own. Column visibility is in the Layout dialog, as in the current design.
-- D's Media Studio keeps its inspector at a fixed width; the shipped layout's draggable split does not apply to it ([`KNOWN_ISSUES.md`](../KNOWN_ISSUES.md)).
-- Nothing of D is in a release build until the owner chooses a direction.
+- D's Table has no column menu of its own. Column visibility is in the Layout dialog, as it was before D.
+- The consolidated interface has not yet been run as a packaged app; the packaged checks above were of review builds ([`KNOWN_ISSUES.md`](../KNOWN_ISSUES.md)).
