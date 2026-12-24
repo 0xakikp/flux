@@ -10,24 +10,25 @@
 |---|---|
 | Brand (FLUX) | Done: name, mark, icons, themes, About, docs. Existing KELEX installs, folders, variables and the CLI name keep working |
 | Security | Done for the high-risk findings: loopback boundary, token auth, engine proof, extension pairing, file confinement, durable state. Tools stop with the engine even when it is killed (macOS). Content Security Policy and minimal window permissions. Development runs cannot reach real FLUX data (`FLUX_ISOLATED=1`, a guard in every test file; [`INCIDENT_2026-12-24.md`](INCIDENT_2026-12-24.md)). Keychain passwords built behind `--features keychain` and tested with stand-ins only. Open: extension ID, tool groups on Windows ([`SECURITY_REVIEW.md`](SECURITY_REVIEW.md)) |
-| Downloads workspace | Current design unchanged: one top bar, one toolbar, the queue, a bottom inspector, a status bar. Three alternative directions (A Refined Precision, B Adaptive Workspace, C FLUX Flow) run in review builds only, waiting for the owner's choice (local board: `design/review/kelex-next/explore/index.html`). Direction D (Adaptive Flow) combines them and has its own Settings and dialogs ([`design/DIRECTION_D.md`](design/DIRECTION_D.md)) |
+| Downloads workspace | Current design unchanged: one top bar, one toolbar, the queue, a bottom inspector, a status bar. Four alternative directions run in review builds only, waiting for the owner's choice: A Refined Precision, B Adaptive Workspace, C FLUX Flow, and D Adaptive Flow, which combines them with Flow and Table presentations of one state and its own Settings, dialogs and Media Studio ([`design/DIRECTION_D.md`](design/DIRECTION_D.md); local board `design/review/kelex-next/d/index.html`) |
 | Media Studio | Current design unchanged. Direction D (review builds only) lays the same state out as an editor: timeline with waveform, filmstrip and trim handles, crop box, presets, export summary and an export queue with Stop. The engine gained waveforms, thumbnail widths, more metadata and a Stop that really stops FFmpeg |
+| Network recovery | Done: after their retries, transfers wait for a lost network (up to 30 minutes by default) and continue from their partial file through their own route, checked on the bytes in tests and in packaged D review builds. Resume at launch is a setting, off by default. A proxy or Tor route is kept through retries, a web link that turns into a torrent, and media streams FFmpeg fetches ([`design/NETWORK_RECOVERY.md`](design/NETWORK_RECOVERY.md)) |
 | Performance | Queue windowing, memoized rows, batched updates; engine lists without speed histories and progress saved every 15 s. Measured in [`PERFORMANCE_REPORT.md`](PERFORMANCE_REPORT.md) |
 | Interface correctness | Audit bugs 1, 2, 4–7 and 9–17 fixed; 3 and 8 open |
 | Accessibility | Contrast, minimum text size, queue grid semantics, one tab stop, focus return, announcements and real tabs done. A VoiceOver pass is open (it needs the owner: it takes over speech and the keyboard) |
-| Programme features | FLUX Command (⌘K), the Settings workspace (⌘,) and drops on the window (FLUX Capture) done. An optional total download limit for web downloads (off by default; torrents not yet held to a share). Pulse and Flow exist only in the review directions; deeper Lens not started. 310 capabilities audited: 130 verified, 31 implemented but not verified, 66 partial, 72 missing, 11 deferred ([`FEATURE_MATRIX.md`](FEATURE_MATRIX.md)) |
-| Desktop integration | macOS menu bar and Open built. A scratch build verified 24 of 44 native checks: menus, window controls, minimise, engine crash, sleep, relaunch ([`verification/NATIVE_DESKTOP.md`](verification/NATIVE_DESKTOP.md)). Drag and drop, pickers, playback and Open need a person at the window. Debug builds run on a development profile of their own. Notifications, tray and associations not started |
-| Browser extension | FLUX Capture verified in a scratch Chrome against a scratch engine: 35 of 38 checks pass; not implemented: light theme, interception beyond link clicks. Three fixes ([`verification/EXTENSION.md`](verification/EXTENSION.md)) |
+| Programme features | FLUX Command (⌘K), the Settings workspace (⌘,) and drops on the window (FLUX Capture) done. An optional total download limit for web downloads (off by default; torrents not yet held to a share). Pulse and Flow exist only in the review directions (A–D); deeper Lens not started. 325 capabilities audited: 148 verified, 29 implemented but not verified, 70 partial, 66 missing, 12 deferred ([`FEATURE_MATRIX.md`](FEATURE_MATRIX.md)) |
+| Desktop integration | macOS menu bar and Open built. A scratch build verified 24 of 44 native checks: menus, window controls, minimise, engine crash, sleep, relaunch ([`verification/NATIVE_DESKTOP.md`](verification/NATIVE_DESKTOP.md)); two Direction D review builds then recovered from a network outage with a byte-identical file. Drag and drop, pickers, playback and Open need a person at the window. Debug builds run on a development profile of their own. Notifications, tray and associations not started |
+| Browser extension | FLUX Capture redesigned in Direction D's language for everyone (dark and light, lifecycle groups, diagnoses, a live rate line) and checked in a scratch Chrome against a scratch engine: 49 of 50 checks, 1 partial (Chrome's cookie-permission dialog). Not implemented: interception beyond link clicks ([`verification/EXTENSION.md`](verification/EXTENSION.md)) |
 | Rebrand | Verified end to end ([`verification/REBRAND.md`](verification/REBRAND.md)). Gaps: the bundle name "FLUX Desktop" in the app menu and Dock, unused DMG and installer art, no tray |
 | Platforms | macOS Apple silicon only. Windows and Linux never built |
 
 ## Verification
 
-185 automated tests pass in a scratch home (`npm test`), plus 15 in the desktop shell with and without `--features keychain` ([`TEST_REPORT.md`](TEST_REPORT.md)). FLUX Capture was checked in a scratch Chrome profile. The design directions were captured against a scratch engine.
+185 automated tests pass in a scratch home (`npm test`), plus 15 in the desktop shell with and without `--features keychain` ([`TEST_REPORT.md`](TEST_REPORT.md)). FLUX Capture was checked in a scratch Chrome profile. The design directions were captured against a scratch engine (Direction D: 68 captures, 19 recordings with the other designs, and two packaged review builds).
 
 ## Decisions waiting for the owner
 
-1. Choose a design direction (or parts of several) on the local board `design/review/kelex-next/explore/index.html`; nothing is consolidated until then.
+1. Choose a design direction (or parts of several) on the local board `design/review/kelex-next/d/index.html` (D beside the current design and A–C; also in the review ZIP); nothing is consolidated until then.
 2. Review `feat/kelex-next` and decide when to merge it into `main`.
 3. Upload `brand/export/social-preview.png` as the repository's social preview (a GitHub setting, not done automatically).
 4. Developer ID signing and notarization need a paid Apple account.
@@ -36,8 +37,9 @@
 7. A fixed extension ID (`key` in the manifest) is permanent once browsers have paired with it; decide store distribution first ([`design/EXTENSION_IDENTITY.md`](design/EXTENSION_IDENTITY.md)).
 8. The app menu, Dock and Cmd-Tab show "FLUX Desktop" (the bundle name); renaming the bundle is a naming decision ([`verification/REBRAND.md`](verification/REBRAND.md)).
 9. `npm run tauri dev` now always runs on a development profile (`desktop/.dev-profile`, port 3311) and refuses your real queue; use the installed app for your own downloads, or ask for an explicit opt-in.
-10. Whether a web link that serves a torrent may start a torrent. Today it does when the total limit is off, and its peers skip the job's proxy and Tor ([`KNOWN_ISSUES.md`](KNOWN_ISSUES.md)).
-11. Whether transfers that were running at quit resume at launch (today they come back paused), and how long a network outage may last before transfers fail (today about 15 s).
+10. A web link that serves a torrent: with a proxy or Tor, FLUX now saves the `.torrent` file instead of starting BitTorrent around the route; without a route it still starts the torrent. Say if a link without a route should also only save it.
+11. Defaults for recovery: resume at launch is a setting, off by default (transfers come back paused), and transfers wait up to 30 minutes for a lost network (Settings › Transfers). Say if either default should change.
+12. Whether RSS feed checks and the public torrent search should go through Tor when Tor is the default for new downloads. Today they connect directly ([`KNOWN_ISSUES.md`](KNOWN_ISSUES.md)).
 
 ## Commits on this branch since `main`
 
@@ -45,6 +47,14 @@ See `git log main..feat/kelex-next`. The recent ones:
 
 | Commit | Change |
 |---|---|
+| `c61ad04` | D's Media Studio keeps what Export makes beside the Export button |
+| `b12297e` | Merge: Direction D's Settings and dialogs (section navigation, search, named variables; New download in three stages; Remove, Torrent limits, Layout, About) |
+| `b372349` | A routed transfer's skipped yt-dlp update points at Settings › Check for updates |
+| `cb99993` | Merge: Direction D's Media Studio as an editor, and its engine support (waveform, frame widths, metadata, a Cancel that stops FFmpeg) |
+| `d87e941` | Merge: FLUX Capture redesigned, dark and light |
+| `c44c7e4` | Fixes from the review of Direction D (Flow after a switch, waiting rows, sidebar pin, column drag) |
+| `a1d9a12` | Every media stream keeps its proxy or Tor route (FFmpeg-fetched HLS went direct) |
+| `b3919d4` | Merge: network recovery, resume at launch and the torrent route rule (state version 5) |
 | `e091ef8` | Merge: native desktop verification of a scratch build; debug builds on a development profile; FLUX Command's list in WebKit; dialog focus |
 | `7c34c22` | Merge: the total limit's review findings closed (one request per connection, ftp redirects, torrents saved not followed, proxy requests, SOCKS lengths, handshake limit) |
 | `98e3788` | Fixes from an independent review of the directions: Pulse history and offline state, Retry only where possible, keyboard reach in C |

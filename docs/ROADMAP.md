@@ -24,16 +24,18 @@ Ordered by what most improves FLUX for the person using it, then by risk. Status
 - FLUX Capture verified in a scratch Chrome; three fixes (multi-link selections, colours, cookie permission).
 - Three design directions (A, B, C) on the real components, in review builds only, with an offline comparison board. Waiting for the owner's choice.
 - Native check of a scratch build: 24 of 44 checks verified ([`verification/NATIVE_DESKTOP.md`](verification/NATIVE_DESKTOP.md)). Debug builds run on a development profile of their own.
+- Resilient transfers: after their retries, transfers wait for a lost network (up to 30 minutes by default) and continue from their partial file through their own route, checked on the bytes; resume at launch is a setting, off by default. A web link that turns into a torrent is saved, not started, when the transfer has a proxy or Tor, and every media stream keeps its route ([`design/NETWORK_RECOVERY.md`](design/NETWORK_RECOVERY.md)).
+- Direction D (Adaptive Flow), in review builds only: B's sidebar, C's Pulse and Flow, A's table, with its own Media Studio editor, Settings and dialogs, and a redesigned FLUX Capture in dark and light ([`design/DIRECTION_D.md`](design/DIRECTION_D.md)). Waiting for the owner's choice with A, B and C.
 
 ## Next
 
-1. **The owner chooses a design direction** (or parts of several). Then consolidate it into the production design with a migration that keeps every stored preference, restyle FLUX Capture to match (with a light theme), and retire the other directions and the review switch.
+1. **The owner chooses a design direction** (or parts of several). Then consolidate it into the production design with a migration that keeps every stored preference, and retire the other directions and the review switch. FLUX Capture already has D's redesign with dark and light themes; restyle it again only if another direction is chosen.
 2. **Engine control through aria2 RPC, for torrents.** A total limit for web downloads (aria2, curl, yt-dlp) is done behind a setting ([`design/GLOBAL_BANDWIDTH.md`](design/GLOBAL_BANDWIDTH.md)); torrents count toward it but are not yet held to a share. The design for that is in the same document: each torrent's aria2 with `--enable-rpc` on a random loopback port and secret, and the engine setting each one's limit live with `aria2.changeOption`. Caveats measured on 2026-12-24: aria2's BitTorrent limiter overshoots for about 2 s after a change (1.65, 4.93 and 9.57 MiB/s in the first 2 s at 1, 2 and 4 MiB/s), and with RPC aria2 keeps running after its download finishes, so the engine has to watch it over RPC and stop it itself.
 3. **Site passwords in the Keychain.** Implemented behind `--features keychain` ([`design/CREDENTIAL_STORE.md`](design/CREDENTIAL_STORE.md)). Remaining: the owner's trial on a separate macOS account, `downloadManager.ready` waiting for the credential store, a site-logins interface, and Windows and Linux stores.
 
 ## Later
 
-- **Resilient transfers:** retry network errors until the network returns, instead of failing after about 15 s; pause the queue below a free-space floor; decide whether running transfers resume at launch.
+- **Resilient transfers:** pause the queue below a free-space floor; route RSS checks and the torrent search through Tor when it is the default (an owner decision); have a yt-dlp stream that drops part-way wait for the network instead of failing.
 
 - **FLUX Capture:** opt-in clipboard detection; the extension's transfer list gains open and reveal.
 - **FLUX Pulse:** per-transfer connections and peers from aria2; disk write rate; a quieter Graphs panel.
