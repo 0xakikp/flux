@@ -30,6 +30,7 @@ The review predates the FLUX rename and keeps the names it reviewed. Fixes are o
 | F-17 | Open | Signing and notarization need a paid Apple account, which is the owner's decision. |
 | F-18 | Fixed | The engine refuses a non-loopback `HOST` unless `FLUX_ALLOW_REMOTE=1` is set, and tokens are still required. |
 | New | Control | Open (desktop app) accepts only paths inside the download folder after resolving links, and refuses programs, scripts, installers and shortcuts by name, and any executable file, so FLUX never starts downloaded code. The interface hides Open for the same names. |
+| New | Control | Settings (`POST /system/settings`) need a full-control token, so a paired extension cannot change Tor, limits or concurrency (`security.test.mjs`). Unknown keys and out-of-range values are refused, and a request is applied whole or not at all. A setting fixed by an environment variable cannot be changed through the API (409). |
 | F-19 | Partly fixed | `trustProxy` is off, CORS credentials are off, and aria2 and curl ignore personal config files. |
 
 ---

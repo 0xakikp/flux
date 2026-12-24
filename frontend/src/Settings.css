@@ -1,0 +1,162 @@
+/* Settings page: one column of rows divided by rules, no boxes around sections. */
+.settings-page {
+  container-type: inline-size;
+}
+/* App.css loads after this file, so these outrank its generic .content width. */
+.settings-page .settings-content {
+  max-width: 760px;
+}
+.settings-page .heading h1 {
+  font-size: var(--text-xl);
+}
+.settings-tabs {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 2px;
+  padding-bottom: 10px;
+  border-bottom: 1px solid var(--line);
+}
+.settings-tabs button {
+  height: 28px;
+  padding: 0 12px;
+  border-radius: 6px;
+  font-size: var(--text-sm);
+  color: var(--muted);
+}
+.settings-tabs button:hover {
+  color: var(--text);
+}
+.settings-tabs button[aria-selected='true'] {
+  background: var(--active);
+  color: var(--text);
+}
+.settings-section {
+  padding-bottom: 24px;
+}
+.setting {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto;
+  align-items: center;
+  gap: 8px 32px;
+  padding: 14px 0;
+  border-bottom: 1px solid var(--line-soft);
+}
+.setting-wide {
+  grid-template-columns: minmax(0, 1fr);
+}
+.setting-text {
+  min-width: 0;
+}
+.setting-label {
+  font-size: var(--text-md);
+  font-weight: 500;
+  color: var(--text);
+}
+.setting-text p {
+  margin-top: 3px;
+  max-width: 52ch;
+  font-size: var(--text-sm);
+  line-height: 1.5;
+  color: var(--muted);
+}
+.setting-control {
+  display: flex;
+  justify-content: flex-end;
+  min-width: 0;
+}
+.setting-input,
+.setting-select {
+  height: 30px;
+  padding: 0 10px;
+  border: 1px solid var(--control-line);
+  border-radius: 6px;
+  background: var(--bg);
+  color: var(--text);
+  font-size: var(--text-md);
+}
+.setting-input {
+  width: 120px;
+  font-variant-numeric: tabular-nums;
+}
+.setting-select {
+  min-width: 72px;
+}
+.setting-input:focus,
+.setting-select:focus {
+  outline: 0;
+  border-color: var(--accent);
+  box-shadow: 0 0 0 3px var(--accent-soft);
+}
+.setting-select:disabled {
+  opacity: 0.55;
+}
+.setting-folder {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  min-width: 0;
+}
+.setting-path {
+  max-width: 300px;
+  font-size: var(--text-sm);
+  line-height: 1.5;
+  color: var(--text-2);
+  overflow-wrap: anywhere;
+}
+.setting-state {
+  display: inline-flex;
+  align-items: center;
+  gap: 7px;
+  font-size: var(--text-sm);
+  color: var(--text-2);
+}
+.setting-state i {
+  width: 7px;
+  height: 7px;
+  border-radius: 50%;
+  background: var(--faint);
+}
+.setting-state.on i {
+  background: var(--green);
+}
+.setting-density {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+}
+.setting-density small {
+  font-size: var(--text-xs);
+  color: var(--muted);
+}
+/* Connected browsers sits under the last rule; its own top border would double it. */
+.settings-section .connected {
+  margin-top: 0;
+  padding-top: 14px;
+  border-top: 0;
+}
+.settings-section .connected .option-line {
+  margin-top: 10px;
+}
+.settings-section .hint {
+  font-size: var(--text-sm);
+  line-height: 1.5;
+  color: var(--muted);
+}
+.settings-empty {
+  padding: 18px 0;
+  font-size: var(--text-sm);
+  color: var(--muted);
+}
+.settings-status:not(:empty) {
+  padding-top: 12px;
+  font-size: var(--text-sm);
+  color: var(--muted);
+}
+@container (max-width: 700px) {
+  .setting {
+    grid-template-columns: minmax(0, 1fr);
+  }
+  .setting-control {
+    justify-content: flex-start;
+  }
+}

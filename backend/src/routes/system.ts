@@ -3,7 +3,8 @@ import { execSync } from 'child_process';
 import { readdir, stat, statfs } from 'fs/promises';
 import os from 'os';
 import { join, extname } from 'path';
-import { downloadManager } from '../services/download-manager.js';
+import { downloadManager, SettingError } from '../services/download-manager.js';
+import { settingRanges } from '../utils/settings.js';
 
 import { checkExtractorUpdate, toolVersions } from '../utils/dependencies.js';
 import { engineVersion } from '../version.js';
@@ -98,17 +99,57 @@ export async function systemRoutes(fastify: FastifyInstance) {
     return { running, proxy: downloadManager.getTorProxy() };
   });
 
-  fastify.get('/system/config', async () => {
+  function config() {
+    const fixed = Object.fromEntries(
+      Object.entries(downloadManager.fixedSettings()).map(([name, { variable }]) => [name, variable]),
+    );
     return {
       downloadDir: DOWNLOAD_DIR,
       uploadLimit: downloadManager.getUploadLimit(),
       limitBps: downloadManager.getSpeedLimitBps(),
       highThroughput: downloadManager.getHighThroughput(),
+      ...downloadManager.settings(),
+      torProxy: downloadManager.getTorProxy(),
+      // Settings an environment variable sets, by name: the app shows them as fixed.
+      fixed,
+      ranges: settingRanges,
       port: process.env.PORT || '3001',
       host: process.env.HOST || '127.0.0.1',
       nodeEnv: process.env.NODE_ENV || 'development',
       defaultBrowser: env('DEFAULT_BROWSER') || null,
     };
+  }
+
+  fastify.get('/system/config', async () => config());
+
+  // Changes any of the settings at once. Everything is checked before anything changes.
+  fastify.post('/system/settings', async (request, reply) => {
+    const body = (request.body || {}) as Record<string, unknown>;
+    const known = ['limit', 'uploadLimit', 'highThroughput', 'maxConcurrent', 'maxRetries', 'torDefault'];
+    const unknown = Object.keys(body).find((key) => !known.includes(key));
+    if (unknown) return reply.code(400).send({ error: 'Unknown setting: ' + unknown + '.' });
+    const { limit, uploadLimit, highThroughput, maxConcurrent, maxRetries, torDefault } = body;
+    const limitBps = limit === undefined ? undefined : typeof limit === 'string' ? parseRate(limit || 'off', 'M') : null;
+    if (limitBps === null) return reply.code(400).send({ error: 'Use a speed limit such as 500K, 1.5M or off.' });
+    const uploadBps = uploadLimit === undefined ? undefined : typeof uploadLimit === 'string' ? parseRate(uploadLimit || 'off', '') : null;
+    if (uploadBps === null) return reply.code(400).send({ error: 'Use a torrent upload limit such as 500K, 1.5M or off.' });
+    if (highThroughput !== undefined && typeof highThroughput !== 'boolean')
+      return reply.code(400).send({ error: 'Invalid bandwidth mode.' });
+    try {
+      // Throws before changing anything if a value is invalid or fixed by a variable.
+      downloadManager.updateSettings({
+        maxConcurrent: maxConcurrent as number | undefined,
+        maxRetries: maxRetries as number | undefined,
+        torDefault: torDefault as boolean | undefined,
+      });
+    } catch (err) {
+      if (err instanceof SettingError) return reply.code(err.status).send({ error: err.message });
+      throw err;
+    }
+    if (limit !== undefined) downloadManager.setSpeedLimit(limit as string);
+    if (uploadBps !== undefined) downloadManager.setUploadLimit(aria2Rate(uploadBps));
+    if (highThroughput !== undefined) downloadManager.setHighThroughput(highThroughput as boolean);
+    return config();
   });
 
   fastify.get('/system/health', async () => {

@@ -16,7 +16,7 @@ export const menuItems = [
 export interface MenuFacts {
   /** A dialog is open, so only text editing applies. */
   blocked: boolean;
-  workspace: 'Downloads' | 'Media Studio';
+  workspace: 'Downloads' | 'Media Studio' | 'Settings';
   theme: Theme;
   density: Density | 'custom';
   graphs: boolean;

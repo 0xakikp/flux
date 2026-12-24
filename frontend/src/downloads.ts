@@ -155,11 +155,21 @@ export function diagnosis(error = '') {
 export interface SystemInfo {
   disk: { total: number; free: number } | null;
 }
+/** Engine settings an environment variable can fix (the Settings page shows them as fixed). */
+export type FixableSetting = 'maxConcurrent' | 'maxRetries' | 'torDefault';
+/** What /system/config reports. Fields an older engine does not send stay undefined. */
 export interface Config {
   downloadDir: string;
   limitBps?: number;
   uploadLimit?: string;
   highThroughput?: boolean;
+  maxConcurrent?: number;
+  maxRetries?: number;
+  torDefault?: boolean;
+  torProxy?: string;
+  /** Settings set by an environment variable, with the variable's name. */
+  fixed?: Partial<Record<FixableSetting, string>>;
+  ranges?: { maxConcurrent: [number, number]; maxRetries: [number, number] };
 }
 
 export function useEngine(onAdded: (id:string)=>void) {

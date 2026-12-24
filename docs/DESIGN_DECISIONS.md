@@ -2,6 +2,10 @@
 
 Each entry records a decision, why it was made and what it rules out. Newest first. Change a decision by adding a new entry that replaces it, not by editing the old one.
 
+## D-19 · Settings is a page, and a setting saves when it changes (2026-12-24)
+
+The Engine settings dialog became a Settings workspace beside Downloads and Media Studio, opened with ⌘, or the gear, with tabs for Transfers, Speed, Privacy, Browser and Appearance; FLUX Command opens each tab by name. There is no Save button: a choice saves when it is made, and a typed limit when the field is left or Enter is pressed (Escape restores it), with the result announced. Settings that only an environment variable could change (transfers at once, retries, Tor for new downloads) are now kept by the engine; when the variable is set it still wins, and the row shows its name read-only rather than accepting a change that would not take effect. The download folder stays a startup choice, because moving it would move the queue's state with it. An explicit Tor choice in New download always wins, and torrents never take the Tor default, since aria2 cannot route peer traffic through Tor. This replaces the Engine settings part of D-13.
+
 ## D-18 · A menu bar on macOS only; Open never runs a program (2026-12-24)
 
 The macOS app has a full menu bar. Each item is a FLUX Command entry, so a menu choice runs the same function as the palette and the toolbar, and items are disabled while they would do nothing or while a dialog is open. Windows and Linux get no menu bar: there it would sit inside the window above the toolbar, and the shortcuts already work. Open (⌘O, the row menu, the inspector) opens a finished file with its default app, but never a program, script, installer or shortcut, by name or by executable bit; those are shown in their folder instead, so nothing in FLUX starts code that came from the internet. Enter keeps showing a row's details, because the row's name is a button; double-click keeps showing the file in its folder.

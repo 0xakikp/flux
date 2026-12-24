@@ -164,6 +164,10 @@
   background: var(--hover);
   color: var(--text);
 }
+.top-tools button[aria-current='page'] {
+  background: var(--active);
+  color: var(--text);
+}
 .topbar :focus-visible {
   outline-offset: -2px;
 }
@@ -543,6 +547,7 @@
 .row-check input,
 .modal input[type='checkbox'],
 .layout-options input[type='checkbox'],
+.settings-page input[type='checkbox'],
 .chart-picker-panel input {
   appearance: none;
   display: inline-grid;
@@ -556,15 +561,15 @@
   background: transparent;
   cursor: pointer;
 }
-:is(.file-heading, .row-check, .modal, .layout-options, .chart-picker-panel) input[type='checkbox']:hover {
+:is(.file-heading, .row-check, .modal, .layout-options, .settings-page, .chart-picker-panel) input[type='checkbox']:hover {
   border-color: var(--muted);
 }
-:is(.file-heading, .row-check, .modal, .layout-options, .chart-picker-panel) input[type='checkbox']:checked,
+:is(.file-heading, .row-check, .modal, .layout-options, .settings-page, .chart-picker-panel) input[type='checkbox']:checked,
 :is(.file-heading, .row-check) input[type='checkbox']:indeterminate {
   border-color: var(--accent);
   background: var(--accent) center / 10px no-repeat;
 }
-:is(.file-heading, .row-check, .modal, .layout-options, .chart-picker-panel) input[type='checkbox']:checked {
+:is(.file-heading, .row-check, .modal, .layout-options, .settings-page, .chart-picker-panel) input[type='checkbox']:checked {
   background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 10 10'%3E%3Cpath d='M2 5.2 4.1 7.2 8 3' fill='none' stroke='%2308101f' stroke-width='1.6' stroke-linecap='round' stroke-linejoin='round'/%3E%3C/svg%3E");
 }
 :is(.file-heading, .row-check) input[type='checkbox']:indeterminate {

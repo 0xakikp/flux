@@ -5,7 +5,7 @@
 ## State
 
 - Branch `feat/kelex-next`, pushed. `main` is untouched at `359679e`; only the owner merges.
-- 67 automated tests pass (`HOME=$(mktemp -d) npm test`), and 2 in the desktop shell (`cargo test --offline`). Interface typecheck, lint and build are clean.
+- 71 automated tests pass (`HOME=$(mktemp -d) npm test`), and 2 in the desktop shell (`cargo test --offline`). Interface typecheck, lint and build are clean.
 - The owner has not yet reviewed the branch. Nothing is released.
 
 ## What the last session did
@@ -19,13 +19,14 @@
 7. Accessible queue: grid roles, one tab stop, focus return, announcements (`announce.ts`).
 8. macOS menu bar (`desktop/src-tauri/src/menu.rs`, `nativeMenu.ts`, `menuModel.ts`), Shift+arrow ranges, ⌘O and Open (`openable.ts`, `open_download`), which never opens programs.
 9. Real tabs everywhere a set of views switches (`Tabs.tsx`, `tabModel.ts`).
+10. Settings workspace (`SettingsPage.tsx`, `settingsModel.ts`, `Settings.css`) in place of the Engine settings dialog. Transfers at once, retries and the Tor default are stored in `state.json` version 2 (`backend/src/utils/settings.ts`, `POST /system/settings`); an environment variable still fixes each one. Each section is in FLUX Command; the menu bar keeps its single Settings… item.
 
 ## Pick up here
 
 In order ([`ROADMAP.md`](ROADMAP.md) has the detail):
 
-1. **Settings workspace** to replace the Engine settings dialog. Add its sections to FLUX Command (`commands.tsx`) and the menu bar (`menu.rs`, `menuModel.ts`).
-2. **Engine:** lighter list payloads, aria2 RPC, process groups, Keychain.
+1. **Engine:** lighter list payloads, aria2 RPC (a global limit that reaches running transfers; restart order; slots for seeding and dead magnets), process groups, Keychain.
+2. **Then:** CSP and the capability review (F-11), the extension's fixed ID (F-16), FLUX Capture drop and opt-in clipboard.
 
 ## Practical notes
 
@@ -35,6 +36,7 @@ In order ([`ROADMAP.md`](ROADMAP.md) has the detail):
 - The extension popup has only been tested through `desktop/test/extension-handoff.test.mjs`. Do not load it in the owner's browser profile; use a fresh profile.
 - `desktop/test/engine-lifecycle.test.mjs` needs a built app. Build to a scratch location and do not install it over `/Applications/FLUX Desktop.app`. Build test copies with their own identifier (`TAURI_CONFIG='{"identifier":"…"}'`) so WebKit keeps their page data apart from the installed app's. Use that build to click through the menu bar and Open, which have not been used in a running app yet.
 - A new menu item needs its id in `menu.rs` and `menuModel.ts` and a FLUX Command entry (or a case in `App.tsx`); `nativeMenu.test.ts` fails otherwise.
+- A new engine setting goes in `utils/settings.ts` (default, range, variables) and in `Config` in `frontend/src/downloads.ts`; `settings.test.mjs` shows how to test it against a synthetic state file. The page hides rows the connected engine does not report, so an older engine still works.
 - Brand leftovers: wire the DMG background and NSIS images into `tauri.conf.json`; the tray icon belongs with desktop integration.
 
 ## Owner decisions pending
