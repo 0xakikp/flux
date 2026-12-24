@@ -83,7 +83,7 @@ import { useNativeMenu } from './nativeMenu';
 import { canOpen } from './openable';
 import { droppedLinks, isTorrentFile, offersCapture } from './capture';
 import './App.css';
-import { reviewEnabled, rowHeightFor, useDirection, useReviewSetting } from './explore/direction';
+import { builtPresentation, reviewEnabled, rowHeightFor, useDirection, useReviewSetting } from './explore/direction';
 import { DirectionSwitcher } from './explore/DirectionSwitcher';
 import { Inspector, type Dock } from './explore/Inspector';
 import { Sidebar } from './explore/Sidebar';
@@ -125,7 +125,7 @@ function App() {
   const [folded, setFolded] = useReviewSetting<Group[]>(direction, 'folded', []);
   // D shows one queue two ways, as a flow of groups or as a table: the same list, selection and
   // filters, so switching changes only the presentation.
-  const [presentation, setPresentation] = useReviewSetting<'flow' | 'table'>(direction, 'presentation', 'flow');
+  const [presentation, setPresentation] = useReviewSetting<'flow' | 'table'>(direction, 'presentation', builtPresentation);
   const flowMode = direction === 'c' || (direction === 'd' && presentation === 'flow');
   const sided = direction === 'b' || direction === 'd';
   const [sideHidden, setSideHidden] = useReviewSetting(direction, 'sideHidden', false);
