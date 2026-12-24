@@ -1,4 +1,3 @@
-import { spawn } from 'node:child_process';
 import { createInterface } from 'node:readline';
 import { basename, dirname, extname, join } from 'node:path';
 import { createWriteStream } from 'node:fs';
@@ -9,6 +8,7 @@ import { findSystemBinary, resolveBinary, updateExtractor } from '../utils/depen
 import { extractorContext, responseFilename, safeName } from './source-info.js';
 import type { Download } from '../models/download.js';
 import { env, partialPrefix } from '../utils/brand.js';
+import { spawnTool, stopTool } from '../utils/children.js';
 
 // Markers the engine asks yt-dlp and curl to print, so their output can be told apart from tool logs.
 const mark = {
@@ -71,10 +71,8 @@ class ToolError extends Error {
 async function run(t: Transfer, bin: string, args: string[], onLine?: (line: string) => void) {
   t.signal.throwIfAborted();
   await new Promise<void>((resolve, reject) => {
-    const child = spawn(bin, args, { stdio: ['ignore', 'pipe', 'pipe'] });
-    const stop = () => {
-      child.kill('SIGTERM');
-    };
+    const child = spawnTool(bin, args);
+    const stop = () => stopTool(child);
     t.signal.addEventListener('abort', stop, { once: true });
     let lastError = '';
     let diagnostic = '';

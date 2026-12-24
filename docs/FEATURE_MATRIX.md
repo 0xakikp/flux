@@ -42,7 +42,7 @@ What FLUX does today, on which surface, and how it is verified. Updated 2026-12-
 | Settings saved in the engine state (version 2); version 1 files upgrade in place; an environment variable fixes a setting | ✅ | `settings.test.mjs` (synthetic version 1 fixture, restart, 409 for fixed settings) |
 | macOS quarantine attribute on downloaded files | ◐ | Code only (`utils/quarantine.ts`); not covered by a test |
 | Existing KELEX folders, variables and preferences keep working | ✅ | `brand-migration.test.mjs`, `layout-model.test.ts` |
-| Child processes stop with the engine | ◐ aria2 yes; yt-dlp, curl and FFmpeg not yet | `security.test.mjs` (aria2) |
+| Tools stop with a cancelled transfer and with the engine, even when it is killed | ✅ macOS; Linux runs the same code, untested; ◐ Windows (aria2 only) | `processes.test.mjs` (SIGKILL with aria2c, curl and yt-dlp running), `security.test.mjs` (aria2) |
 | Site passwords in the macOS Keychain | ○ (owner-only file today) | |
 
 ## Interface

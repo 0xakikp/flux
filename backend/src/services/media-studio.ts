@@ -1,4 +1,4 @@
-import { execFile, spawn } from 'node:child_process';
+import { execFile } from 'node:child_process';
 import { promisify } from 'node:util';
 import { randomUUID } from 'node:crypto';
 import { createInterface } from 'node:readline';
@@ -8,6 +8,7 @@ import { basename, extname, join } from 'node:path';
 import { z } from 'zod';
 import { resolveBinary } from '../utils/dependencies.js';
 import { downloadRoot } from '../utils/brand.js';
+import { spawnTool } from '../utils/children.js';
 import { downloadManager } from './download-manager.js';
 import type { Download } from '../models/download.js';
 
@@ -289,7 +290,7 @@ export async function startExport(
   const done = (async () => {
     try {
       await new Promise<void>((resolve, reject) => {
-        const child = spawn(
+        const child = spawnTool(
           bin,
           [
             '-nostdin',
@@ -310,7 +311,7 @@ export async function startExport(
             '-nostats',
             temp,
           ],
-          { signal: controller.signal, stdio: ['ignore', 'pipe', 'pipe'] },
+          { signal: controller.signal },
         );
         let stderr = '',
           failure: Error | undefined;
