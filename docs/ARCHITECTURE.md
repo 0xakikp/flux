@@ -45,8 +45,10 @@ FLUX is four programs that talk over loopback HTTP and one WebSocket:
 
 - Picks port 3001 or 3002. It reuses an engine there only if that engine proves it holds the token. Otherwise it starts the bundled `flux-engine` sidecar on the first free port, with logs in the app log folder.
 - Gives the UI the engine URL and token through the `engine_connection` command. Nothing else in the webview can read the token file.
-- Reveals files in Finder and shows the extension folder.
+- Reveals files in Finder, opens finished files (`open_download` refuses programs, scripts and installers, by name or executable bit) and shows the extension folder. Both file commands accept only paths inside the download folder, after resolving links.
 - Stops the sidecar it started when the app quits.
+
+`src/menu.rs`: the macOS menu bar. Its items carry FLUX Command ids and reach the interface as `flux-menu` events; the interface reports which items apply and which are checked through `menu_state`.
 
 `tauri.conf.json`: product "FLUX Desktop", window "FLUX", minimum 900 × 600, bundle ID `com.kelex.downloadengine` (kept so existing installs upgrade in place).
 
@@ -60,7 +62,11 @@ React 19 and TypeScript, built by Vite. No router and no state library.
 | `downloads.ts` | `useEngine()`: snapshot fetch, WebSocket with per-frame batching, system polling. Job types and formatting helpers |
 | `api.ts` | `request()` with deadlines and one response parser, token and media tickets, `jobPath()` |
 | `QueueTable.tsx`, `QueueRow.tsx`, `virtualRows.ts` | The queue: resizable columns, memoized rows, windowing above 120 rows |
-| `queueSelection.ts` | Selection mode, ranges, hidden selections |
+| `queueSelection.ts` | Selection mode, ranges (click and Shift+arrows), hidden selections |
+| `CommandPalette.tsx`, `commands.tsx`, `match.ts` | FLUX Command: the palette, its entries and ranking |
+| `nativeMenu.ts`, `menuModel.ts` | The macOS menu bar: chosen items in, enabled and checked items out |
+| `openable.ts` | Which finished files may be opened (mirrors the shell's list) |
+| `announce.ts` | Screen reader announcements for finished and failed transfers |
 | `TransferPane.tsx`, `Activity.tsx`, `ChartPicker.tsx` | Inspector (activity, details, log) and the Graphs panel |
 | `MediaStudio.tsx` | Convert, cut and reframe with FFmpeg through the engine |
 | `Dialogs.tsx`, `LayoutDialog.tsx`, `About.tsx`, `Pairing.tsx` | Dialogs, appearance and layout, pairing prompt and connected browsers |

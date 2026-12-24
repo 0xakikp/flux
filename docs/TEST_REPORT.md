@@ -6,7 +6,7 @@ Latest full run: 2026-12-24, branch `feat/kelex-next` at the commit that adds th
 
 Every run used a temporary `HOME`, temporary download folders, random loopback ports and local fixture servers. The owner's own folders were listed before and after the run and were unchanged.
 
-## Automated suite: 57 passed, 0 failed, 0 skipped
+## Automated suite: 65 passed, 0 failed, 0 skipped
 
 `HOME=$(mktemp -d) npm test` (about 42 s):
 
@@ -25,12 +25,15 @@ Every run used a temporary `HOME`, temporary download folders, random loopback p
 | `frontend/test/rate.test.ts` | 3 | Limit formatting round trip and parsing |
 | `frontend/test/announce.test.ts` | 1 | Wording of screen reader announcements |
 | `frontend/test/match.test.ts` | 4 | FLUX Command ranking: prefix, word start, substring, every word; punctuation and regex characters |
+| `frontend/test/openable.test.ts` | 2 | The app and the shell refuse the same file types; what Open is offered for |
+| `frontend/test/nativeMenu.test.ts` | 3 | The menu bar's ids match the app's, FLUX Command's, the themes and densities; items disabled when they would do nothing or a dialog is open; check marks |
+| `frontend/test/rangeSelection.test.ts` | 3 | Shift+arrow ranges grow, shrink, flip at the anchor and keep earlier selections |
 
 ## Other checks
 
 | Check | Result |
 |---|---|
-| `cargo test --offline` (desktop shell) | 1 passed: the engine proof matches the engine's HMAC |
+| `cargo test --offline` (desktop shell) | 2 passed: the engine proof matches the engine's HMAC; programs are refused by name and by executable bit |
 | Engine `tsc --noEmit` | Clean |
 | Interface `tsc -b --noEmit`, `oxlint src`, `vite build` | Clean |
 | `npm audit` (engine production dependencies, interface, root) | 0 vulnerabilities (as of `362b9f4`) |
@@ -47,6 +50,7 @@ Done against an isolated dev engine on port 3101 with a scratch download folder,
 - Selection: 12 selected, a search shows "2 selected · 10 hidden", no results keeps selection mode, clearing the search restores 12.
 - Accessibility on a 1,015-row demo queue: `role="grid"` with `aria-rowcount` 1016, 7 column headers and 7 cells per row; row indexes correct in the middle of the windowed list; one row's controls are the only tab stops in the body; Esc returns focus to the inspected row; the live region read "backup-00808.mkv finished."
 - FLUX Command on a 1,015-row demo queue: ⌘K opens it with focus in the field; "fedora" finds the transfer and ↵ shows and focuses its row; "theme light" switches the theme. Space paused a focused download, ⌘⌫ opened Remove for one transfer, ⌘, opened Engine settings, ⌘2 opened Media Studio.
+- Shift+arrows on the demo queue: three Shift+↓ from the second row selected rows 2–4 with selection mode on ("3 selected"); Shift+↑ shrank the range one row at a time back to the anchor; a plain ↓ moved the current row and kept the selection.
 
 ## Not run, and why
 
@@ -57,6 +61,7 @@ Done against an isolated dev engine on port 3101 with a scratch download folder,
 | Windows and Linux | Not available; nothing is claimed for them |
 | Real video sites | Tests use local fixtures only, by design |
 | VoiceOver | Not done yet; grid roles, tab stops and the live region were checked in the DOM |
+| macOS menu bar and Open in the running app | Needs a scratch build with its own identifier, so the test cannot touch the installed app's data; the menu compiles, every accelerator is one the menu library parses, and the rules are unit-tested |
 
 ## Coverage gaps
 

@@ -5,7 +5,7 @@
 ## State
 
 - Branch `feat/kelex-next`, pushed. `main` is untouched at `359679e`; only the owner merges.
-- 57 automated tests pass (`HOME=$(mktemp -d) npm test`). Interface typecheck, lint and build are clean.
+- 65 automated tests pass (`HOME=$(mktemp -d) npm test`), and 2 in the desktop shell (`cargo test --offline`). Interface typecheck, lint and build are clean.
 - The owner has not yet reviewed the branch. Nothing is released.
 
 ## What the last session did
@@ -17,15 +17,15 @@
 5. Documentation: architecture, design system and decisions, feature matrix, roadmap, test and performance reports, release checklist.
 6. FLUX Command (`CommandPalette.tsx`, `commands.tsx`, `match.ts`) and the shortcuts ⌘F, ⌘,, ⌘1/⌘2, Space and ⌘⌫.
 7. Accessible queue: grid roles, one tab stop, focus return, announcements (`announce.ts`).
+8. macOS menu bar (`desktop/src-tauri/src/menu.rs`, `nativeMenu.ts`, `menuModel.ts`), Shift+arrow ranges, ⌘O and Open (`openable.ts`, `open_download`), which never opens programs.
 
 ## Pick up here
 
 In order ([`ROADMAP.md`](ROADMAP.md) has the detail):
 
-1. **Native menus.** A Tauri menu bar listing the shortcuts that now exist (see the README table), plus Shift+arrows and Enter or ⌘O to open.
-2. **Accessibility follow-up:** real tabs (audit A5) and a VoiceOver pass.
-3. **Settings workspace** to replace the Engine settings dialog. Add its sections to FLUX Command (`commands.tsx`).
-4. **Engine:** lighter list payloads, aria2 RPC, process groups, Keychain.
+1. **Accessibility follow-up:** real tabs (audit A5) and a VoiceOver pass.
+2. **Settings workspace** to replace the Engine settings dialog. Add its sections to FLUX Command (`commands.tsx`) and the menu bar (`menu.rs`, `menuModel.ts`).
+3. **Engine:** lighter list payloads, aria2 RPC, process groups, Keychain.
 
 ## Practical notes
 
@@ -33,7 +33,8 @@ In order ([`ROADMAP.md`](ROADMAP.md) has the detail):
 - `?demo=1000` exercises windowing without an engine. Production builds need `VITE_FLUX_DEMO=1` for demo mode.
 - `scripts/perf/queue.mjs` and `scripts/perf/engine.mjs` reproduce the performance numbers.
 - The extension popup has only been tested through `desktop/test/extension-handoff.test.mjs`. Do not load it in the owner's browser profile; use a fresh profile.
-- `desktop/test/engine-lifecycle.test.mjs` needs a built app. Build to a scratch location and do not install it over `/Applications/FLUX Desktop.app`.
+- `desktop/test/engine-lifecycle.test.mjs` needs a built app. Build to a scratch location and do not install it over `/Applications/FLUX Desktop.app`. Build test copies with their own identifier (`TAURI_CONFIG='{"identifier":"…"}'`) so WebKit keeps their page data apart from the installed app's. Use that build to click through the menu bar and Open, which have not been used in a running app yet.
+- A new menu item needs its id in `menu.rs` and `menuModel.ts` and a FLUX Command entry (or a case in `App.tsx`); `nativeMenu.test.ts` fails otherwise.
 - Brand leftovers: wire the DMG background and NSIS images into `tauri.conf.json`; the tray icon belongs with desktop integration.
 
 ## Owner decisions pending

@@ -9,6 +9,16 @@ export function transferAction(job: Job): TransferAction | undefined {
   if (job.status === 'error') return 'retry';
 }
 
+/** `base` plus every id in `order` from `anchor` to `id`, or null if either is not listed. */
+export function rangeSelection(order: string[], base: ReadonlySet<string>, anchor: string, id: string) {
+  const start = order.indexOf(anchor);
+  const end = order.indexOf(id);
+  if (start < 0 || end < 0) return null;
+  const next = new Set(base);
+  for (const each of order.slice(Math.min(start, end), Math.max(start, end) + 1)) next.add(each);
+  return next;
+}
+
 /**
  * Selection for the queue. Ids stay selected while a search or filter hides them,
  * so clearing the search brings them back; only transfers that no longer exist are
@@ -17,6 +27,8 @@ export function transferAction(job: Job): TransferAction | undefined {
 export function useQueueSelection(items: Job[], jobs: Job[]) {
   const [ids, setIds] = useState<Set<string> | null>(null);
   const anchor = useRef('');
+  // While Shift+arrows extend a range: its anchor, and what was selected before it began.
+  const extending = useRef<{ anchor: string; base: Set<string> } | null>(null);
   const selected = items.filter((job) => ids?.has(job.id));
   const all = items.length > 0 && selected.length === items.length;
   const hidden = ids ? ids.size - selected.length : 0;
@@ -33,11 +45,13 @@ export function useQueueSelection(items: Job[], jobs: Job[]) {
   }, [jobs]);
   function setSelecting(enabled: boolean) {
     anchor.current = '';
+    extending.current = null;
     setIds(enabled ? new Set() : null);
   }
   /** Select or clear every visible transfer; selections hidden by a filter are left alone. */
   function selectAll(checked: boolean) {
     anchor.current = '';
+    extending.current = null;
     setIds((prev) => {
       const next = new Set(prev);
       for (const job of items) {
@@ -53,6 +67,7 @@ export function useQueueSelection(items: Job[], jobs: Job[]) {
     const targets =
       start < 0 ? [id] : items.slice(Math.min(start, end), Math.max(start, end) + 1).map((j) => j.id);
     if (start < 0) anchor.current = id;
+    extending.current = null;
     setIds((prev) => {
       const next = new Set(prev);
       for (const target of targets) {
@@ -62,6 +77,17 @@ export function useQueueSelection(items: Job[], jobs: Job[]) {
       return next;
     });
   }
+  /**
+   * Shift+arrows: the selection becomes what it was when the range began, plus every row from
+   * the anchor to `id`, so moving back shrinks the range. With no anchor yet, `from` is the anchor.
+   */
+  function extend(from: string, id: string) {
+    if (!ids || !items.some((job) => job.id === anchor.current)) anchor.current = from;
+    if (extending.current?.anchor !== anchor.current)
+      extending.current = { anchor: anchor.current, base: new Set(ids ?? []) };
+    const next = rangeSelection(items.map((job) => job.id), extending.current.base, anchor.current, id);
+    if (next) setIds(next);
+  }
   function deselect(done: string[]) {
     setIds((prev) => {
       if (!prev || !done.length) return prev;
@@ -70,5 +96,5 @@ export function useQueueSelection(items: Job[], jobs: Job[]) {
       return next.size ? next : null;
     });
   }
-  return { ids, selecting: ids !== null, selected, hidden, all, setSelecting, selectAll, toggle, deselect };
+  return { ids, selecting: ids !== null, selected, hidden, all, setSelecting, selectAll, toggle, extend, deselect };
 }

@@ -2,6 +2,10 @@
 
 Each entry records a decision, why it was made and what it rules out. Newest first. Change a decision by adding a new entry that replaces it, not by editing the old one.
 
+## D-18 · A menu bar on macOS only; Open never runs a program (2026-12-24)
+
+The macOS app has a full menu bar. Each item is a FLUX Command entry, so a menu choice runs the same function as the palette and the toolbar, and items are disabled while they would do nothing or while a dialog is open. Windows and Linux get no menu bar: there it would sit inside the window above the toolbar, and the shortcuts already work. Open (⌘O, the row menu, the inspector) opens a finished file with its default app, but never a program, script, installer or shortcut, by name or by executable bit; those are shown in their folder instead, so nothing in FLUX starts code that came from the internet. Enter keeps showing a row's details, because the row's name is a button; double-click keeps showing the file in its folder.
+
 ## D-17 · The queue is one tab stop; news is announced, not shown (2026-12-24)
 
 The queue is a grid with a single tab stop (the current row, plus its action buttons), so Tab moves past a list of any length in one step, and the arrow keys move between rows. Completions and failures the user did not trigger are read by screen readers in one batched sentence rather than shown as extra toasts; the visible interface already changes in the row and the status bar.

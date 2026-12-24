@@ -15,12 +15,12 @@
 | Interface correctness | Audit bugs 1, 2, 4–7 and 9–17 fixed; 3 and 8 open |
 | Accessibility | Contrast, minimum text size, queue grid semantics, one tab stop, focus return and announcements done. Real tabs (A5) and a VoiceOver pass open |
 | Programme features | FLUX Command (⌘K) done. Settings workspace, Flow, deeper Lens and Pulse not started ([`FEATURE_MATRIX.md`](FEATURE_MATRIX.md)) |
-| Desktop integration | Not started (menus, notifications, tray, associations) |
+| Desktop integration | macOS menu bar and Open built, not yet used in the running app. Notifications, tray and associations not started |
 | Platforms | macOS Apple silicon only. Windows and Linux never built |
 
 ## Verification
 
-57 automated tests pass ([`TEST_REPORT.md`](TEST_REPORT.md)). The desktop lifecycle test and the extension popup in a real browser have not been run in this session.
+65 automated tests pass, plus 2 in the desktop shell ([`TEST_REPORT.md`](TEST_REPORT.md)). The desktop lifecycle test and the extension popup in a real browser have not been run in this session.
 
 ## Decisions waiting for the owner
 
@@ -35,6 +35,9 @@ See `git log main..feat/kelex-next`. The recent ones:
 
 | Commit | Change |
 |---|---|
+| (this batch) | macOS menu bar, Shift+arrow ranges, ⌘O and Open that never runs programs |
+| `e337f8e` | Accessible queue grid, one tab stop, focus return, announcements |
+| `d10a561` | FLUX Command palette and shortcuts |
 | `8707f6c` | Dialogs keep input, selections survive filters, one "Download again", contrast |
 | `ed3726b` | Queue performance |
 | `68354ce` | Token authentication, engine proof, extension pairing |

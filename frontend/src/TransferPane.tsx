@@ -1,6 +1,7 @@
 import { useEffect, useRef, useState, useLayoutEffect } from 'react';
-import { ArrowDownToLine, ArrowUp, ArrowDown, FolderOpen, Trash2, ChevronDown } from 'lucide-react';
-import { isTauri, jobPath, request, reveal } from './api';
+import { ArrowDownToLine, ArrowUp, ArrowDown, FolderOpen, SquareArrowOutUpRight, Trash2, ChevronDown } from 'lucide-react';
+import { isTauri, jobPath, openFile, request, reveal } from './api';
+import { canOpen } from './openable';
 import { diagnosis, downloadAgain as repeatDownload, host, kind, labels, size, speed, type Job } from './downloads';
 import FilePreview, { FileIcon } from './FilePreview';
 import { defaults, type Layout, type ChangeLayout } from './layout';
@@ -368,6 +369,15 @@ export function TransferPane({
                 <button className="btn small" disabled={busy} onClick={downloadAgain}>
                   <ArrowDownToLine size={13} />
                   Download again
+                </button>
+              )}
+              {isTauri && canOpen(job) && (
+                <button
+                  className="btn small"
+                  onClick={() => openFile(job.outputPath!).catch((err) => setError(String(err)))}
+                >
+                  <SquareArrowOutUpRight size={13} />
+                  Open
                 </button>
               )}
               {isTauri && job.status === 'completed' && (
