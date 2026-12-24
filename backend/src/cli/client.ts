@@ -7,6 +7,7 @@ import { debug, isDebug } from './debug.js';
 import { createHash, createHmac, randomBytes } from 'node:crypto';
 import { env } from '../utils/brand.js';
 import { tokenFile } from '../utils/auth.js';
+import { redactText } from '../utils/redact.js';
 
 const __filename = fileURLToPath(import.meta.url);
 const __dirname = dirname(__filename);
@@ -158,9 +159,9 @@ export function verifyEngine(): Promise<void> {
   return verified;
 }
 
-/** Request bodies for --debug, with passwords and tokens replaced. */
+/** Request and response bodies for --debug, with passwords, tokens and logins in URLs replaced. */
 export function redact(body: string): string {
-  return body.replace(/("(?:password|token|secret)"\s*:\s*)"(?:[^"\\]|\\.)*"/gi, '$1"[hidden]"');
+  return redactText(body.replace(/("(?:password|token|secret)"\s*:\s*)"(?:[^"\\]|\\.)*"/gi, '$1"[hidden]"'));
 }
 
 function extractErrorMessage(err: unknown): string {
@@ -184,7 +185,7 @@ export async function api(path: string, options: RequestInit = {}): Promise<any>
   }
 
   const text = await res.text();
-  debug(`response ${res.status}:`, text.slice(0, 500));
+  debug(`response ${res.status}:`, redact(text.slice(0, 500)));
 
   if (!res.ok) {
     let message = text;

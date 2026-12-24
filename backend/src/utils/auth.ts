@@ -21,6 +21,13 @@ import { logger } from './logger.js';
 
 export type Scope = 'full' | 'capture';
 
+declare module 'fastify' {
+  interface FastifyRequest {
+    /** Who sent the request, set by the engine's auth hook: undefined for public and ticket routes. */
+    fluxScope?: Scope;
+  }
+}
+
 export interface Client {
   id: string;
   name: string;
