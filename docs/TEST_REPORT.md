@@ -6,7 +6,7 @@ Latest full run: 2026-12-24, branch `feat/kelex-next` at the commit that adds th
 
 Every run used a temporary `HOME`, temporary download folders, random loopback ports and local fixture servers. The owner's own folders were listed before and after the run and were unchanged.
 
-## Automated suite: 82 passed, 0 failed, 0 skipped
+## Automated suite: 83 passed, 0 failed, 0 skipped
 
 `HOME=$(mktemp -d) npm test` (about 42 s):
 
@@ -17,7 +17,7 @@ Every run used a temporary `HOME`, temporary download folders, random loopback p
 | `backend/test/torrents.test.mjs` | 1 | `.torrent` file, torrent URL and magnet against a local tracker and seed, peers and seeds, upload limits, a paused torrent and its limits surviving an engine restart |
 | `backend/test/media-studio.test.mjs` | 1 | Export, trim, frames, names and sources |
 | `backend/test/settings.test.mjs` | 4 | Environment variables fix settings (FLUX_ over KELEX_, unprefixed `MAX_CONCURRENT`); a synthetic version 1 state keeps its queue and limits and gains defaults; invalid and partly invalid changes are refused whole; settings survive a restart; a fixed setting answers 409 and keeps the stored choice; raising transfers at once starts a queued transfer at once; an explicit Tor choice wins and torrents skip the Tor default |
-| `backend/test/processes.test.mjs` | 2 | The watchdog stops the groups it holds when its input ends, ignores signals and malformed lines, and never touches an unlisted group; cancelling a video transfer stops yt-dlp; SIGKILL on the engine while aria2c, curl and yt-dlp run leaves none of them running (this part fails with process groups turned off) |
+| `backend/test/processes.test.mjs` | 3 | The watchdog stops the groups it holds when its input ends, ignores signals and malformed lines, and never touches an unlisted group; cancelling a video transfer stops yt-dlp; SIGKILL on the engine while aria2c, curl and yt-dlp run leaves none of them running (this part fails with process groups turned off); an engine whose output backs up and whose pipes then all break, as when the desktop app is killed, exits (fails 3 of 3 with the previous buffered log writer) |
 | `backend/test/queue.test.mjs` | 3 | A version 2 state resumes oldest first, a version 3 state in its saved order, and "Download next" survives a restart; a seeding torrent (a trackerless torrent whose file is already there) leaves the only slot to the next transfer; a trackerless magnet stops after the timeout with a clear message and no automatic retry. All three fail on the previous build |
 | `backend/test/state.test.mjs` | 1 | While a transfer moves, progress alone does not rewrite `state.json`; a pause is saved within a second with the latest progress (fails if progress is saved every second) |
 | `backend/test/brand-migration.test.mjs` | 5 | KELEX folders used in place, `.flux` for new folders, default folder choice, `FLUX_` over `KELEX_` variables, health compatibility |
@@ -46,6 +46,18 @@ Every run used a temporary `HOME`, temporary download folders, random loopback p
 | Interface `tsc -b --noEmit`, `oxlint src`, `vite build` | Clean |
 | `npm audit` (engine production dependencies, interface, root) | 0 vulnerabilities (as of `362b9f4`) |
 
+## Desktop app (scratch build, 2026-12-24)
+
+Built with `npx tauri build --bundles app --config '{"identifier":"com.flux.rctest","productName":"FLUX RC Test"}'` inside `desktop/src-tauri/target`, so it shares neither the name nor the WebKit data of the installed app, which was not touched. Every run had its own `HOME`, port and download folder.
+
+| Check | Result |
+|---|---|
+| `npm run test:desktop` with `FLUX_DESKTOP_EXECUTABLE` pointing at the scratch build | 3 of 3 passed: an impostor on the port gets only a health check, the app starts its own engine on the next port, the engine accepts its token, and killing the app (SIGKILL) stops the engine |
+| The app terminated (SIGTERM) 4 times right after its engine started | No engine left running. Before the log writer fix, 1 of 3 tries left the engine running, its port closed, stuck at exit |
+| The window under the Content Security Policy | The page ran, asked for its engine through IPC and reached it: the engine log shows the list, configuration, ticket, clients and Tor status requests answered, and the progress socket opened. The window was not driven by hand, so media, thumbnails, drags and the menu bar are still untried in the app |
+
+The lifecycle test first failed on its own setup: it gave the app a `HOME` that did not exist, and without one the window never asks for its engine. It now creates the folder, as every real account has one.
+
 ## Manual checks (2026-12-24)
 
 Done against an isolated dev engine on port 3101 with a scratch download folder, in headless Chrome at 1280 × 800:
@@ -69,7 +81,6 @@ Done against an isolated dev engine on port 3101 with a scratch download folder,
 
 | Test | Reason |
 |---|---|
-| `desktop/test/engine-lifecycle.test.mjs` | Needs a built FLUX Desktop app; no release build was made in this session so the installed app is not replaced |
 | Extension popup in a real browser | Testing in the owner's browser would touch their profile; covered only by `extension-handoff.test.mjs` with fake storage |
 | Windows and Linux | Not available; nothing is claimed for them |
 | Real video sites | Tests use local fixtures only, by design |

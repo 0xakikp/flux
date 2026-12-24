@@ -9,7 +9,7 @@
 | Area | State |
 |---|---|
 | Brand (FLUX) | Done: name, mark, icons, themes, About, docs. Existing KELEX installs, folders, variables and the CLI name keep working |
-| Security | Done for the high-risk findings: loopback boundary, token auth, engine proof, extension pairing, file confinement, durable state. Tools stop with the engine even when it is killed (macOS). Content Security Policy and minimal window permissions (not yet tried in the packaged app). Open: Keychain passwords, extension ID, tool groups on Windows ([`SECURITY_REVIEW.md`](SECURITY_REVIEW.md)) |
+| Security | Done for the high-risk findings: loopback boundary, token auth, engine proof, extension pairing, file confinement, durable state. Tools stop with the engine even when it is killed (macOS). Content Security Policy and minimal window permissions (the packaged app loads and reaches its engine; media and the title bar not yet tried in it). Open: Keychain passwords, extension ID, tool groups on Windows ([`SECURITY_REVIEW.md`](SECURITY_REVIEW.md)) |
 | Downloads workspace | Redesigned: one top bar, one toolbar, the queue, a bottom inspector, a status bar. No sidebar |
 | Performance | Queue windowing, memoized rows, batched updates; engine lists without speed histories and progress saved every 15 s. Measured in [`PERFORMANCE_REPORT.md`](PERFORMANCE_REPORT.md) |
 | Interface correctness | Audit bugs 1, 2, 4–7 and 9–17 fixed; 3 and 8 open |
@@ -20,7 +20,7 @@
 
 ## Verification
 
-82 automated tests pass, plus 2 in the desktop shell ([`TEST_REPORT.md`](TEST_REPORT.md)). The desktop lifecycle test and the extension popup in a real browser have not been run in this session.
+83 automated tests pass, plus 2 in the desktop shell, and the desktop lifecycle test passes against a scratch build of the app ([`TEST_REPORT.md`](TEST_REPORT.md)). The extension popup has not been tried in a real browser.
 
 ## Decisions waiting for the owner
 

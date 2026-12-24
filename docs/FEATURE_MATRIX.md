@@ -45,7 +45,7 @@ What FLUX does today, on which surface, and how it is verified. Updated 2026-12-
 | macOS quarantine attribute on downloaded files | ◐ | Code only (`utils/quarantine.ts`); not covered by a test |
 | Existing KELEX folders, variables and preferences keep working | ✅ | `brand-migration.test.mjs`, `layout-model.test.ts` |
 | Tools stop with a cancelled transfer and with the engine, even when it is killed | ✅ macOS; Linux runs the same code, untested; ◐ Windows (aria2 only) | `processes.test.mjs` (SIGKILL with aria2c, curl and yt-dlp running), `security.test.mjs` (aria2) |
-| Desktop window: Content Security Policy; only the Tauri APIs the window uses | ◐ built, not yet tried in the packaged app | Production build checked in Chrome with the same policy (no violations; injected script and styles blocked); `cargo build` checks the permission names |
+| Desktop window: Content Security Policy; only the Tauri APIs the window uses | ◐ the packaged app loads and reaches its engine; media and title bar tried only in Chrome | Production build checked in Chrome with the same policy (no violations; injected script and styles blocked); scratch app build's engine log; `cargo build` checks the permission names |
 | Site passwords in the macOS Keychain | ○ (owner-only file today) | |
 
 ## Interface
@@ -83,7 +83,7 @@ Names from [`BRAND_IDENTITY.md`](BRAND_IDENTITY.md). Each is listed only for wha
 
 | Capability | Status |
 |---|---|
-| Sidecar engine with proof check and reuse | ✅ (`engine-lifecycle.test.mjs` needs a built app; not run in this session) |
+| Sidecar engine with proof check and reuse; the engine stops when the app is killed | ✅ (`engine-lifecycle.test.mjs`, run against a scratch build: 3 of 3; `processes.test.mjs` for the broken-pipe exit) |
 | Reveal in Finder | ✅ |
 | Open a finished file; programs, scripts and installers refused | ◐ built, the refusal unit-tested in Rust and TypeScript; not yet used in the running app |
 | macOS menu bar with every action, enabled only when it applies | ◐ built, its ids and rules unit-tested; not yet clicked through in the running app |

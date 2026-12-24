@@ -176,3 +176,45 @@ test('tools stop with a cancelled transfer and with a killed engine', { skip: !p
   await once(engine, 'exit');
   await until(tools, (pids) => pids.length === 0, 'tools outlived the killed engine', 8000);
 });
+
+test('the engine exits when the desktop app dies while log lines are waiting', { skip: !posix, timeout: 60000 }, async (t) => {
+  // The desktop app holds the engine's input open (FLUX_DESKTOP_PIPE) and reads its output through
+  // pipes. Here the reader stops reading, so log lines back up, and then all three pipes break at
+  // once, as when the app is killed. pino's default writer used to retry its final flush forever.
+  const dir = await mkdtemp(join(tmpdir(), 'flux-pipes-'));
+  t.after(() => rm(dir, { recursive: true, force: true }));
+  await mkdir(join(dir, 'home'));
+  const probe = http.createServer().listen(0, '127.0.0.1');
+  await once(probe, 'listening');
+  const port = probe.address().port;
+  await new Promise((resolve) => probe.close(resolve));
+  const engine = spawn(process.execPath, [new URL('../dist/index.js', import.meta.url).pathname], {
+    env: {
+      PATH: process.env.PATH,
+      PORT: String(port),
+      HOST: '127.0.0.1',
+      NODE_ENV: 'production',
+      FLUX_DESKTOP_PIPE: '1',
+      HOME: join(dir, 'home'),
+      DOWNLOAD_DIR: join(dir, 'downloads'),
+      ...authEnv,
+    },
+    stdio: ['pipe', 'pipe', 'pipe'],
+  });
+  t.after(() => engine.kill('SIGKILL'));
+  engine.stdout.resume();
+  engine.stderr.resume();
+  const health = 'http://127.0.0.1:' + port + '/api/v1/health';
+  await until(() => fetch(health).then((r) => r.ok, () => false), Boolean, 'Engine did not start', 8000);
+
+  engine.stdout.pause();
+  // Each request logs two lines. A blocked writer may hold the engine until the pipe breaks.
+  for (let i = 0; i < 1500; i++) {
+    if (!(await fetch(health, { signal: AbortSignal.timeout(1000) }).then((r) => r.ok, () => false))) break;
+  }
+  const exited = once(engine, 'exit').then(() => 'exited');
+  engine.stdin.destroy();
+  engine.stdout.destroy();
+  engine.stderr.destroy();
+  assert.equal(await Promise.race([exited, delay(10000).then(() => 'still running')]), 'exited');
+});
