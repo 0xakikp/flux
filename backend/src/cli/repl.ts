@@ -319,7 +319,7 @@ export async function executeLine(line: string): Promise<boolean> {
           await listCredentials();
         } else if (sub === 'set') {
           if (!args[1] || !args[2] || !args[3]) { console.log(chalk.yellow('Usage: creds set <domain> <username> <password>')); break; }
-          await setCredential(args[1], args[2], args[3]);
+          await setCredential(args[1], args[2], args[3], false);
         } else if (sub === 'remove' || sub === 'rm') {
           if (!args[1]) { console.log(chalk.yellow('Usage: creds remove <domain>')); break; }
           await removeCredential(args[1]);
