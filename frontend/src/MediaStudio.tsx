@@ -297,7 +297,7 @@ export function MediaStudio({ jobs, folder, seed, active, share, resize, shortLi
           <ExportSummary studio={s} source={source} tool={tool} folder={folder} />
           <button className="studio-primary" disabled={!s.valid || !!s.busy} onClick={() => void s.exportFile()}>
             {s.busy || (s.selected ? 'Export ' + s.selected.toUpperCase() : 'Export file')}
-            <ArrowRight size={15} />
+            <ArrowRight size={16} />
           </button>
           {(s.error || s.catalogError) && (
             <p role="alert" className="studio-alert">
@@ -340,7 +340,7 @@ function Empty({ studio: s }: { studio: Studio }) {
   return (
     <div className="studio-empty">
       <button className="studio-drop" onClick={() => s.picker.current?.click()}>
-        <Upload size={22} />
+        <Upload size={24} />
         <strong>{s.busy || 'Choose a media file'}</strong>
         <span>or drop video or audio here</span>
       </button>
@@ -353,7 +353,7 @@ function Empty({ studio: s }: { studio: Studio }) {
               return (
                 <li key={job.id}>
                   <button onClick={() => void s.open(job)}>
-                    <Icon size={15} />
+                    <Icon size={16} />
                     <span>{job.filename}</span>
                     <small>{bytes(job.size)}</small>
                   </button>

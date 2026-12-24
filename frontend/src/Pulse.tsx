@@ -80,7 +80,7 @@ export function PulseStrip({
           )}
         </div>
         <button className="pulse-expand" aria-expanded={expanded} onClick={expand} tabIndex={pulse.live ? 0 : -1}>
-          <Activity size={13} strokeWidth={1.8} aria-hidden="true" />
+          <Activity size={14} aria-hidden="true" />
           <span className="pulse-expand-label">{expanded ? 'Hide monitor' : 'Monitor'}</span>
         </button>
       </div>

@@ -8,19 +8,49 @@
   /* Geist and Geist Mono ship with the app (fonts/, SIL Open Font License). */
   font-family: 'Geist Variable', Geist, -apple-system, BlinkMacSystemFont, system-ui, sans-serif;
   font-size: 13px;
+  font-weight: var(--weight-regular);
   font-synthesis: none;
   -webkit-font-smoothing: antialiased;
 
   --mono: 'Geist Mono Variable', ui-monospace, 'SF Mono', Menlo, monospace;
 
-  /* Type scale */
+  /* Type scale. 11 px is the floor; body and controls are 13 px; file names sit one step above
+     the list font. */
   --text-xs: 11px;
   --text-sm: 12px;
   --text-md: 13px;
+  --text-name: 14px;
   --text-lg: 15px;
   --text-xl: 18px;
+  --text-2xl: 20px;
+  --text-display: 28px;
   /* The quieter second line under a name (rows, the inspector, dialogs). */
   --text-sub: 12px;
+  /* Weights on Geist's variable axis: a touch above the usual steps, so text holds up on black. */
+  --weight-regular: 430;
+  --weight-book: 470;
+  --weight-medium: 540;
+  --weight-strong: 620;
+  /* Line height: single lines, running text. */
+  --leading-tight: 1.25;
+  --leading: 1.5;
+  /* Letter spacing: small uppercase labels, titles. */
+  --tracking-label: 0.06em;
+  --tracking-title: -0.018em;
+
+  /* Icons (Lucide): one grid of sizes, one stroke per size. The strokes keep the drawn line near
+     1.15 px at every size (Lucide draws on a 24-unit grid). The rules below apply them by the
+     size an icon is given, so a component picks only the step: 12, 14, 16, 20 or 24. */
+  --icon-xs: 12px;
+  --icon-sm: 14px;
+  --icon-md: 16px;
+  --icon-lg: 20px;
+  --icon-xl: 24px;
+  --icon-stroke-xs: 2.25;
+  --icon-stroke-sm: 2;
+  --icon-stroke-md: 1.75;
+  --icon-stroke-lg: 1.5;
+  --icon-stroke-xl: 1.25;
 
   /* Spacing (4px rhythm) */
   --space-1: 4px;
@@ -259,6 +289,40 @@ p {
 button svg,
 span svg {
   flex-shrink: 0;
+}
+/* The icon grid (see the tokens above). */
+svg.lucide {
+  stroke-width: var(--icon-stroke-md);
+}
+svg.lucide[width='12'] {
+  width: var(--icon-xs);
+  height: var(--icon-xs);
+  stroke-width: var(--icon-stroke-xs);
+}
+svg.lucide[width='14'] {
+  width: var(--icon-sm);
+  height: var(--icon-sm);
+  stroke-width: var(--icon-stroke-sm);
+}
+svg.lucide[width='16'] {
+  width: var(--icon-md);
+  height: var(--icon-md);
+  stroke-width: var(--icon-stroke-md);
+}
+svg.lucide[width='20'] {
+  width: var(--icon-lg);
+  height: var(--icon-lg);
+  stroke-width: var(--icon-stroke-lg);
+}
+svg.lucide[width='24'] {
+  width: var(--icon-xl);
+  height: var(--icon-xl);
+  stroke-width: var(--icon-stroke-xl);
+}
+/* Figures that change or line up (sizes, speeds, times, counts) use tabular numerals. Names keep
+   proportional figures: in Geist, tabular figures also widen hyphens and full stops. */
+.num {
+  font-variant-numeric: tabular-nums;
 }
 ::selection {
   background: color-mix(in srgb, var(--accent) 32%, transparent);

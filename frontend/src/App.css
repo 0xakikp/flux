@@ -759,10 +759,6 @@ input[type='checkbox']:disabled {
 .job-row .file-stamp small {
   display: none;
 }
-.job-row .file-stamp svg {
-  width: 13px;
-  height: 13px;
-}
 
 .file-preview img {
   position: absolute;

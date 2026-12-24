@@ -48,7 +48,7 @@ export function ChartPicker({
         aria-controls={open ? 'dashboard-chart-picker' : undefined}
         onClick={() => setOpen((v) => !v)}
       >
-        <MoreHorizontal size={15} aria-hidden="true" />
+        <MoreHorizontal size={16} aria-hidden="true" />
       </button>
       {open && (
         <fieldset id="dashboard-chart-picker" className="chart-picker-panel">

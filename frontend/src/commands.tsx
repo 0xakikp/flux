@@ -83,24 +83,24 @@ export function buildCommands(ctx: CommandContext): Command[] {
   const { jobs, layout } = ctx;
   const { pausable, resumable, failed } = queueActions(jobs);
   const list: Command[] = [
-    { id: 'new', group: 'Actions', label: 'New download', hint: keys('N'), keywords: 'add link url magnet torrent paste', icon: <Plus size={15} />, run: ctx.newDownload },
+    { id: 'new', group: 'Actions', label: 'New download', hint: keys('N'), keywords: 'add link url magnet torrent paste', icon: <Plus size={16} />, run: ctx.newDownload },
   ];
-  if (pausable) list.push({ id: 'pause-all', group: 'Actions', label: 'Pause all', keywords: 'stop queue', icon: <Pause size={15} />, run: ctx.pauseAll });
-  if (resumable) list.push({ id: 'resume-all', group: 'Actions', label: 'Resume all', keywords: 'start continue queue', icon: <Play size={15} />, run: ctx.resumeAll });
+  if (pausable) list.push({ id: 'pause-all', group: 'Actions', label: 'Pause all', keywords: 'stop queue', icon: <Pause size={16} />, run: ctx.pauseAll });
+  if (resumable) list.push({ id: 'resume-all', group: 'Actions', label: 'Resume all', keywords: 'start continue queue', icon: <Play size={16} />, run: ctx.resumeAll });
   if (failed.length)
-    list.push({ id: 'retry-failed', group: 'Actions', label: 'Retry failed', hint: String(failed.length), keywords: 'errors again', icon: <RotateCw size={15} />, run: () => ctx.retry(failed) });
+    list.push({ id: 'retry-failed', group: 'Actions', label: 'Retry failed', hint: String(failed.length), keywords: 'errors again', icon: <RotateCw size={16} />, run: () => ctx.retry(failed) });
   if (jobs.length)
-    list.push({ id: 'select', group: 'Actions', label: 'Select transfers', keywords: 'multiple bulk', icon: <ListChecks size={15} />, run: ctx.selectTransfers });
+    list.push({ id: 'select', group: 'Actions', label: 'Select transfers', keywords: 'multiple bulk', icon: <ListChecks size={16} />, run: ctx.selectTransfers });
   list.push(
-    { id: 'search', group: 'Actions', label: 'Search transfers', hint: keys('F'), keywords: 'find filter', icon: <Search size={15} />, run: ctx.focusSearch },
-    { id: 'graphs', group: 'Actions', label: layout.graphsOpen ? 'Hide graphs' : 'Show graphs', keywords: 'pulse charts speed history', icon: <ChartColumn size={15} />, run: () => ctx.change({ graphsOpen: !layout.graphsOpen }) },
-    { id: 'pane', group: 'Actions', label: layout.paneOpen ? 'Hide inspector' : 'Show inspector', keywords: 'activity details pane log', icon: <PanelBottom size={15} />, run: () => ctx.change({ paneOpen: !layout.paneOpen }) },
-    { id: 'go-downloads', group: 'Go to', label: 'Downloads', hint: keys('1'), keywords: 'queue workspace', icon: <FolderDown size={15} />, checked: ctx.workspace === 'Downloads', run: ctx.goDownloads },
-    { id: 'go-studio', group: 'Go to', label: 'Media Studio', hint: keys('2'), keywords: 'convert cut trim reframe video audio workspace', icon: <Clapperboard size={15} />, checked: ctx.workspace === 'Media Studio', run: ctx.goStudio },
-    { id: 'settings', group: 'Go to', label: 'Settings', hint: keys(','), keywords: 'preferences options engine', icon: <Settings2 size={15} />, checked: ctx.workspace === 'Settings', run: () => ctx.openSettings() },
-    { id: 'layout', group: 'Go to', label: 'Appearance and layout', keywords: 'columns density theme rows font', icon: <PanelsTopLeft size={15} />, run: () => ctx.open('layout') },
-    { id: 'extension', group: 'Go to', label: 'Browser extension', keywords: 'capture chrome brave edge pair connect', icon: <Puzzle size={15} />, run: () => ctx.open('extension') },
-    { id: 'about', group: 'Go to', label: 'About FLUX', keywords: 'version', icon: <Info size={15} />, run: () => ctx.open('about') },
+    { id: 'search', group: 'Actions', label: 'Search transfers', hint: keys('F'), keywords: 'find filter', icon: <Search size={16} />, run: ctx.focusSearch },
+    { id: 'graphs', group: 'Actions', label: layout.graphsOpen ? 'Hide graphs' : 'Show graphs', keywords: 'pulse charts speed history', icon: <ChartColumn size={16} />, run: () => ctx.change({ graphsOpen: !layout.graphsOpen }) },
+    { id: 'pane', group: 'Actions', label: layout.paneOpen ? 'Hide inspector' : 'Show inspector', keywords: 'activity details pane log', icon: <PanelBottom size={16} />, run: () => ctx.change({ paneOpen: !layout.paneOpen }) },
+    { id: 'go-downloads', group: 'Go to', label: 'Downloads', hint: keys('1'), keywords: 'queue workspace', icon: <FolderDown size={16} />, checked: ctx.workspace === 'Downloads', run: ctx.goDownloads },
+    { id: 'go-studio', group: 'Go to', label: 'Media Studio', hint: keys('2'), keywords: 'convert cut trim reframe video audio workspace', icon: <Clapperboard size={16} />, checked: ctx.workspace === 'Media Studio', run: ctx.goStudio },
+    { id: 'settings', group: 'Go to', label: 'Settings', hint: keys(','), keywords: 'preferences options engine', icon: <Settings2 size={16} />, checked: ctx.workspace === 'Settings', run: () => ctx.openSettings() },
+    { id: 'layout', group: 'Go to', label: 'Appearance and layout', keywords: 'columns density theme rows font', icon: <PanelsTopLeft size={16} />, run: () => ctx.open('layout') },
+    { id: 'extension', group: 'Go to', label: 'Browser extension', keywords: 'capture chrome brave edge pair connect', icon: <Puzzle size={16} />, run: () => ctx.open('extension') },
+    { id: 'about', group: 'Go to', label: 'About FLUX', keywords: 'version', icon: <Info size={16} />, run: () => ctx.open('about') },
   );
   for (const section of settingsSections)
     list.push({
@@ -108,7 +108,7 @@ export function buildCommands(ctx: CommandContext): Command[] {
       group: 'Settings',
       label: 'Settings: ' + section,
       keywords: sectionKeywords[section],
-      icon: <Settings2 size={15} />,
+      icon: <Settings2 size={16} />,
       run: () => ctx.openSettings(section),
     });
   for (const view of ctx.views)
@@ -118,12 +118,12 @@ export function buildCommands(ctx: CommandContext): Command[] {
       label: view,
       hint: String(ctx.viewCounts[view] ?? 0),
       keywords: 'view filter status',
-      icon: <ListFilter size={15} />,
+      icon: <ListFilter size={16} />,
       run: () => ctx.showView(view),
     });
   for (const t of themes) {
     const Icon = themeIcon[t.id];
-    list.push({ id: 'theme-' + t.id, group: 'Appearance', label: 'Theme: ' + t.name, keywords: t.note + ' dark light color', icon: <Icon size={15} />, checked: ctx.theme === t.id, run: () => ctx.setTheme(t.id) });
+    list.push({ id: 'theme-' + t.id, group: 'Appearance', label: 'Theme: ' + t.name, keywords: t.note + ' dark light color', icon: <Icon size={16} />, checked: ctx.theme === t.id, run: () => ctx.setTheme(t.id) });
   }
   // Flow and Table show the same transfers; the choice is kept with the layout.
   const present = (presentation: Presentation) => () => {
@@ -131,8 +131,8 @@ export function buildCommands(ctx: CommandContext): Command[] {
     ctx.goDownloads();
   };
   list.push(
-    { id: 'presentation-flow', group: 'Appearance', label: 'Presentation: Flow', keywords: 'view grouped groups list', icon: <ListTree size={15} />, checked: layout.presentation === 'flow', run: present('flow') },
-    { id: 'presentation-table', group: 'Appearance', label: 'Presentation: Table', keywords: 'view columns sortable rows list', icon: <Rows3 size={15} />, checked: layout.presentation === 'table', run: present('table') },
+    { id: 'presentation-flow', group: 'Appearance', label: 'Presentation: Flow', keywords: 'view grouped groups list', icon: <ListTree size={16} />, checked: layout.presentation === 'flow', run: present('flow') },
+    { id: 'presentation-table', group: 'Appearance', label: 'Presentation: Table', keywords: 'view columns sortable rows list', icon: <Rows3 size={16} />, checked: layout.presentation === 'table', run: present('table') },
   );
   const density = densityOf(layout);
   for (const name of Object.keys(densities) as Density[])
@@ -141,7 +141,7 @@ export function buildCommands(ctx: CommandContext): Command[] {
       group: 'Appearance',
       label: 'Density: ' + name[0].toUpperCase() + name.slice(1),
       keywords: 'rows height compact spacing',
-      icon: <Rows3 size={15} />,
+      icon: <Rows3 size={16} />,
       checked: density === name,
       run: () => ctx.change({ ...densities[name] }),
     });

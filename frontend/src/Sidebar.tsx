@@ -80,7 +80,7 @@ export function Sidebar({
               title={collapsed ? name + ' (' + counts[name] + ')' : undefined}
               onClick={() => select(name)}
             >
-              <Icon size={16} strokeWidth={1.7} aria-hidden="true" />
+              <Icon size={16} aria-hidden="true" />
               <span className="sidebar-label">{name === 'All transfers' ? 'All transfers' : name}</span>
               <span className="sidebar-count">{counts[name] || ''}</span>
             </button>
@@ -98,7 +98,7 @@ export function Sidebar({
                 title={collapsed ? label + ' (' + typeCounts.get(name) + ')' : undefined}
                 onClick={() => setFileType(fileType === name ? 'all' : name)}
               >
-                <Icon size={16} strokeWidth={1.7} aria-hidden="true" />
+                <Icon size={16} aria-hidden="true" />
                 <span className="sidebar-label">{label}</span>
                 <span className="sidebar-count">{typeCounts.get(name)}</span>
               </button>
@@ -111,7 +111,7 @@ export function Sidebar({
           <span className="sidebar-label">{online ? 'Engine online' : 'Engine offline'}</span>
         </span>
         <button className="sidebar-hide" onClick={hide} aria-label="Hide sidebar" title="Hide sidebar">
-          <PanelLeftClose size={15} strokeWidth={1.7} aria-hidden="true" />
+          <PanelLeftClose size={16} aria-hidden="true" />
         </button>
       </div>
     </nav>

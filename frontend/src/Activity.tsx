@@ -72,7 +72,7 @@ function Bandwidth({ reading, online }: { reading: NetworkReading; online: boole
     <section className="strip-metric network-metric" aria-label="Network activity">
       <header className="metric-head">
         <h2 className="metric-title">
-          <Activity size={15} />
+          <Activity size={16} />
           Network activity
         </h2>
         <div className="chart-controls">
@@ -170,7 +170,7 @@ function Bandwidth({ reading, online }: { reading: NetworkReading; online: boole
               'Torrent upload ' + (online && reading.up !== null ? speed(reading.up) : 'unavailable')
             }
           >
-            <ArrowUp size={11} />
+            <ArrowUp size={12} />
             {online && reading.up !== null ? speed(reading.up) : '—'}
           </span>
         )}

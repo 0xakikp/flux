@@ -43,7 +43,7 @@ export function SortButton({
       }}
     >
       <span>{children ?? columnNames[column]}</span>
-      {on && <Arrow size={11} strokeWidth={2} aria-hidden="true" />}
+      {on && <Arrow size={12} aria-hidden="true" />}
     </button>
   );
 }
