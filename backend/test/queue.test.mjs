@@ -133,8 +133,8 @@ test('the queue keeps its order across restarts; older state files resume oldest
   await engine.stop();
   const state = JSON.parse(await readFile(saved.state, 'utf8'));
   // Saved in the current format (4 added settings.totalLimit, 5 the network wait, resume at launch
-  // and the active list; the order is kept as in 3).
-  assert.equal(state.version, 5);
+  // and the active list, 6 proxy logins in the credential store; the order is kept as in 3).
+  assert.equal(state.version, 6);
   engine = await startEngine(t, saved.dir, { FLUX_MAX_CONCURRENT: '1' });
   // The transfer that was running comes back paused; the front of the queue starts.
   assert.deepEqual(await until(() => running(engine.api), (r) => r.length === 1, 'Nothing started'), [ids[1]]);
