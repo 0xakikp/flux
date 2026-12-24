@@ -12,15 +12,15 @@ Ordered by what most improves FLUX for the person using it, then by risk. Status
 - FLUX Command (⌘K palette) and the missing shortcuts: ⌘F, ⌘,, ⌘1/⌘2, Space, ⌘⌫.
 - Accessible queue: grid semantics, one tab stop, focus return, announcements.
 - macOS menu bar, Shift+arrow ranges, and ⌘O / Open for finished files (never programs). Still to do: use them in a running scratch build.
+- Real tabs (audit A5). A VoiceOver pass is left for the owner, since it takes over the machine's speech and keyboard.
 
 ## Next
 
-1. **Accessibility follow-up.** Real tabs for the inspector, layout and chart switches (audit A5), and a pass with VoiceOver.
-2. **Settings workspace.** Replace the Engine settings dialog with a full page: transfers, bandwidth, Tor and proxy, browser extension, appearance, advanced (concurrency, retries and the download folder, which are environment-only today).
-3. **Engine control through aria2 RPC.** A real global speed limit that applies to running transfers, ordered restart, and seeding or dead magnets that no longer hold queue slots.
-4. **Process groups** so yt-dlp, curl and FFmpeg stop with the engine.
-5. **Site passwords in the Keychain** (with migration from the current owner-only file).
-6. **Lighter engine traffic.** Leave the speed history out of list responses and socket messages (56 % of the bytes at 10,000 records) and send it only for the inspected transfer; save only changed records instead of the whole state file each second ([`PERFORMANCE_REPORT.md`](PERFORMANCE_REPORT.md)).
+1. **Settings workspace.** Replace the Engine settings dialog with a full page: transfers, bandwidth, Tor and proxy, browser extension, appearance, advanced (concurrency, retries and the download folder, which are environment-only today).
+2. **Engine control through aria2 RPC.** A real global speed limit that applies to running transfers, ordered restart, and seeding or dead magnets that no longer hold queue slots.
+3. **Process groups** so yt-dlp, curl and FFmpeg stop with the engine.
+4. **Site passwords in the Keychain** (with migration from the current owner-only file).
+5. **Lighter engine traffic.** Leave the speed history out of list responses and socket messages (56 % of the bytes at 10,000 records) and send it only for the inspected transfer; save only changed records instead of the whole state file each second ([`PERFORMANCE_REPORT.md`](PERFORMANCE_REPORT.md)).
 
 ## Later
 

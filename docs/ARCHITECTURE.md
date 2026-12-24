@@ -67,6 +67,7 @@ React 19 and TypeScript, built by Vite. No router and no state library.
 | `nativeMenu.ts`, `menuModel.ts` | The macOS menu bar: chosen items in, enabled and checked items out |
 | `openable.ts` | Which finished files may be opened (mirrors the shell's list) |
 | `announce.ts` | Screen reader announcements for finished and failed transfers |
+| `Tabs.tsx`, `tabModel.ts` | Tab lists with labelled panels and arrow keys, used wherever a set of views switches |
 | `TransferPane.tsx`, `Activity.tsx`, `ChartPicker.tsx` | Inspector (activity, details, log) and the Graphs panel |
 | `MediaStudio.tsx` | Convert, cut and reframe with FFmpeg through the engine |
 | `Dialogs.tsx`, `LayoutDialog.tsx`, `About.tsx`, `Pairing.tsx` | Dialogs, appearance and layout, pairing prompt and connected browsers |

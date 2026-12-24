@@ -18,7 +18,6 @@ Open problems in FLUX 3.0 development builds, newest first. Each links to the au
 | Issue | Impact | Status |
 | --- | --- | --- |
 | Media Studio preview paths assume `/` | Preview fails on Windows | Planned |
-| Inspector, layout and chart tabs are toggle buttons rather than tabs | Screen readers do not announce them as tabs | Planned |
 | Not yet tried with VoiceOver | The semantics are checked in the DOM only | Planned |
 | The macOS menu bar and Open have not been used in the running app | They compile, and their rules are unit-tested; clicking through them waits for a scratch build that does not touch the installed app | Planned (release candidate) |
 | "Download again" for a signed-in source cannot reuse the browser session | The repeat may be refused by the site | Planned |
@@ -36,6 +35,7 @@ The engine listens on loopback only, answers only requests addressed to this mac
 
 ## Fixed in 3.0 development
 
+- The inspector, Appearance and layout, Graphs panel and Media Studio tabs were toggle buttons that screen readers did not announce as tabs. They are now tab lists with labelled panels and arrow-key movement.
 - `flx remove`, `flx rm` and `flx clear` deleted downloaded files. They now keep them unless `--delete-files` is given, and the API's default is to keep files too.
 - A damaged `state.json` was overwritten, losing the queue. Writes are now atomic, the last good copy is kept as `state.json.bak`, and an unreadable file is set aside as `state.json.corrupt-<time>`.
 - Right after startup the API answered before saved history had loaded, so existing transfers briefly looked missing.

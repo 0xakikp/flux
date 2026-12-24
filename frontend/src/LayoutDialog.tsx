@@ -1,4 +1,6 @@
-import { useState } from 'react';
+import { useId, useState } from 'react';
+import { TabList } from './Tabs';
+import { tabPanel } from './tabModel';
 import { ChevronUp, ChevronDown, PanelsTopLeft, RotateCcw } from 'lucide-react';
 import { Modal } from './Dialogs';
 import { isTauri } from './api';
@@ -108,6 +110,8 @@ function Slider({
     </label>
   );
 }
+const layoutTabs = ['Appearance', 'Queue', 'Charts', 'Activity', 'Status bar', 'Window'] as const;
+
 export function LayoutDialog({
   layout,
   change,
@@ -135,17 +139,19 @@ export function LayoutDialog({
   padding: number;
   maxPadding: number;
 }) {
-  const [tab, setTab] = useState('Appearance');
+  const [tab, setTab] = useState<(typeof layoutTabs)[number]>('Appearance');
+  const tabs = useId();
   return (
     <Modal title="Appearance and layout" icon={<PanelsTopLeft size={18} />} onClose={close} dismissable>
-      <div className="layout-tabs" role="group" aria-label="Layout sections">
-        {['Appearance', 'Queue', 'Charts', 'Activity', 'Status bar', 'Window'].map((t) => (
-          <button key={t} aria-pressed={tab === t} onClick={() => setTab(t)}>
-            {t}
-          </button>
-        ))}
-      </div>
-      <div className="layout-options">
+      <TabList
+        id={tabs}
+        className="layout-tabs"
+        label="Layout sections"
+        tabs={layoutTabs}
+        selected={tab}
+        select={setTab}
+      />
+      <div {...tabPanel(tabs, tab)} className="layout-options">
         {tab === 'Appearance' && (
           <div className="theme-grid" role="radiogroup" aria-label="Theme">
             {themes.map((t) => (

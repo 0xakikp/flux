@@ -5,7 +5,7 @@
 ## State
 
 - Branch `feat/kelex-next`, pushed. `main` is untouched at `359679e`; only the owner merges.
-- 65 automated tests pass (`HOME=$(mktemp -d) npm test`), and 2 in the desktop shell (`cargo test --offline`). Interface typecheck, lint and build are clean.
+- 67 automated tests pass (`HOME=$(mktemp -d) npm test`), and 2 in the desktop shell (`cargo test --offline`). Interface typecheck, lint and build are clean.
 - The owner has not yet reviewed the branch. Nothing is released.
 
 ## What the last session did
@@ -18,14 +18,14 @@
 6. FLUX Command (`CommandPalette.tsx`, `commands.tsx`, `match.ts`) and the shortcuts ⌘F, ⌘,, ⌘1/⌘2, Space and ⌘⌫.
 7. Accessible queue: grid roles, one tab stop, focus return, announcements (`announce.ts`).
 8. macOS menu bar (`desktop/src-tauri/src/menu.rs`, `nativeMenu.ts`, `menuModel.ts`), Shift+arrow ranges, ⌘O and Open (`openable.ts`, `open_download`), which never opens programs.
+9. Real tabs everywhere a set of views switches (`Tabs.tsx`, `tabModel.ts`).
 
 ## Pick up here
 
 In order ([`ROADMAP.md`](ROADMAP.md) has the detail):
 
-1. **Accessibility follow-up:** real tabs (audit A5) and a VoiceOver pass.
-2. **Settings workspace** to replace the Engine settings dialog. Add its sections to FLUX Command (`commands.tsx`) and the menu bar (`menu.rs`, `menuModel.ts`).
-3. **Engine:** lighter list payloads, aria2 RPC, process groups, Keychain.
+1. **Settings workspace** to replace the Engine settings dialog. Add its sections to FLUX Command (`commands.tsx`) and the menu bar (`menu.rs`, `menuModel.ts`).
+2. **Engine:** lighter list payloads, aria2 RPC, process groups, Keychain.
 
 ## Practical notes
 

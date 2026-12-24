@@ -1,4 +1,6 @@
-import { useEffect, useRef, useState, useLayoutEffect } from 'react';
+import { useEffect, useId, useRef, useState, useLayoutEffect } from 'react';
+import { TabList } from './Tabs';
+import { tabPanel } from './tabModel';
 import { ArrowDownToLine, ArrowUp, ArrowDown, FolderOpen, SquareArrowOutUpRight, Trash2, ChevronDown } from 'lucide-react';
 import { isTauri, jobPath, openFile, request, reveal } from './api';
 import { canOpen } from './openable';
@@ -191,6 +193,7 @@ export function TransferPane({
   setTab: (tab: 'Activity' | 'Details') => void;
   added: (id: string) => void;
 }) {
+  const tabs = useId();
   const [error, setError] = useState('');
   const [busy, setBusy] = useState(false);
   const activity = useRef<HTMLDivElement>(null);
@@ -260,13 +263,14 @@ export function TransferPane({
             <i />
             {labels[job.status]}
           </span>
-          <div className="pane-views" role="group" aria-label="Transfer information">
-            {(['Activity', 'Details'] as const).map((view) => (
-              <button key={view} aria-pressed={tab === view} onClick={() => setTab(view)}>
-                {view}
-              </button>
-            ))}
-          </div>
+          <TabList
+            id={tabs}
+            className="pane-views"
+            label="Transfer information"
+            tabs={['Activity', 'Details'] as const}
+            selected={tab}
+            select={setTab}
+          />
           <button
             className="icon-btn"
             aria-label="Collapse activity pane"
@@ -279,6 +283,7 @@ export function TransferPane({
         </header>
         {tab === 'Activity' ? (
           <div
+            {...tabPanel(tabs, 'Activity')}
             className="pane-activity"
             ref={activity}
             style={
@@ -314,7 +319,7 @@ export function TransferPane({
             <EngineLog job={job} online={online} />
           </div>
         ) : (
-          <div className="pane-details">
+          <div {...tabPanel(tabs, 'Details')} className="pane-details">
             {job.error && <p className="pane-error">{diagnosis(job.error)}</p>}
             {job.status === 'completed' && ['Videos', 'Images'].includes(kind(job)) && (
               <div className="pane-preview">

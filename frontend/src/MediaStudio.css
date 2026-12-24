@@ -1,7 +1,7 @@
 .studio-tabs button {
   display:inline-flex; gap:6px; align-items:center; border-radius:5px; color:var(--muted); font-size:12px;
 }
-.studio-tabs button[aria-pressed='true'] { color:var(--text); background:var(--active); }
+.studio-tabs button[aria-selected='true'] { color:var(--text); background:var(--active); }
 .studio[hidden],
 main[hidden] {
   display: none;
@@ -26,7 +26,7 @@ main[hidden] {
 .studio-tabs button:hover {
   color: var(--text);
 }
-.studio-tabs button[aria-pressed='true'] svg {
+.studio-tabs button[aria-selected='true'] svg {
   color: var(--accent);
 }
 .studio-grid {
