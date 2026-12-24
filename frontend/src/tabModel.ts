@@ -8,9 +8,13 @@ export function tabPanel(base: string, tab: string) {
   return { role: 'tabpanel', id: panelId(base, tab), 'aria-labelledby': tabId(base, tab) } as const;
 }
 
-/** The tab `key` asks for, moving from `at` in a list of `count` tabs, or null for other keys. */
-export function tabFromKey(key: string, at: number, count: number) {
+/**
+ * The tab `key` asks for, moving from `at` in a list of `count` tabs, or null for other keys. A
+ * vertical list (aria-orientation="vertical") moves with ↑ and ↓ instead of ← and →.
+ */
+export function tabFromKey(key: string, at: number, count: number, vertical = false) {
+  const [next, previous] = vertical ? ['ArrowDown', 'ArrowUp'] : ['ArrowRight', 'ArrowLeft'];
   const to =
-    key === 'ArrowRight' ? at + 1 : key === 'ArrowLeft' ? at - 1 : key === 'Home' ? 0 : key === 'End' ? count - 1 : null;
+    key === next ? at + 1 : key === previous ? at - 1 : key === 'Home' ? 0 : key === 'End' ? count - 1 : null;
   return to === null ? null : (to + count) % count;
 }

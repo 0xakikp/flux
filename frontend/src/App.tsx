@@ -83,7 +83,7 @@ import { useNativeMenu } from './nativeMenu';
 import { canOpen } from './openable';
 import { droppedLinks, isTorrentFile, offersCapture } from './capture';
 import './App.css';
-import { builtPresentation, reviewEnabled, rowHeightFor, useDirection, useReviewSetting } from './explore/direction';
+import { builtPresentation, DirectionContext, reviewEnabled, rowHeightFor, useDirection, useReviewSetting } from './explore/direction';
 import { DirectionSwitcher } from './explore/DirectionSwitcher';
 import { Inspector, type Dock } from './explore/Inspector';
 import { Sidebar } from './explore/Sidebar';
@@ -947,6 +947,7 @@ function App() {
                 </div>
   );
   return (
+    <DirectionContext value={direction}>
     <div
       className={
         'shell' + (studio ? ' studio-shell' : '') + (downloadsShown && inspecting ? ' inspecting' : '')
@@ -1698,6 +1699,7 @@ function App() {
         </div>
       )}
     </div>
+    </DirectionContext>
   );
 }
 export default App;
