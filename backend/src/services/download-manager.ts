@@ -763,13 +763,13 @@ class DownloadManager {
     if (bps === 0) {
       this.speedLimitBps = 0;
       this.saveState();
-      return { limitBps: 0, message: 'Speed limit disabled (unlimited bandwidth)' };
+      return { limitBps: 0, message: 'Download limit off. Transfers that start or resume from now on are not limited.' };
     }
     this.speedLimitBps = bps;
     this.saveState();
     return {
       limitBps: this.speedLimitBps,
-      message: `Speed limit set to ${limitStr.toUpperCase()} (${(this.speedLimitBps / (1024 * 1024)).toFixed(2)} MB/s)`,
+      message: `Download limit set to ${(this.speedLimitBps / (1024 * 1024)).toFixed(2)} MB/s per transfer. Transfers that start or resume from now on use it.`,
     };
   }
 

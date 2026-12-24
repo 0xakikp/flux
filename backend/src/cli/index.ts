@@ -296,7 +296,7 @@ extCmd
 
 program
   .command('limit <speed>')
-  .description('Set global download speed limit (e.g. flx limit 5M, 500K, or off)')
+  .description('Set the download limit for each transfer (e.g. flx limit 5M, 500K, or off); running transfers take it when resumed')
   .action(async (speed) => {
     await ensureBackend();
     await setSpeedLimit(speed);

@@ -21,7 +21,7 @@ Ordered by what most improves FLUX for the person using it, then by risk. Status
 
 ## Next
 
-1. **Engine control through aria2 RPC.** A real global speed limit that applies to running transfers.
+1. **Engine control through aria2 RPC.** A real global speed limit that applies to running transfers. Found on 2026-12-24: with `--enable-rpc`, aria2c keeps running after its download finishes, so the engine has to watch each transfer over RPC and stop aria2 itself, or run one shared aria2 for all transfers. Either way, completion, errors and seeding move from aria2's exit code and console lines to RPC status.
 2. **Site passwords in the Keychain** (with migration from the current owner-only file).
 
 ## Later
