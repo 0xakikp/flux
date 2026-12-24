@@ -1519,6 +1519,7 @@ function App() {
       </main>
       {studioVisited && (
         <MediaStudio
+          direction={direction}
           share={layout.studioShare}
           resize={(studioShare) => change({ studioShare })}
           active={studio}
