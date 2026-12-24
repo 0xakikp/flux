@@ -12,6 +12,7 @@ export function TabList<T extends string>({
   select,
   className,
   content,
+  vertical = false,
 }: {
   /** Base for the tab and panel ids (from useId). */
   id: string;
@@ -22,6 +23,8 @@ export function TabList<T extends string>({
   className?: string;
   /** What each tab shows, when it is more than its name. */
   content?(tab: NoInfer<T>): ReactNode;
+  /** A column of tabs: ↑ and ↓ move between them (aria-orientation="vertical"). */
+  vertical?: boolean;
 }) {
   const list = useRef<HTMLDivElement>(null);
   return (
@@ -29,9 +32,10 @@ export function TabList<T extends string>({
       ref={list}
       role="tablist"
       aria-label={label}
+      aria-orientation={vertical ? 'vertical' : undefined}
       className={className}
       onKeyDown={(event) => {
-        const to = tabFromKey(event.key, tabs.indexOf(selected), tabs.length);
+        const to = tabFromKey(event.key, tabs.indexOf(selected), tabs.length, vertical);
         if (to === null || event.altKey || event.metaKey || event.ctrlKey) return;
         event.preventDefault();
         select(tabs[to]);

@@ -53,11 +53,48 @@ One queue, two presentations (the Flow | Table switch at the right of the toolba
 
 The explore inspector, docked right, docked at the bottom, collapsed to one line, or closed. It sits on the chrome surface with no border. Under 1000 px a right dock moves to the bottom until the window widens. In a narrow window, the bottom dock uses two columns so each fact stays on one line.
 
+## Settings and dialogs
+
+D gives Settings and the dialogs layouts of their own, not only its colours. They render only when the shown direction is D: `useShownDirection()` reads `DirectionContext` (`explore/direction.ts`), which `App.tsx` provides once. Their styles are `explore/d-settings.css` and `explore/d-dialogs.css`, loaded through `explore/explore.css`, so a release build has none of them. Both designs read and write the same state through shared code (`settingRows.tsx`, `useAddDownload.ts`), so a setting or a link behaves the same in either.
+
+### Settings
+
+`explore/SettingsD.tsx`.
+
+- **Two regions, as in the workspace.** Section navigation sits on the chrome surface at the left (244 px), with the ink lane on the current section; the section sits on the page background beside it, with the same rounded corner as the queue. The sections are a vertical tab list (`aria-orientation="vertical"`, ↑ and ↓ move, as `tabFromKey(…, vertical)` in `tabModel.ts`). Under 720 px the navigation moves to a row above the section.
+- **Each section explains itself and is grouped.** A title and one line on what the section is for (`sectionSummaries`), then small uppercase group labels: Transfers has Storage, Queue, Recovery (the network wait and resume at launch) and Tools; Speed has Download limit, Torrents and Connections; Privacy has Tor; Appearance has Theme and Workspace. A group with a single row of the same name keeps its label for screen readers only.
+- **Explanations fold.** An explanation over 200 characters shows its first sentence and a More link (`splitNote`); the rest opens in place (`aria-expanded`). Only the network wait is that long today.
+- **Search.** "Find a setting" at the top of the navigation searches names, groups, explanations and each section's search words (`searchSettings`, the matcher FLUX Command uses). Results replace the section, grouped by section with the match marked, and work in place: a setting can be changed from the results. The navigation shows a count per section while searching. Enter or ↓ moves to the first result's control; Escape clears.
+- **Saving shows where it happened.** A setting still saves when it changes (D-19). D says "Saved" beside the row that changed, and the page's live region announces it; an error appears under its row.
+- **Variables that fix a setting are named.** The row shows a lock and "Set by `FLUX_MAX_RETRIES`. Remove that variable and start FLUX again to change it here." Its control stays read-only, the section opens with a one-line notice of how many of its settings are fixed, and its tab carries a lock.
+- Checkboxes read as switches; segmented choices are pills; About FLUX moves to the foot of the navigation.
+
+### New download
+
+`explore/NewDownloadD.tsx`, sharing `useAddDownload.ts` with the current dialog. The dialog is three labelled stages, read top to bottom:
+
+1. **Links.** Paste, type or drop links (one per line) or drop a `.torrent` file onto the field; "Open a .torrent file" picks one. ⌘↵ (Ctrl+Enter) adds from the field. Choosing "Torrent file from device" as the type turns the stage into a file stage with a drop zone.
+2. **Source.** What the engine's inspection found: the name with the ink lane, then "File · size · host" or "Video · length". Several links list what each names (an invalid one is flagged) with "Review each before adding". A link that could not be read shows why, with Check again.
+3. **Options.** Type, then Quality and Output for a video, and the route: a "Through Tor" switch with Tor's state, or for a torrent a line that says Tor is not used.
+
+The primary button says what will happen: "Add download", "Add 3 downloads", "Add torrent", "Add with automatic detection". Focus, Escape, outside clicks (D-13) and the review of several links work as in the current dialog.
+
+### The other dialogs
+
+All dialogs in D: a 16 px radius and no border, the title with a one-line subtitle, a round close button, pill buttons, the footer on the chrome surface, and item surfaces mixed from the dialog's own surface so they show in Obsidian too.
+
+- **Remove** (`RemoveTransfersD`): the transfers being removed, each with its state ("Completed · 1.5 MB", "Paused at 3%"), up to five and a count of the rest; an amber line when one of them is active and will stop; then "Files on disk" as two choices, Keep and "Delete permanently: from disk, not to the Trash". Cancel has focus; the destructive button names what it does.
+- **Torrent limits** (`TorrentLimitsD`): the file name as subtitle; each limit as a field with its unit (KiB/s), choices for Engine default and Unlimited, and a line that says what the value means (`limitMeaning`: "2.5 MiB/s", or "Engine default: the limit set in Settings › Speed"); then when the limits apply, from the torrent's state (`limitTiming`).
+- **Appearance and layout:** its sections become a vertical tab list beside the options, in a wider dialog that keeps one height while switching sections.
+- **About** (`AboutD`): the mark and wordmark, the version, the components (a missing one in amber, as something waiting), and Copy versions, which puts them on the clipboard as plain lines (`versionsText`) for a report.
+- **FLUX Command, the browser extension and pairing** keep their structure, which already fits D. They take D's surfaces and type: in FLUX Command the current option carries the lane, and the extension's setup steps read as a numbered stepper.
+
 ## Production changes that came with D
 
 - **Sortable headers** (all designs): see D-22. `frontend/src/sortModel.ts`, tests in `frontend/test/sort-model.test.ts`.
 - **Movable columns** (all designs): see D-23. `moveColumn` in `frontend/src/layout-model.ts`.
 - The status bar's Tor label no longer shrinks under the folder path in a narrow window.
+- With Settings and the dialogs (no change to how the current design looks or behaves): `Modal` moved to `Modal.tsx` and takes an optional class and subtitle; `TabList` takes `vertical`; New download's state is the `useAddDownload` hook, and the Settings rows and their saving are `settingRows.tsx`, shared by both designs. Tests: `settingsModel.test.ts`, `tabs.test.ts`, `newDownloadModel.test.ts`, `dialogModel.test.ts`.
 
 ## Trying D
 
@@ -66,5 +103,5 @@ The explore inspector, docked right, docked at the bottom, collapsed to one line
 
 ## Not covered yet
 
-- Media Studio, the browser extension, Settings and the dialogs get D layouts in separate changes; until then they only take D's colours and type.
+- Media Studio and the browser extension get D layouts in separate changes; until then they only take D's colours and type. FLUX Command, the extension's setup dialog and pairing are restyled only (see above).
 - D's Table has no column menu of its own. Column visibility is in the Layout dialog, as in the current design.

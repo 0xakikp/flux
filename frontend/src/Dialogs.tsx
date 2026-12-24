@@ -1,4 +1,4 @@
-import { useEffect, useId, useRef, useState, type ReactNode } from 'react';
+import { useState } from 'react';
 import {
   ArrowDownToLine,
   FolderOpen,
@@ -6,259 +6,59 @@ import {
   Puzzle,
   SlidersHorizontal,
   Trash2,
-  X,
 } from 'lucide-react';
-import { isTauri, jobPath, request, importTorrent } from './api';
+import { isTauri, jobPath, request } from './api';
 import { size, type Job } from './downloads';
+import { useShownDirection } from './explore/direction';
+import { RemoveTransfersD, TorrentLimitsD } from './explore/DialogsD';
+import { NewDownloadD } from './explore/NewDownloadD';
+import { Modal } from './Modal';
 import { ConnectedBrowsers } from './Pairing';
+import { useAddDownload, type AddDownloadProps, type AddDownloadState } from './useAddDownload';
 
-export function Modal({
-  title,
-  icon,
-  onClose,
-  dismissable = false,
-  children,
-}: {
-  title: string;
-  icon: ReactNode;
-  onClose: () => void;
-  /** Close on a click outside the dialog. Only for dialogs with nothing to lose. */
-  dismissable?: boolean;
-  children: ReactNode;
-}) {
-  const ref = useRef<HTMLDialogElement>(null);
-  const heading = useId();
-  const pressedOutside = useRef(false);
-  useEffect(() => {
-    const el = ref.current!;
-    el.showModal();
-    // React runs autoFocus while the dialog is still closed, when nothing in it can take focus,
-    // and showModal() then focuses the first control (Close). Focus the intended one instead.
-    el.querySelector<HTMLElement>('[data-autofocus]')?.focus();
-    return () => el.close();
-  }, []);
-  const outside = (e: { target: EventTarget; clientX: number; clientY: number }) => {
-    const el = ref.current;
-    if (!el || e.target !== el) return false;
-    const b = el.getBoundingClientRect();
-    return e.clientX < b.left || e.clientX > b.right || e.clientY < b.top || e.clientY > b.bottom;
-  };
-  return (
-    <dialog
-      ref={ref}
-      className="modal"
-      aria-labelledby={heading}
-      onCancel={(e) => {
-        e.preventDefault();
-        onClose();
-      }}
-      onPointerDown={(e) => {
-        pressedOutside.current = dismissable && outside(e);
-      }}
-      onClick={(e) => {
-        // A drag that starts inside (selecting text in a field) and ends outside
-        // must not close the dialog: both the press and the click have to be outside.
-        if (pressedOutside.current && outside(e)) onClose();
-        pressedOutside.current = false;
-      }}
-    >
-      <header>
-        <span className="dialog-icon">{icon}</span>
-        <h2 id={heading}>{title}</h2>
-        <button className="icon-btn close" onClick={onClose} aria-label="Close dialog">
-          <X size={18} />
-        </button>
-      </header>
-      {children}
-    </dialog>
-  );
-}
+export { Modal };
 
 type DialogProps = { close: () => void; notify: (message: string) => void };
-interface SourceInfo {
-  kind: 'video' | 'file';
-  filename: string;
-  title: string;
-  size?: number;
-  duration?: number;
-  qualities?: { value: string; label: string }[];
-  hasAudio?: boolean;
+export function AddDownload(props: AddDownloadProps) {
+  const direction = useShownDirection();
+  const state = useAddDownload(props);
+  // Direction D (design review) lays out the same state as links, the source, then the options.
+  if (direction === 'd') return <NewDownloadD {...props} state={state} />;
+  return <CurrentAddDownload {...props} state={state} />;
 }
-export function AddDownload({
-  close,
-  notify,
+
+function CurrentAddDownload({
   tor,
-  torDefault,
   canImport,
   shortLink,
-  canInspect,
-  added,
-  source,
-  dropped,
-}: DialogProps & {
-  tor: boolean | null;
-  /** The engine's "Use Tor for new downloads" setting: the starting choice here. */
-  torDefault: boolean;
-  shortLink?:boolean;
-  canImport: boolean;
-  canInspect: boolean;
-  added: (id: string) => void;
-  source?: Job | null;
-  /** Links or a .torrent file dropped on the window (FLUX Capture). */
-  dropped?: { links?: string; torrent?: File } | null;
-}) {
-  const [url, setUrl] = useState(dropped?.links ?? source?.url ?? '');
-  const [mode, setMode] = useState(
-    dropped?.torrent ? 'local' : shortLink || source?.type === 'youtube' ? 'youtube' : 'auto',
-  );
-  const [remaining, setRemaining] = useState<string[]>([]);
-  // Closing while links are still waiting for review asks first instead of dropping them.
-  const [leaving, setLeaving] = useState(false);
-  const dismiss = () => (remaining.length ? setLeaving(true) : close());
-  const [torrent, setTorrent] = useState<File | null>(dropped?.torrent ?? null);
-  // A dropped file is not shown by the file field itself, so its name is shown beside it.
-  const [droppedFile, setDroppedFile] = useState(!!dropped?.torrent);
-  const [quality, setQuality] = useState('best');
-  const [format, setFormat] = useState('');
-  const [route, setRoute] = useState(source ? !!source.useTor : torDefault);
-  const [busy, setBusy] = useState(false);
-  const [error, setError] = useState('');
-  const [result, setResult] = useState<{ key: string; info?: SourceInfo; error?: string }>();
-  const [retry, setRetry] = useState(0);
-  const single = url.trim();
-  // aria2 cannot send peer traffic through Tor, so torrents never offer it.
-  const torrentLink =
-    mode === 'torrent' ||
-    mode === 'local' ||
-    /^magnet:/i.test(single) ||
-    (URL.canParse(single) && /\.torrent$/i.test(new URL(single).pathname));
-  const inspectable =
-    canInspect &&
-    ['auto', 'youtube', 'http'].includes(mode) &&
-    /^https?:\/\//i.test(single) &&
-    !/\s/.test(single) &&
-    URL.canParse(single) &&
-    !/\.torrent$/i.test(new URL(single).pathname) &&
-    (!route || tor !== false);
-  const key = JSON.stringify([single, mode, route, retry]);
-  const resolved = result?.key === key ? result : undefined;
-  const info = resolved?.info;
-  const waiting = inspectable && !resolved;
-  useEffect(() => {
-    if (!inspectable) return;
-    const controller = new AbortController();
-    const timer = setTimeout(async () => {
-      try {
-        const info = await request<SourceInfo>(
-          '/downloads/inspect',
-          'POST',
-          { url: single, type: mode === 'auto' ? undefined : mode, useTor: route },
-          controller.signal,
-        );
-        if (!controller.signal.aborted) setResult({ key, info });
-      } catch (err) {
-        if (!controller.signal.aborted) setResult({ key, error: (err as Error).message });
-      }
-    }, 300);
-    return () => {
-      clearTimeout(timer);
-      controller.abort();
-    };
-  }, [key, inspectable, single, mode, route]);
-  async function submit(e: React.FormEvent) {
-    e.preventDefault();
-    if (busy || waiting) return;
-    setError('');
-    try {
-      if (mode === 'local') {
-        if (!torrent) return;
-        if (torrent.size > 8 * 1024 * 1024) throw new Error('Choose a .torrent file up to 8 MB.');
-        setBusy(true);
-        const result = await importTorrent(torrent);
-        added(result.download.id);
-        notify(
-          result.duplicate ? 'This torrent is already in your queue.' : 'Torrent added to the queue.',
-        );
-        close();
-        return;
-      }
-      const links = url.trim().split(/\s+/);
-      if (
-        links.some((link) => {
-          try {
-            return !['http:', 'https:', 'magnet:'].includes(new URL(link).protocol);
-          } catch {
-            return true;
-          }
-        })
-      )
-        throw new Error('Enter a complete HTTP, HTTPS or magnet link on each line.');
-      setBusy(true);
-      const data = await request<{
-        duplicate?: boolean;
-        count?: number;
-        skippedDuplicates?: number;
-        id?: string;
-        download?: { id: string };
-        downloads?: { id: string }[];
-      }>('/downloads', 'POST', {
-        url,
-        type: info?.kind === 'video' ? 'youtube' : mode !== 'auto' ? mode : undefined,
-        filename: info?.filename,
-        sourceFormat: info?.qualities?.some((q) => q.value === quality) ? quality : undefined,
-        // Explicit either way, so the engine's default never overrides what is shown here.
-        useTor: torrentLink ? undefined : route,
-        quality:
-          (mode === 'auto' || mode === 'youtube') &&
-          (quality === 'audio' || (!info && quality !== 'best'))
-            ? quality
-            : undefined,
-        format: (mode === 'auto' || mode === 'youtube') && format ? format : undefined,
-      });
-      const id = data.id || data.download?.id || data.downloads?.[0]?.id;
-      if (id) added(id);
-      notify(
-        data.duplicate
-          ? 'This download is already in your queue.'
-          : data.count !== undefined
-            ? data.count + ' added · ' + data.skippedDuplicates + ' already queued'
-            : 'Download added to the queue.',
-      );
-      if (remaining.length) {
-        setUrl(remaining[0]);
-        setRemaining(remaining.slice(1));
-        setMode('auto');
-        setQuality('best');
-        setFormat('');
-      } else close();
-    } catch (err) {
-      setError(String((err as Error).message));
-    } finally {
-      setBusy(false);
-    }
-  }
-  async function addRest() {
-    setBusy(true);
-    setError('');
-    try {
-      const data = await request<{ count?: number; skippedDuplicates?: number; id?: string }>(
-        '/downloads',
-        'POST',
-        { url: remaining.join('\n') },
-      );
-      notify(
-        data.count !== undefined
-          ? data.count + ' added · ' + data.skippedDuplicates + ' already queued'
-          : 'Download added to the queue.',
-      );
-      close();
-    } catch (err) {
-      setLeaving(false);
-      setError(String((err as Error).message));
-    } finally {
-      setBusy(false);
-    }
-  }
+  close,
+  state,
+}: AddDownloadProps & { state: AddDownloadState }) {
+  const {
+    url,
+    mode,
+    remaining,
+    leaving,
+    setLeaving,
+    dismiss,
+    torrent,
+    droppedFile,
+    quality,
+    format,
+    setFormat,
+    route,
+    setRoute,
+    busy,
+    error,
+    resolved,
+    info,
+    waiting,
+    inspectable,
+    torrentLink,
+    single,
+    submit,
+    addRest,
+  } = state;
   return (
     <Modal title={shortLink?'Download a Short or Reel':'New download'} icon={<Link2 size={21} />} onClose={dismiss}>
       <form onSubmit={submit}>
@@ -269,10 +69,7 @@ export function AddDownload({
               type="file"
               accept=".torrent,application/x-bittorrent"
               required={!torrent}
-              onChange={(e) => {
-                setTorrent(e.target.files?.[0] || null);
-                setDroppedFile(false);
-              }}
+              onChange={(e) => state.chooseTorrent(e.target.files?.[0] || null)}
             />
             {droppedFile && torrent && <span className="hint">Dropped: {torrent.name}</span>}
           </label>
@@ -285,11 +82,7 @@ export function AddDownload({
               rows={3}
               placeholder={shortLink?'Paste a YouTube Short or Instagram Reel link':'Paste a file, video or magnet link'}
               value={url}
-              onChange={(e) => {
-                setUrl(e.target.value);
-                setQuality('best');
-                setFormat('');
-              }}
+              onChange={(e) => state.changeUrl(e.target.value)}
               required
             />
           </label>
@@ -304,13 +97,7 @@ export function AddDownload({
           <button
             className="text-action"
             type="button"
-            onClick={() => {
-              const [first, ...rest] = single.split(/\s+/);
-              setUrl(first);
-              setRemaining(rest);
-              setQuality('best');
-              setFormat('');
-            }}
+            onClick={state.reviewEach}
           >
             Review each link before adding
           </button>
@@ -322,13 +109,7 @@ export function AddDownload({
           Download type
           <select
             value={mode}
-            onChange={(e) => {
-              setMode(e.target.value);
-              setQuality('best');
-              setFormat('');
-              setError('');
-              setTorrent(null);
-            }}
+            onChange={(e) => state.changeMode(e.target.value)}
           >
             <option value="auto">Detect automatically</option>
             <option value="youtube">Video page or stream</option>
@@ -363,7 +144,7 @@ export function AddDownload({
         {resolved?.error && (
           <p className="hint" role="status">
             Preview unavailable. {resolved.error}{' '}
-            <button type="button" className="text-action" onClick={() => setRetry(retry + 1)}>
+            <button type="button" className="text-action" onClick={state.checkAgain}>
               Check again
             </button>
           </p>
@@ -374,10 +155,7 @@ export function AddDownload({
               Video quality
               <select
                 value={quality}
-                onChange={(e) => {
-                  setQuality(e.target.value);
-                  setFormat(e.target.value === 'audio' ? 'mp3' : '');
-                }}
+                onChange={(e) => state.changeQuality(e.target.value)}
               >
                 <option value="best">Best available</option>
                 {(info.qualities || []).map((q) => (
@@ -445,9 +223,7 @@ export function AddDownload({
             </button>
             <button
               className="btn primary"
-              disabled={
-                busy || waiting || (mode === 'local' ? !torrent : !url.trim() || (route && !torrentLink && tor === false))
-              }
+              disabled={state.blocked}
             >
               <ArrowDownToLine size={16} />
               {busy ? 'Adding…' : resolved?.error ? 'Add with automatic detection' : 'Add download'}
@@ -470,10 +246,29 @@ export function RemoveTransfers({
   close: () => void;
   confirm: (fileIds: string[]) => Promise<string | undefined>;
 }) {
+  const direction = useShownDirection();
   const [deleteFiles, setDeleteFiles] = useState(false);
   const [error, setError] = useState('');
   const files = jobs.filter((j) => j.status === 'completed' && j.outputPath);
   const plural = jobs.length === 1 ? 'transfer' : 'transfers';
+  const remove = async () => {
+    setError('');
+    setError((await confirm(deleteFiles ? files.map((j) => j.id) : [])) || '');
+  };
+  // Direction D (design review): the same choice, laid out as the list it acts on and two options.
+  if (direction === 'd')
+    return (
+      <RemoveTransfersD
+        jobs={jobs}
+        files={files}
+        busy={busy}
+        close={close}
+        deleteFiles={deleteFiles}
+        setDeleteFiles={setDeleteFiles}
+        error={error}
+        remove={() => void remove()}
+      />
+    );
   return (
     <Modal
       title={'Remove ' + jobs.length + ' ' + plural + '?'}
@@ -511,10 +306,7 @@ export function RemoveTransfers({
         <button
           className={'btn ' + (deleteFiles ? 'destructive' : 'primary')}
           disabled={busy}
-          onClick={async () => {
-            setError('');
-            setError((await confirm(deleteFiles ? files.map((j) => j.id) : [])) || '');
-          }}
+          onClick={remove}
         >
           {busy ? 'Removing…' : deleteFiles ? 'Remove and delete files' : 'Remove from queue'}
         </button>
@@ -573,12 +365,17 @@ export function TorrentLimits({job,close,notify}:DialogProps & {job:Job}) {
   const [down,setDown]=useState(job.torrentDownloadLimit===undefined?'':String(job.torrentDownloadLimit/1024));
   const [up,setUp]=useState(job.torrentUploadLimit===undefined?'':String(job.torrentUploadLimit/1024));
   const [error,setError]=useState(''),[busy,setBusy]=useState(false);
+  const direction=useShownDirection();
   const bytes=(s:string)=>s.trim()===''?null:Math.round(Number(s)*1024);
-  return <Modal title="Torrent limits" icon={<SlidersHorizontal size={18}/>} onClose={close}>
-    <form onSubmit={async e=>{e.preventDefault();setBusy(true);try {
+  const save=async (e:React.FormEvent)=>{e.preventDefault();setBusy(true);try {
       await request(jobPath(job.id, 'limits'),'PATCH',{download:bytes(down),upload:bytes(up)});
       notify('Torrent limits saved. They apply on the next start or resume.');close();
-    }catch(err){setError((err as Error).message);}finally{setBusy(false);}}}>
+    }catch(err){setError((err as Error).message);}finally{setBusy(false);}};
+  // Direction D (design review): each limit with its unit, quick choices and what it means.
+  if (direction==='d')
+    return <TorrentLimitsD job={job} close={close} down={down} setDown={setDown} up={up} setUp={setUp} error={error} busy={busy} save={(e)=>void save(e)}/>;
+  return <Modal title="Torrent limits" icon={<SlidersHorizontal size={18}/>} onClose={close}>
+    <form onSubmit={save}>
       <p className="hint">{job.filename}</p>
       <label>Download limit (KiB/s)<input type="number" min="0" step="any" placeholder="Engine default" value={down} onChange={e=>setDown(e.target.value)}/></label>
       <label>Upload limit (KiB/s)<input type="number" min="0" step="any" placeholder="Engine default" value={up} onChange={e=>setUp(e.target.value)}/></label>
