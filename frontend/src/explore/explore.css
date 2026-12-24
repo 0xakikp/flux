@@ -245,8 +245,15 @@
   align-content: start;
   column-gap: 32px;
 }
+/* Docked below, the actions sit under the name so a short window still shows them. */
 .xi-bottom .xi-identity {
-  grid-row: span 3;
+  grid-area: 1 / 1;
+  align-self: start;
+}
+.xi-bottom .xi-actions {
+  grid-area: 2 / 1;
+  align-self: start;
+  flex-wrap: wrap;
 }
 .xi-bottom .xi-log {
   grid-column: 1 / -1;
@@ -523,8 +530,13 @@
   display: block;
   overflow: visible;
 }
-.pulse-area {
-  fill: var(--pulse-fill, var(--accent-soft));
+.pulse-fade-top {
+  stop-color: var(--pulse-fill, var(--accent-soft));
+  stop-opacity: 1;
+}
+.pulse-fade-bottom {
+  stop-color: var(--pulse-fill, var(--accent-soft));
+  stop-opacity: 0;
 }
 .pulse-stroke {
   fill: none;

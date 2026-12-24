@@ -416,6 +416,9 @@ function App() {
   const sideAuto = direction === 'b' && inspecting && viewport.width < 1360 && !sidePinned && !sideCollapsed;
   const railed = sideCollapsed || sideAuto;
   const toggleSide = () => (sideAuto ? setSidePinned(true) : setSideCollapsed(!sideCollapsed));
+  // A right-docked inspector would leave a window under 1000 px too little room for the list, so
+  // there it sits at the bottom; the person's choice comes back when the window widens.
+  const placed: Dock = dock === 'right' && viewport.width < 1000 ? 'bottom' : dock;
   const selection = useQueueSelection(items, jobs);
   const { selected } = selection;
   const removable = selected.filter((j) => j.status !== 'converting');
@@ -892,7 +895,7 @@ function App() {
         'shell' + (studio ? ' studio-shell' : '') + (downloadsShown && inspecting ? ' inspecting' : '')
       }
       data-direction={explore ? direction : undefined}
-      data-dock={explore && downloadsShown && inspecting ? dock : undefined}
+      data-dock={explore && downloadsShown && inspecting ? placed : undefined}
       data-side={direction === 'b' ? (railed ? 'rail' : 'open') : undefined}
       style={
         {
@@ -1403,7 +1406,7 @@ function App() {
             key={detailJob.id}
             job={detailJob}
             online={online}
-            dock={dock}
+            dock={placed}
             setDock={setDock}
             close={closePane}
             act={(verb) => void action(detailJob.id, verb)}

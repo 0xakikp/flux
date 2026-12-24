@@ -495,16 +495,9 @@
   border-radius: 16px;
   box-shadow: var(--shadow-pop), 0 0 0 1px var(--line);
 }
+/* Docked below, the panel takes its own row so it never covers the list. */
 [data-direction='c'] .xi-bottom {
-  position: absolute;
-  left: 50%;
-  bottom: 10px;
-  z-index: 5;
-  width: min(920px, calc(100% - 20px));
-  transform: translateX(-50%);
-  border: 0;
-  border-radius: 16px;
-  box-shadow: var(--shadow-pop), 0 0 0 1px var(--line);
+  border-top: 1px solid var(--line);
   animation: x-fade-in var(--m-panel) var(--m-enter);
 }
 [data-direction='c'] .xi-collapsed {
@@ -533,6 +526,9 @@
 /* Keep the floating panel from hiding the list's own numbers. */
 [data-direction='c'][data-dock='right'] .xf-scroll {
   padding-right: calc(var(--xi-width) + 20px);
+}
+[data-direction='c'][data-dock='collapsed'] .xf-scroll {
+  padding-bottom: 72px;
 }
 [data-direction='c'] .statusbar {
   background: var(--chrome);
