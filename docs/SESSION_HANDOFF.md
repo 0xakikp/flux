@@ -27,13 +27,15 @@
 15. Content Security Policy and window permissions (F-11): `tauri.conf.json` and `capabilities/default.json`. Checked against the production build in Chrome, and a scratch build of the app loads and reaches its engine; media and the title bar are still to be tried in the app. A new kind of source (an image from another host, say) or a new Tauri API call needs a change there first.
 16. The engine exits when the desktop app is killed. pino's buffered writer used to retry its final flush to the broken pipe forever; `utils/logger.ts` now writes each line at once, and the Fastify logger shares that writer (`processes.test.mjs`). The desktop lifecycle test passes against a scratch build; it now creates the `HOME` it gives the app.
 17. Media Studio without boxes: its two regions sit side by side with a rule between them, like Settings. The crop guides and the destructive button's text use tokens.
+18. Engine tests take scratch folders from `backend/test/scratch.mjs`, which removes them after the file's engines have stopped. Use it in new engine tests.
+19. Measured and dropped: holding the hidden Media Studio made no difference ([`PERFORMANCE_REPORT.md`](PERFORMANCE_REPORT.md)). `flx limit` now says the limit is per transfer; the roadmap records why a live global limit needs aria2 RPC.
 
 ## Pick up here
 
 In order ([`ROADMAP.md`](ROADMAP.md) has the detail):
 
 1. **Engine:** aria2 RPC for a global limit that reaches running transfers; Keychain. Windows still needs job objects for tool cleanup.
-2. **Then:** the extension's fixed ID (F-16) and opt-in clipboard capture.
+2. **Then:** the extension's fixed ID (F-16) and opt-in clipboard capture. For the clipboard, check how recent macOS versions treat an app that reads the pasteboard without a paste (a system prompt may appear) before choosing an approach.
 3. **Release candidate:** in a scratch build (command in [`TEST_REPORT.md`](TEST_REPORT.md#desktop-app-scratch-build-2026-12-24)), click through the menu bar, Open, real drags from Finder and a browser, Media Studio playback and the title bar. These need a person at the window.
 
 ## Practical notes

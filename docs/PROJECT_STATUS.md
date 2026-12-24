@@ -15,7 +15,7 @@
 | Interface correctness | Audit bugs 1, 2, 4–7 and 9–17 fixed; 3 and 8 open |
 | Accessibility | Contrast, minimum text size, queue grid semantics, one tab stop, focus return, announcements and real tabs done. A VoiceOver pass is open (it needs the owner: it takes over speech and the keyboard) |
 | Programme features | FLUX Command (⌘K), the Settings workspace (⌘,) and drops on the window (FLUX Capture) done. Flow, deeper Lens and Pulse not started ([`FEATURE_MATRIX.md`](FEATURE_MATRIX.md)) |
-| Desktop integration | macOS menu bar and Open built, not yet used in the running app. Notifications, tray and associations not started |
+| Desktop integration | macOS menu bar and Open built, not yet used in the running app (a scratch build is ready for that). Notifications, tray and associations not started |
 | Platforms | macOS Apple silicon only. Windows and Linux never built |
 
 ## Verification
@@ -28,6 +28,8 @@
 2. Upload `brand/export/social-preview.png` as the repository's social preview (a GitHub setting, not done automatically).
 3. Developer ID signing and notarization need a paid Apple account.
 4. Whether to rename the local checkout folder. It changes the unpacked extension's ID, so a paired browser would need to pair again.
+5. Site passwords in the Keychain: migrating them reads and writes the login keychain, so it should be tried on a test account first.
+6. A fixed extension ID (`key` in the manifest) is permanent once browsers have paired with it.
 
 ## Commits on this branch since `main`
 
@@ -35,7 +37,13 @@ See `git log main..feat/kelex-next`. The recent ones:
 
 | Commit | Change |
 |---|---|
-| (latest) | Drop links or a `.torrent` file on Downloads to open New download filled in |
+| `a914c96` | `flx limit` and the engine describe the download limit as per transfer |
+| `746f605` | Hidden Media Studio re-renders measured; no change kept |
+| `c934cef` | Tests leave no scratch folders behind |
+| `0da9a8e` | The engine exits when the desktop app is killed with log lines pending; the lifecycle test runs against a scratch build |
+| `f11c7d2` | Media Studio without boxes around its regions |
+| `c1c7db7` | Content Security Policy and only the window permissions used (F-11) |
+| `03c23a1` | Drop links or a `.torrent` file on Downloads to open New download filled in |
 | `8cf01a5` | Queue order kept across restarts; seeding torrents free their slot; dead torrents stop after 10 minutes |
 | `6297395` | Lighter engine traffic: lists without speed histories; progress saved every 15 s |
 | `8bdbe69` | Tools stop with a cancelled transfer and with a killed engine (process groups and a watchdog) |
