@@ -1,6 +1,5 @@
-// Media Studio's rules, shared by the shipped layout and the Direction D review layout so both
-// export exactly what they show. Kept free of imports so Node can test it directly
-// (frontend/test/studio-model.test.ts).
+// Media Studio's rules, so the Studio exports exactly what it shows. Kept free of imports so Node
+// can test it directly (frontend/test/studio-model.test.ts).
 
 /** What the engine's probe reports about a source (backend/src/services/media-studio.ts). */
 export type Source = {
@@ -30,8 +29,6 @@ export const toolNames: readonly Tool[] = ['Convert', 'Audio cutter', 'Reframe']
 export const ratios = ['9:16', '4:5', '1:1', '16:9', '4:3', '3:2', '2:3'] as const;
 /** Formats whose quality is fixed: the encoder ignores the quality setting. */
 export const lossless = ['aiff', 'wav', 'flac'];
-/** Which layout is exporting: D also trims video and scales output (see exportBody). */
-export type StudioLayout = 'baseline' | 'd';
 
 export function time(seconds: number) {
   const whole = Math.floor(seconds);
@@ -164,28 +161,26 @@ export function outputSize(source: Pick<Source, 'width' | 'height' | 'video'>, p
   return scaledSize(width, height, effectiveScale(source, plan, type));
 }
 
-export function canExport(source: Source | undefined, plan: Plan, selected: string, layout: StudioLayout) {
+export function canExport(source: Source | undefined, plan: Plan, selected: string) {
   if (!source || !selected) return false;
-  const clip = clipValid(plan.start, plan.end, source.duration);
-  if (plan.tool === 'Audio cutter' && !clip) return false;
-  // D shows the range on every tool's timeline, so a range it cannot send blocks the export.
-  if (layout === 'd' && !clip) return false;
+  // The range is on every tool's timeline, so a range the Studio cannot send blocks the export.
+  if (!clipValid(plan.start, plan.end, source.duration)) return false;
   if (plan.tool === 'Reframe' && !(source.video && cropBox(source, plan.crop).unit > 0)) return false;
   return true;
 }
 /**
- * The POST /convert body. The shipped layout sends a range only from the cutter and a crop only
- * from Reframe. D shows its timeline and size on every tool, so it also sends a trimmed range
- * and a smaller size with any export; both are options the engine already takes.
+ * The POST /convert body. The timeline and the output size are on every tool, so any export
+ * sends a trimmed range and a smaller size when they are set (the cutter always sends its range),
+ * and Reframe sends its crop; all are options the engine already takes.
  */
-export function exportBody(source: Source, plan: Plan, formats: Format[], selected: string, layout: StudioLayout) {
+export function exportBody(source: Source, plan: Plan, formats: Format[], selected: string) {
   const cutter = plan.tool === 'Audio cutter';
   const range =
-    cutter || (layout === 'd' && isTrimmed(plan.start, plan.end, source.duration))
+    cutter || isTrimmed(plan.start, plan.end, source.duration)
       ? { start: Number(plan.start), end: Number(plan.end) }
       : {};
   const type = formats.find((f) => f.id === selected)?.type;
-  const scale = layout === 'd' ? effectiveScale(source, plan, type) : null;
+  const scale = effectiveScale(source, plan, type);
   const size = framedSize(source, plan);
   return {
     sourceId: source.id,

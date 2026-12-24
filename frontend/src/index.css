@@ -1,22 +1,17 @@
-/* One neutral ramp, one accent and four status hues. Components use these tokens only. */
-/* FLUX design tokens. Components read only these variables.
-   Themes: obsidian (true black), graphite (neutral dark), light. "System" picks
-   obsidian or light from the OS setting (see theme.ts). */
+@import './fonts/fonts.css';
+
+/* FLUX design tokens (Direction D, Adaptive Flow). Components read only these variables: one
+   neutral ramp, ink for what you act on, one accent for focus, and four status hues.
+   Themes: obsidian (true black), graphite (neutral dark), light. "System" picks obsidian or
+   light from the OS setting (see theme.ts). */
 :root {
-  font-family:
-    -apple-system,
-    BlinkMacSystemFont,
-    'SF Pro Text',
-    'Segoe UI Variable Text',
-    'Segoe UI',
-    Inter,
-    system-ui,
-    sans-serif;
+  /* Geist and Geist Mono ship with the app (fonts/, SIL Open Font License). */
+  font-family: 'Geist Variable', Geist, -apple-system, BlinkMacSystemFont, system-ui, sans-serif;
   font-size: 13px;
   font-synthesis: none;
   -webkit-font-smoothing: antialiased;
 
-  --mono: ui-monospace, 'SF Mono', SFMono-Regular, 'Cascadia Mono', Menlo, Consolas, monospace;
+  --mono: 'Geist Mono Variable', ui-monospace, 'SF Mono', Menlo, monospace;
 
   /* Type scale */
   --text-xs: 11px;
@@ -24,6 +19,8 @@
   --text-md: 13px;
   --text-lg: 15px;
   --text-xl: 18px;
+  /* The quieter second line under a name (rows, the inspector, dialogs). */
+  --text-sub: 12px;
 
   /* Spacing (4px rhythm) */
   --space-1: 4px;
@@ -39,6 +36,12 @@
   --radius: 6px;
   --radius-lg: 10px;
   --radius-xl: 12px;
+  /* Pills: what you act on (buttons, switches, the search field). */
+  --radius-pill: 999px;
+
+  /* Regions */
+  --sidebar-width: 232px;
+  --inspector-width: 352px;
 
   /* Motion */
   --ease: cubic-bezier(0.2, 0.7, 0.2, 1);
@@ -46,10 +49,37 @@
   --dur-fast: 120ms;
   --dur: 180ms;
   --dur-slow: 280ms;
+  /* Workspace motion: presses, changes of state, panels and shared movement. */
+  --m-press: 90ms;
+  --m-change: 160ms;
+  --m-panel: 220ms;
+  --m-shared: 280ms;
+  --m-exit: 120ms;
+  --m-enter: cubic-bezier(0.2, 0.8, 0.2, 1);
+  --m-standard: cubic-bezier(0.2, 0, 0, 1);
+  --m-out: cubic-bezier(0.3, 0, 1, 1);
 
   /* Drawn over video frames, so the same in every theme */
   --on-media: #ffffff;
   --media-guide: rgb(255 255 255 / 0.33);
+  /* What lies outside the crop, over video */
+  --media-dim: rgb(0 0 0 / 0.58);
+
+  /* The chosen option of a segmented control: a hairline under it on the dark themes, a soft
+     lift on light. */
+  --shadow-segment: 0 1px 0 rgb(0 0 0 / 0.25);
+  --shadow-segment-light: 0 1px 2px rgb(0 0 0 / 0.08);
+
+  /* Theme previews (Appearance): each theme's page, surface and accent, whatever theme is on. */
+  --swatch-obsidian-1: #000000;
+  --swatch-obsidian-2: #131315;
+  --swatch-obsidian-3: #7aa5ff;
+  --swatch-graphite-1: #161618;
+  --swatch-graphite-2: #2b2b30;
+  --swatch-graphite-3: #7aa5ff;
+  --swatch-light-1: #ffffff;
+  --swatch-light-2: #ededf0;
+  --swatch-light-3: #2a62d8;
 }
 
 /* Contrast rules. Text uses --muted or stronger: --muted reaches 4.5:1 on every
@@ -61,14 +91,16 @@
 [data-theme='obsidian'] {
   color-scheme: dark;
   --bg: #000000;
-  --chrome: #0a0a0b;
-  --raised: #131315;
+  --chrome: #09090b;
+  --surface: #0f0f12;
+  --surface-hover: #141418;
+  --raised: #111114;
   --control: #131315;
-  --row-hover: #0c0c0e;
-  --hover: #18181b;
-  --active: #222226;
-  --line: #1f1f23;
-  --line-soft: #121215;
+  --row-hover: #0b0b0d;
+  --hover: #16161a;
+  --active: #1e1e23;
+  --line: #18181c;
+  --line-soft: #101013;
   --line-strong: #303036;
   --text: #ececef;
   --text-2: #b9b9c0;
@@ -79,7 +111,9 @@
   --accent-hover: #96b8ff;
   --accent-ink: #08101f;
   --accent-soft: rgb(122 165 255 / 0.14);
-  --selected: rgb(122 165 255 / 0.09);
+  --selected: rgb(255 255 255 / 0.055);
+  --ink: #f3f3f5;
+  --ink-soft: rgb(243 243 245 / 0.09);
   --green: #4cc38a;
   --amber: #e2a84b;
   --coral: #f2766b;
@@ -94,7 +128,9 @@
 [data-theme='graphite'] {
   color-scheme: dark;
   --bg: #161618;
-  --chrome: #1c1c1f;
+  --chrome: #1b1b1e;
+  --surface: #232327;
+  --surface-hover: #28282d;
   --raised: #242428;
   --control: #242428;
   --row-hover: #1b1b1e;
@@ -112,7 +148,9 @@
   --accent-hover: #96b8ff;
   --accent-ink: #08101f;
   --accent-soft: rgb(122 165 255 / 0.16);
-  --selected: rgb(122 165 255 / 0.1);
+  --selected: rgb(255 255 255 / 0.06);
+  --ink: #f1f1f4;
+  --ink-soft: rgb(241 241 244 / 0.1);
   --green: #52c690;
   --amber: #e4ac52;
   --coral: #f37b70;
@@ -128,9 +166,11 @@
   color-scheme: light;
   --bg: #ffffff;
   --chrome: #f6f6f8;
+  --surface: #f4f4f6;
+  --surface-hover: #eeeef1;
   --raised: #ffffff;
   --control: #ffffff;
-  --row-hover: #f6f6f8;
+  --row-hover: #f7f7f9;
   --hover: #ededf0;
   --active: #e4e4e9;
   --line: #e2e2e7;
@@ -145,10 +185,12 @@
   --accent-hover: #2357c4;
   --accent-ink: #ffffff;
   --accent-soft: rgb(42 98 216 / 0.1);
-  --selected: rgb(42 98 216 / 0.07);
+  --selected: rgb(20 20 26 / 0.05);
+  --ink: #141418;
+  --ink-soft: rgb(20 20 24 / 0.07);
   --green: #1c9a5a;
   --amber: #b5761b;
-  --coral: #d4443f;
+  --coral: #c4372f;
   --danger: #c93f37;
   --danger-hover: #b5362f;
   --progress-done: #c8c8cf;
@@ -158,7 +200,18 @@
   --scrollbar: #cfcfd6;
 }
 :root {
-  --surface: var(--bg);
+  /* State colours, used sparingly: a dot, a count, a short phrase; never a filled row. */
+  --state-live: var(--ink);
+  --state-done: var(--green);
+  --state-wait: var(--amber);
+  --state-fail: var(--coral);
+  /* Ink: live progress, the Pulse line and the primary action. */
+  --pulse-stroke: var(--ink);
+  --pulse-fill: var(--ink-soft);
+  --progress-ink: var(--ink);
+  --primary-bg: var(--ink);
+  --primary-ink: var(--bg);
+  --primary-hover: color-mix(in srgb, var(--ink) 86%, var(--bg));
   color: var(--text);
   background: var(--bg);
 }
@@ -238,9 +291,6 @@ span svg {
 
 .queue-scroll,
 .sidebar,
-.pane-activity,
-.pane-readings,
-.pane-details,
 .engine-output .log,
 .studio,
 .modal {
@@ -248,7 +298,15 @@ span svg {
   scrollbar-color: var(--scrollbar) transparent;
 }
 @media (prefers-reduced-motion: reduce) {
+  :root {
+    --m-press: 0.01ms;
+    --m-change: 0.01ms;
+    --m-panel: 0.01ms;
+    --m-shared: 0.01ms;
+    --m-exit: 0.01ms;
+  }
   * {
     transition: none !important;
+    animation-duration: 0.01ms !important;
   }
 }

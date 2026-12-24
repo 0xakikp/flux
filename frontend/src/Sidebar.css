@@ -1,0 +1,190 @@
+/* The sidebar (Sidebar.tsx): the transfer views, then the file types in the queue. It collapses
+   to a 56 px rail and can be hidden; the title bar's toggle brings it back. */
+
+.sidebar-toggle {
+  display: grid;
+  place-items: center;
+  width: 30px;
+  height: 30px;
+  border-radius: 8px;
+  color: var(--muted);
+}
+.sidebar-toggle:hover {
+  background: var(--hover);
+  color: var(--text);
+}
+/* Sidebar */
+
+.sidebar {
+  display: flex;
+  flex-direction: column;
+  width: var(--sidebar-width);
+  min-height: 0;
+  background: var(--chrome);
+  overflow: hidden;
+  transition: width var(--m-panel) var(--m-standard);
+}
+.sidebar.collapsed {
+  width: 56px;
+}
+.sidebar-scroll {
+  flex: 1;
+  min-height: 0;
+  overflow: auto;
+  scrollbar-width: none;
+}
+.sidebar-group {
+  display: flex;
+  align-items: flex-end;
+  text-transform: uppercase;
+  white-space: nowrap;
+  transition: opacity var(--m-change) var(--m-standard);
+}
+.sidebar.collapsed .sidebar-group {
+  opacity: 0;
+  height: 14px;
+  padding: 0;
+}
+.sidebar-item {
+  display: flex;
+  align-items: center;
+  width: 100%;
+  white-space: nowrap;
+}
+.sidebar-item svg {
+  flex: none;
+  color: var(--muted);
+}
+.sidebar-item:hover {
+  color: var(--text);
+}
+.sidebar-label {
+  flex: 1;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  text-align: left;
+  transition: opacity var(--m-change) var(--m-standard);
+}
+.sidebar-count {
+  flex: none;
+  font-variant-numeric: tabular-nums;
+  transition: opacity var(--m-change) var(--m-standard);
+}
+.sidebar.collapsed .sidebar-item {
+  justify-content: center;
+  padding: 0;
+}
+.sidebar.collapsed .sidebar-label,
+.sidebar.collapsed .sidebar-count {
+  display: none;
+}
+.sidebar {
+  grid-area: side;
+}
+/* ── Proportions. The current view carries the lane. ── */
+
+.sidebar {
+  border-right: 0;
+}
+.sidebar .sidebar-scroll {
+  padding: 6px 10px 12px;
+}
+.sidebar .sidebar-group {
+  height: 28px;
+  padding: 0 10px 6px;
+  font-size: 11px;
+  font-weight: 500;
+  letter-spacing: 0.08em;
+  color: var(--muted);
+}
+.sidebar .sidebar-group:not(:first-child) {
+  margin-top: 16px;
+}
+.sidebar .sidebar-item {
+  position: relative;
+  height: 32px;
+  gap: 11px;
+  padding: 0 10px;
+  border-radius: 8px;
+  color: var(--text-2);
+  font-size: 13px;
+  font-weight: 450;
+}
+.sidebar .sidebar-item:hover {
+  background: var(--hover);
+}
+.sidebar .sidebar-item[aria-current='page'],
+.sidebar .sidebar-item[aria-pressed='true'] {
+  background: var(--surface-hover);
+  color: var(--text);
+  font-weight: 500;
+}
+.sidebar .sidebar-item[aria-current='page'] svg,
+.sidebar .sidebar-item[aria-pressed='true'] svg {
+  color: var(--text);
+}
+.sidebar .sidebar-item[aria-current='page']::before {
+  content: '';
+  position: absolute;
+  left: -10px;
+  top: 8px;
+  bottom: 8px;
+  width: 2px;
+  border-radius: 0 2px 2px 0;
+  background: var(--ink);
+}
+.sidebar .sidebar-count {
+  font-size: 12px;
+  font-weight: 400;
+  color: var(--muted);
+}
+.sidebar .sidebar-item.alert .sidebar-count {
+  color: var(--state-fail);
+}
+.sidebar.collapsed .sidebar-item {
+  width: 36px;
+  margin-inline: auto;
+}
+.sidebar.collapsed .sidebar-item[aria-current='page']::before {
+  left: -10px;
+}
+.sidebar-foot {
+  flex: none;
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  height: 44px;
+  padding: 0 10px 0 20px;
+}
+.sidebar.collapsed .sidebar-foot {
+  flex-direction: column;
+  justify-content: center;
+  height: auto;
+  gap: 10px;
+  padding: 10px 0 12px;
+}
+.sidebar-engine {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  min-width: 0;
+  flex: 1;
+  font-size: 12px;
+  color: var(--muted);
+}
+.sidebar.collapsed .sidebar-engine {
+  flex: none;
+}
+.sidebar-hide {
+  display: grid;
+  place-items: center;
+  width: 28px;
+  height: 28px;
+  border-radius: 8px;
+  color: var(--muted);
+}
+.sidebar-hide:hover {
+  background: var(--hover);
+  color: var(--text);
+}

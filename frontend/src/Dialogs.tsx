@@ -1,240 +1,30 @@
 import { useState } from 'react';
-import {
-  ArrowDownToLine,
-  FolderOpen,
-  Link2,
-  Puzzle,
-  SlidersHorizontal,
-  Trash2,
-} from 'lucide-react';
+import { FolderOpen, Puzzle, SlidersHorizontal, Trash2 } from 'lucide-react';
 import { isTauri, jobPath, request } from './api';
-import { size, type Job } from './downloads';
-import { useShownDirection } from './explore/direction';
-import { RemoveTransfersD, TorrentLimitsD } from './explore/DialogsD';
-import { NewDownloadD } from './explore/NewDownloadD';
+import { size, statusLabel, type Job } from './downloads';
+import { limitMeaning, limitTiming } from './dialogModel';
+import { NewDownload } from './NewDownload';
 import { Modal } from './Modal';
 import { ConnectedBrowsers } from './Pairing';
-import { useAddDownload, type AddDownloadProps, type AddDownloadState } from './useAddDownload';
+import { useAddDownload, type AddDownloadProps } from './useAddDownload';
 
 export { Modal };
 
 type DialogProps = { close: () => void; notify: (message: string) => void };
+/** New download: links, what the engine found, then the options (NewDownload.tsx), on useAddDownload's state. */
 export function AddDownload(props: AddDownloadProps) {
-  const direction = useShownDirection();
   const state = useAddDownload(props);
-  // Direction D (design review) lays out the same state as links, the source, then the options.
-  if (direction === 'd') return <NewDownloadD {...props} state={state} />;
-  return <CurrentAddDownload {...props} state={state} />;
+  return <NewDownload {...props} state={state} />;
 }
 
-function CurrentAddDownload({
-  tor,
-  canImport,
-  shortLink,
-  close,
-  state,
-}: AddDownloadProps & { state: AddDownloadState }) {
-  const {
-    url,
-    mode,
-    remaining,
-    leaving,
-    setLeaving,
-    dismiss,
-    torrent,
-    droppedFile,
-    quality,
-    format,
-    setFormat,
-    route,
-    setRoute,
-    busy,
-    error,
-    resolved,
-    info,
-    waiting,
-    inspectable,
-    torrentLink,
-    single,
-    submit,
-    addRest,
-  } = state;
-  return (
-    <Modal title={shortLink?'Download a Short or Reel':'New download'} icon={<Link2 size={21} />} onClose={dismiss}>
-      <form onSubmit={submit}>
-        {mode === 'local' ? (
-          <label>
-            Torrent file
-            <input
-              type="file"
-              accept=".torrent,application/x-bittorrent"
-              required={!torrent}
-              onChange={(e) => state.chooseTorrent(e.target.files?.[0] || null)}
-            />
-            {droppedFile && torrent && <span className="hint">Dropped: {torrent.name}</span>}
-          </label>
-        ) : (
-          <label>
-            Download links
-            <textarea
-              autoFocus
-              data-autofocus
-              rows={3}
-              placeholder={shortLink?'Paste a YouTube Short or Instagram Reel link':'Paste a file, video or magnet link'}
-              value={url}
-              onChange={(e) => state.changeUrl(e.target.value)}
-              required
-            />
-          </label>
-        )}
-        {mode !== 'local' && (
-          <p className="hint">
-            Paste one link per line.
-            {canImport && ' To open a .torrent file, change the download type below.'}
-          </p>
-        )}
-        {mode !== 'local' && /\s/.test(single) && (
-          <button
-            className="text-action"
-            type="button"
-            onClick={state.reviewEach}
-          >
-            Review each link before adding
-          </button>
-        )}
-        {remaining.length > 0 && (
-          <p className="hint">{remaining.length} more to review after this link.</p>
-        )}
-        <label>
-          Download type
-          <select
-            value={mode}
-            onChange={(e) => state.changeMode(e.target.value)}
-          >
-            <option value="auto">Detect automatically</option>
-            <option value="youtube">Video page or stream</option>
-            <option value="http">Direct file</option>
-            <option value="torrent">Torrent link</option>
-            <option value="local" disabled={!canImport}>
-              Torrent file from device
-            </option>
-          </select>
-        </label>
-        {waiting && (
-          <p className="source-inspection" role="status">
-            Reading the source name and available formats…
-          </p>
-        )}
-        {inspectable && info && (
-          <div className="source-inspection">
-            <strong>{info.title}</strong>
-            <small>
-              {info.kind === 'video'
-                ? 'Video' +
-                  (info.duration
-                    ? ' · ' +
-                      Math.floor(info.duration / 60) +
-                      ':' +
-                      String(Math.floor(info.duration % 60)).padStart(2, '0')
-                    : '')
-                : 'Original file' + (info.size ? ' · ' + size(info.size) : '')}
-            </small>
-          </div>
-        )}
-        {resolved?.error && (
-          <p className="hint" role="status">
-            Preview unavailable. {resolved.error}{' '}
-            <button type="button" className="text-action" onClick={state.checkAgain}>
-              Check again
-            </button>
-          </p>
-        )}
-        {info?.kind === 'video' && (
-          <div className="form-pair">
-            <label>
-              Video quality
-              <select
-                value={quality}
-                onChange={(e) => state.changeQuality(e.target.value)}
-              >
-                <option value="best">Best available</option>
-                {(info.qualities || []).map((q) => (
-                  <option value={q.value} key={q.value}>
-                    {q.label}
-                  </option>
-                ))}
-                {info.hasAudio && <option value="audio">Audio only</option>}
-              </select>
-            </label>
-            <label>
-              Media output
-              <select value={format} onChange={(e) => setFormat(e.target.value)}>
-                {(quality === 'audio' ? ['mp3', 'm4a', 'flac', 'wav'] : ['', 'mp4', 'mkv', 'webm']).map(
-                  (f) => (
-                    <option key={f} value={f}>
-                      {f.toUpperCase() || 'Original format'}
-                    </option>
-                  ),
-                )}
-              </select>
-            </label>
-          </div>
-        )}
-        {!torrentLink && (
-          <label className="checkbox">
-            <input type="checkbox" checked={route} onChange={(e) => setRoute(e.target.checked)} />
-            Route through Tor{' '}
-            <small>{tor === null ? 'Status unknown' : tor ? 'Available' : 'Tor offline'}</small>
-          </label>
-        )}
-        {torrentLink && route && (
-          <p className="hint">Torrents connect to peers directly. Tor is not used for them.</p>
-        )}
-        {!torrentLink && route && tor === false && (
-          <p className="form-error">Start your Tor proxy to use this route.</p>
-        )}
-        {error && (
-          <p role="alert" className="form-error">
-            {error}
-          </p>
-        )}
-        {leaving ? (
-          <div className="leave-review" role="alert">
-            <p>
-              {remaining.length === 1 ? '1 link has' : remaining.length + ' links have'} not been reviewed
-              yet.
-            </p>
-            <footer>
-              <button className="btn" type="button" autoFocus onClick={() => setLeaving(false)}>
-                Keep reviewing
-              </button>
-              <button className="btn" type="button" onClick={close}>
-                Discard {remaining.length === 1 ? 'it' : 'them'}
-              </button>
-              <button className="btn primary" type="button" disabled={busy} onClick={() => void addRest()}>
-                {busy ? 'Adding…' : 'Add without review'}
-              </button>
-            </footer>
-          </div>
-        ) : (
-          <footer>
-            <button className="btn" type="button" onClick={dismiss}>
-              Cancel
-            </button>
-            <button
-              className="btn primary"
-              disabled={state.blocked}
-            >
-              <ArrowDownToLine size={16} />
-              {busy ? 'Adding…' : resolved?.error ? 'Add with automatic detection' : 'Add download'}
-            </button>
-          </footer>
-        )}
-      </form>
-    </Modal>
-  );
+/** A transfer as Remove lists it: its state, and its size or how far it got. */
+function removalNote(job: Job) {
+  if (job.status === 'completed') return 'Completed' + (job.size ? ' · ' + size(job.size) : '');
+  const progress = Number.isFinite(job.progress) && job.progress > 0 ? ' at ' + Math.floor(job.progress) + '%' : '';
+  return statusLabel(job) + progress;
 }
 
+/** Remove: the transfers it acts on, each with its state, and what happens to their files. */
 export function RemoveTransfers({
   jobs,
   busy,
@@ -246,53 +36,61 @@ export function RemoveTransfers({
   close: () => void;
   confirm: (fileIds: string[]) => Promise<string | undefined>;
 }) {
-  const direction = useShownDirection();
   const [deleteFiles, setDeleteFiles] = useState(false);
   const [error, setError] = useState('');
+  // Finished transfers with a file on disk.
   const files = jobs.filter((j) => j.status === 'completed' && j.outputPath);
-  const plural = jobs.length === 1 ? 'transfer' : 'transfers';
   const remove = async () => {
     setError('');
     setError((await confirm(deleteFiles ? files.map((j) => j.id) : [])) || '');
   };
-  // Direction D (design review): the same choice, laid out as the list it acts on and two options.
-  if (direction === 'd')
-    return (
-      <RemoveTransfersD
-        jobs={jobs}
-        files={files}
-        busy={busy}
-        close={close}
-        deleteFiles={deleteFiles}
-        setDeleteFiles={setDeleteFiles}
-        error={error}
-        remove={() => void remove()}
-      />
-    );
+  const plural = jobs.length === 1 ? 'transfer' : 'transfers';
+  const active = jobs.filter((j) => ['queued', 'downloading', 'seeding'].includes(j.status)).length;
+  const shown = jobs.slice(0, 5);
+  const fileWord = files.length === 1 ? 'file' : files.length + ' files';
   return (
     <Modal
       title={'Remove ' + jobs.length + ' ' + plural + '?'}
-      icon={<Trash2 size={20} />}
+      icon={<Trash2 size={18} />}
       onClose={close}
+      className="dialog-remove"
+      subtitle={
+        (jobs.length === 1 ? 'It leaves' : 'They leave') + ' the queue. Files on disk are kept unless you choose otherwise.'
+      }
     >
-      <p className="dialog-intro">
-        {jobs.length === 1 ? <b>{jobs[0].filename}</b> : 'These ' + jobs.length + ' transfers'} will be
-        removed from the queue.
-        {jobs.some((j) => ['queued', 'downloading', 'seeding'].includes(j.status)) &&
-          ' Active downloads will stop.'}{' '}
-        Files on disk are kept by default.
-      </p>
+      <ul className="remove-list" aria-label={'Transfers to remove'}>
+        {shown.map((job) => (
+          <li key={job.id}>
+            <span className="remove-name">{job.filename}</span>
+            <span className="remove-note">{removalNote(job)}</span>
+          </li>
+        ))}
+        {jobs.length > shown.length && <li className="remove-more">{jobs.length - shown.length} more</li>}
+      </ul>
+      {active > 0 && (
+        <p className="remove-stop">
+          <i aria-hidden="true" />
+          {active === 1 ? 'One of them is active and will stop.' : active + ' of them are active and will stop.'}
+        </p>
+      )}
       {files.length > 0 && (
-        <label className="checkbox delete-option">
-          <input
-            type="checkbox"
-            checked={deleteFiles}
-            disabled={busy}
-            onChange={(e) => setDeleteFiles(e.target.checked)}
-          />
-          Also permanently delete {files.length} completed {files.length === 1 ? 'file' : 'files'} from
-          disk
-        </label>
+        <fieldset className="remove-files" disabled={busy}>
+          <legend>Files on disk</legend>
+          <label className={!deleteFiles ? 'chosen' : undefined}>
+            <input type="radio" name="remove-files" checked={!deleteFiles} onChange={() => setDeleteFiles(false)} />
+            <span>
+              <strong>Keep {files.length === 1 ? 'the file' : 'the files'}</strong>
+              <small>{files.length === 1 ? 'It stays' : 'They stay'} in the download folder.</small>
+            </span>
+          </label>
+          <label className={deleteFiles ? 'chosen danger' : undefined}>
+            <input type="radio" name="remove-files" checked={deleteFiles} onChange={() => setDeleteFiles(true)} />
+            <span>
+              <strong>Delete {fileWord} permanently</strong>
+              <small>From disk, not to the Trash. This cannot be undone.</small>
+            </span>
+          </label>
+        </fieldset>
       )}
       {error && (
         <p className="form-error" role="alert">
@@ -303,12 +101,8 @@ export function RemoveTransfers({
         <button className="btn" autoFocus data-autofocus disabled={busy} onClick={close}>
           Cancel
         </button>
-        <button
-          className={'btn ' + (deleteFiles ? 'destructive' : 'primary')}
-          disabled={busy}
-          onClick={remove}
-        >
-          {busy ? 'Removing…' : deleteFiles ? 'Remove and delete files' : 'Remove from queue'}
+        <button className={'btn ' + (deleteFiles ? 'destructive' : 'primary')} disabled={busy} onClick={() => void remove()}>
+          {busy ? 'Removing…' : deleteFiles ? 'Remove and delete ' + fileWord : 'Remove from queue'}
         </button>
       </footer>
     </Modal>
@@ -361,27 +155,102 @@ export function Integration({ close }: { close: () => void }) {
   );
 }
 
-export function TorrentLimits({job,close,notify}:DialogProps & {job:Job}) {
-  const [down,setDown]=useState(job.torrentDownloadLimit===undefined?'':String(job.torrentDownloadLimit/1024));
-  const [up,setUp]=useState(job.torrentUploadLimit===undefined?'':String(job.torrentUploadLimit/1024));
-  const [error,setError]=useState(''),[busy,setBusy]=useState(false);
-  const direction=useShownDirection();
-  const bytes=(s:string)=>s.trim()===''?null:Math.round(Number(s)*1024);
-  const save=async (e:React.FormEvent)=>{e.preventDefault();setBusy(true);try {
-      await request(jobPath(job.id, 'limits'),'PATCH',{download:bytes(down),upload:bytes(up)});
-      notify('Torrent limits saved. They apply on the next start or resume.');close();
-    }catch(err){setError((err as Error).message);}finally{setBusy(false);}};
-  // Direction D (design review): each limit with its unit, quick choices and what it means.
-  if (direction==='d')
-    return <TorrentLimitsD job={job} close={close} down={down} setDown={setDown} up={up} setUp={setUp} error={error} busy={busy} save={(e)=>void save(e)}/>;
-  return <Modal title="Torrent limits" icon={<SlidersHorizontal size={18}/>} onClose={close}>
-    <form onSubmit={save}>
-      <p className="hint">{job.filename}</p>
-      <label>Download limit (KiB/s)<input type="number" min="0" step="any" placeholder="Engine default" value={down} onChange={e=>setDown(e.target.value)}/></label>
-      <label>Upload limit (KiB/s)<input type="number" min="0" step="any" placeholder="Engine default" value={up} onChange={e=>setUp(e.target.value)}/></label>
-      <p className="hint">Leave blank to use the engine default, or enter 0 for unlimited. Limits apply on the next start or resume.</p>
-      {error && <p role="alert" className="form-error">{error}</p>}
-      <footer><button type="button" className="btn" onClick={close}>Cancel</button><button className="btn primary" disabled={busy}>Save limits</button></footer>
-    </form>
-  </Modal>;
+function LimitField({
+  label,
+  value,
+  set,
+  id,
+}: {
+  label: string;
+  value: string;
+  set: (value: string) => void;
+  id: string;
+}) {
+  const meaning = limitMeaning(value);
+  return (
+    <div className="limit-limit">
+      <label className="limit-label" htmlFor={id}>
+        {label}
+      </label>
+      <div className="limit-field">
+        <span className="limit-input">
+          <input
+            id={id}
+            type="number"
+            min="0"
+            step="any"
+            placeholder="Engine default"
+            value={value}
+            aria-describedby={id + '-meaning'}
+            onChange={(e) => set(e.target.value)}
+          />
+          <span aria-hidden="true">KiB/s</span>
+        </span>
+        <span className="limit-presets">
+          <button type="button" aria-pressed={value.trim() === ''} onClick={() => set('')}>
+            Engine default
+          </button>
+          <button type="button" aria-pressed={value.trim() !== '' && Number(value) === 0} onClick={() => set('0')}>
+            Unlimited
+          </button>
+        </span>
+      </div>
+      <p className={'limit-meaning' + (meaning === null ? ' invalid' : '')} id={id + '-meaning'}>
+        {meaning ?? 'Enter a number of KiB/s, 0 for unlimited, or leave it empty.'}
+      </p>
+    </div>
+  );
 }
+
+/** Torrent limits: each limit with its unit, quick choices and what the typed value means. */
+export function TorrentLimits({ job, close, notify }: DialogProps & { job: Job }) {
+  const [down, setDown] = useState(job.torrentDownloadLimit === undefined ? '' : String(job.torrentDownloadLimit / 1024));
+  const [up, setUp] = useState(job.torrentUploadLimit === undefined ? '' : String(job.torrentUploadLimit / 1024));
+  const [error, setError] = useState(''),
+    [busy, setBusy] = useState(false);
+  const bytes = (s: string) => (s.trim() === '' ? null : Math.round(Number(s) * 1024));
+  const save = async (e: React.FormEvent) => {
+    e.preventDefault();
+    setBusy(true);
+    try {
+      await request(jobPath(job.id, 'limits'), 'PATCH', { download: bytes(down), upload: bytes(up) });
+      notify('Torrent limits saved. They apply on the next start or resume.');
+      close();
+    } catch (err) {
+      setError((err as Error).message);
+    } finally {
+      setBusy(false);
+    }
+  };
+  return (
+    <Modal
+      title="Torrent limits"
+      icon={<SlidersHorizontal size={18} />}
+      onClose={close}
+      className="dialog-limits"
+      subtitle={job.filename}
+    >
+      <form onSubmit={(e) => void save(e)}>
+        <LimitField label="Download" id={job.id + '-down'} value={down} set={setDown} />
+        <LimitField label="Upload" id={job.id + '-up'} value={up} set={setUp} />
+        <p className="limit-when">
+          These limits are for this torrent only. {limitTiming(job.status)}
+        </p>
+        {error && (
+          <p role="alert" className="form-error">
+            {error}
+          </p>
+        )}
+        <footer>
+          <button type="button" className="btn" onClick={close}>
+            Cancel
+          </button>
+          <button className="btn primary" disabled={busy}>
+            Save limits
+          </button>
+        </footer>
+      </form>
+    </Modal>
+  );
+}
+

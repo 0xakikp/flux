@@ -7,7 +7,7 @@ The browser extension was checked twice on 2026-12-24, both times loaded in a re
 
 ## Direction D redesign
 
-The popup and the review window were rebuilt in Direction D · Adaptive Flow, the identity in `frontend/src/explore/d.css`. Layout and interaction changed, not only colours. The manifest, permissions, pairing, token handling, engine proof and cookie consent are unchanged.
+The popup and the review window were rebuilt in Direction D · Adaptive Flow, the identity then in `frontend/src/explore/d.css` (now `frontend/src/index.css`). Layout and interaction changed, not only colours. The manifest, permissions, pairing, token handling, engine proof and cookie consent are unchanged.
 
 ### What changed, by state
 

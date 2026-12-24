@@ -27,6 +27,7 @@ const facts: MenuFacts = {
   workspace: 'Downloads',
   theme: 'graphite',
   density: 'balanced',
+  presentation: 'table',
   graphs: true,
   pane: false,
   transfers: 3,
@@ -50,7 +51,7 @@ test('items that would do nothing are disabled', () => {
   assert.deepEqual(Object.keys(blocked).filter((id) => blocked[id]), ['select-all']);
 });
 
-test('checks follow the workspace, the theme, the density and the panes', () => {
+test('checks follow the workspace, the theme, the density, the presentation and the panes', () => {
   const { checked } = menuState(facts);
   assert.equal(checked['go-downloads'], true);
   assert.equal(checked['go-studio'], false);
@@ -59,6 +60,10 @@ test('checks follow the workspace, the theme, the density and the panes', () => 
   assert.equal(checked['density-balanced'], true);
   assert.equal(checked.graphs, true);
   assert.equal(checked.pane, false);
+  assert.equal(checked['presentation-table'], true);
+  assert.equal(checked['presentation-flow'], false);
+  const flow = menuState({ ...facts, presentation: 'flow' }).checked;
+  assert.deepEqual([flow['presentation-flow'], flow['presentation-table']], [true, false]);
   const custom = menuState({ ...facts, density: 'custom' }).checked;
   assert.equal(Object.keys(custom).some((id) => id.startsWith('density-') && custom[id]), false);
 });

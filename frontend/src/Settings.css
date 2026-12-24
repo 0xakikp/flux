@@ -1,69 +1,9 @@
-/* Settings page: one column of rows divided by rules, no boxes around sections. */
+/* Settings: the page is a container, so its rows can stack in a narrow window. */
 .settings-page {
   container-type: inline-size;
 }
-/* App.css loads after this file, so these outrank its generic .content width. */
-.settings-page .settings-content {
-  max-width: 760px;
-}
-.settings-page .heading h1 {
-  font-size: var(--text-xl);
-}
-.settings-tabs {
-  display: flex;
-  flex-wrap: wrap;
-  gap: 2px;
-  padding-bottom: 10px;
-  border-bottom: 1px solid var(--line);
-}
-.settings-tabs button {
-  height: 28px;
-  padding: 0 12px;
-  border-radius: 6px;
-  font-size: var(--text-sm);
-  color: var(--muted);
-}
-.settings-tabs button:hover {
-  color: var(--text);
-}
-.settings-tabs button[aria-selected='true'] {
-  background: var(--active);
-  color: var(--text);
-}
-.settings-section {
-  padding-bottom: 24px;
-}
-.setting {
-  display: grid;
-  grid-template-columns: minmax(0, 1fr) auto;
-  align-items: center;
-  gap: 8px 32px;
-  padding: 14px 0;
-  border-bottom: 1px solid var(--line-soft);
-}
-.setting-wide {
-  grid-template-columns: minmax(0, 1fr);
-}
-.setting-text {
-  min-width: 0;
-}
-.setting-label {
-  font-size: var(--text-md);
-  font-weight: 500;
-  color: var(--text);
-}
-.setting-text p {
-  margin-top: 3px;
-  max-width: 52ch;
-  font-size: var(--text-sm);
-  line-height: 1.5;
-  color: var(--muted);
-}
-.setting-control {
-  display: flex;
-  justify-content: flex-end;
-  min-width: 0;
-}
+
+/* The controls the rows use (settingRows.tsx). */
 .setting-input,
 .setting-select {
   height: 30px;
@@ -128,35 +68,513 @@
   font-size: var(--text-xs);
   color: var(--muted);
 }
-/* Connected browsers sits under the last rule; its own top border would double it. */
-.settings-section .connected {
-  margin-top: 0;
-  padding-top: 14px;
-  border-top: 0;
+
+/* Settings (SettingsPage.tsx). The page is two
+   regions on two surfaces, like the Downloads workspace: the sections on the chrome, the canvas on
+   the page background with a rounded corner where they meet. No rules between rows; groups are
+   told apart by spacing and a small uppercase label, and the row you are working in carries the
+   2 px ink lane. */
+.shell > main.settings-page {
+  display: grid;
+  grid-template-columns: 244px minmax(0, 1fr);
+  overflow: hidden;
+  background: var(--chrome);
 }
-.settings-section .connected .option-line {
-  margin-top: 10px;
+
+/* ── Sections: a sidebar like Downloads', with the search on top and About at the foot. ── */
+.settings-nav {
+  display: flex;
+  flex-direction: column;
+  min-height: 0;
+  overflow: auto;
+  padding: 14px 12px 12px;
+  scrollbar-width: thin;
 }
-.settings-section .hint {
-  font-size: var(--text-sm);
+.settings-title {
+  padding: 4px 10px 14px;
+  font-size: 17px;
+  font-weight: 600;
+  letter-spacing: -0.02em;
+}
+.settings-search {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  height: 32px;
+  padding: 0 6px 0 12px;
+  border-radius: var(--radius-pill);
+  background: var(--hover);
+  color: var(--muted);
+}
+.settings-search:focus-within {
+  box-shadow: 0 0 0 1px var(--line-strong);
+}
+.settings-search input {
+  flex: 1;
+  min-width: 0;
+  height: 100%;
+  border: 0;
+  outline: 0;
+  background: transparent;
+  color: var(--text);
+  font-size: 13px;
+}
+.settings-search input::placeholder {
+  color: var(--muted);
+}
+.settings-search input::-webkit-search-cancel-button {
+  appearance: none;
+}
+.settings-search-clear {
+  display: grid;
+  place-items: center;
+  width: 22px;
+  height: 22px;
+  border-radius: 50%;
+  color: var(--muted);
+}
+.settings-search-clear:hover {
+  background: var(--active);
+  color: var(--text);
+}
+.settings-tabs {
+  display: grid;
+  gap: 2px;
+  margin-top: 16px;
+}
+.settings-tabs [role='tab'] {
+  position: relative;
+  display: flex;
+  align-items: center;
+  gap: 11px;
+  height: 32px;
+  padding: 0 10px;
+  border-radius: 8px;
+  color: var(--text-2);
+  font-size: 13px;
+  font-weight: 450;
+  text-align: left;
+}
+.settings-tabs [role='tab'] svg {
+  flex: none;
+  color: var(--muted);
+}
+.settings-tabs [role='tab']:hover {
+  background: var(--hover);
+}
+.settings-tabs [role='tab'][aria-selected='true'] {
+  background: var(--surface-hover);
+  color: var(--text);
+  font-weight: 500;
+}
+.settings-tabs [role='tab'][aria-selected='true'] svg {
+  color: var(--text);
+}
+.settings-tabs [role='tab'][aria-selected='true']::before {
+  content: '';
+  position: absolute;
+  left: -12px;
+  top: 8px;
+  bottom: 8px;
+  width: 2px;
+  border-radius: 0 2px 2px 0;
+  background: var(--ink);
+}
+/* While searching, the canvas shows matches from every section, so no section is current. */
+.settings-tabs.searching [role='tab'][aria-selected='true'] {
+  background: none;
+  font-weight: 450;
+}
+.settings-tabs.searching [role='tab'][aria-selected='true']::before {
+  display: none;
+}
+.settings-tabs.searching [role='tab']:has(.settings-tab-count.none) {
+  color: var(--muted);
+}
+.settings-tab-name {
+  flex: 1;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.settings-tab-count {
+  font-size: 12px;
+  font-variant-numeric: tabular-nums;
+  color: var(--text-2);
+}
+.settings-tab-fixed {
+  display: inline-flex;
+  color: var(--muted);
+}
+.settings-tabs [role='tab'] .settings-tab-fixed svg {
+  color: inherit;
+}
+.settings-nav-foot {
+  margin-top: auto;
+  padding-top: 12px;
+}
+.settings-about {
+  display: flex;
+  align-items: center;
+  gap: 11px;
+  width: 100%;
+  height: 32px;
+  padding: 0 10px;
+  border-radius: 8px;
+  color: var(--text-2);
+  font-size: 13px;
+}
+.settings-about svg {
+  color: var(--muted);
+}
+.settings-about:hover {
+  background: var(--hover);
+  color: var(--text);
+}
+
+/* ── The canvas ── */
+.settings-canvas {
+  container-type: inline-size;
+  min-width: 0;
+  min-height: 0;
+  overflow: auto;
+  background: var(--bg);
+  border-top-left-radius: 12px;
+  scrollbar-width: thin;
+  scrollbar-color: var(--scrollbar) transparent;
+}
+.settings-content {
+  max-width: 800px;
+  padding: 30px 44px 56px;
+}
+.settings-head h2 {
+  font-size: 20px;
+  font-weight: 600;
+  letter-spacing: -0.02em;
+  line-height: 1.25;
+}
+.settings-head p {
+  max-width: 62ch;
+  margin-top: 5px;
+  font-size: 13px;
   line-height: 1.5;
   color: var(--muted);
 }
+.settings-head .settings-head-fixed {
+  display: flex;
+  align-items: flex-start;
+  gap: 9px;
+  max-width: none;
+  margin-top: 16px;
+  padding: 10px 14px;
+  border-radius: var(--radius-lg);
+  background: var(--surface);
+  color: var(--text-2);
+  font-size: 12.5px;
+}
+.settings-head-fixed svg {
+  flex: none;
+  margin-top: 3px;
+  color: var(--muted);
+}
+.settings-group {
+  margin-top: 24px;
+}
+.settings-group-label,
+.settings-page .connected h3 {
+  padding: 0 14px 6px;
+  font-size: 11px;
+  font-weight: 500;
+  letter-spacing: 0.08em;
+  text-transform: uppercase;
+  color: var(--muted);
+}
 .settings-empty {
-  padding: 18px 0;
-  font-size: var(--text-sm);
+  margin-top: 30px;
+  padding: 0 14px;
+  font-size: 13px;
   color: var(--muted);
 }
-.settings-status:not(:empty) {
-  padding-top: 12px;
-  font-size: var(--text-sm);
+
+/* One setting: name, the variable that fixes it, its explanation; the control at the right. */
+.settings-row {
+  position: relative;
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto;
+  align-items: center;
+  gap: 6px 32px;
+  padding: 11px 14px;
+  border-radius: var(--radius-lg);
+  transition: background-color var(--m-change) var(--m-standard);
+}
+.settings-row + .settings-row {
+  margin-top: 2px;
+}
+/* The row you are working in: the surface and the lane. */
+.settings-row:focus-within {
+  background: var(--surface);
+}
+.settings-row:focus-within::before {
+  content: '';
+  position: absolute;
+  left: 0;
+  top: 11px;
+  bottom: 11px;
+  width: 2px;
+  border-radius: 0 2px 2px 0;
+  background: var(--ink);
+}
+.settings-row.wide {
+  grid-template-columns: minmax(0, 1fr);
+}
+.settings-text {
+  min-width: 0;
+}
+.settings-label {
+  font-size: 13.5px;
+  font-weight: 500;
+  color: var(--text);
+}
+.settings-label mark {
+  border-radius: 3px;
+  background: var(--ink-soft);
+  box-shadow: 0 0 0 1px var(--ink-soft);
+  color: var(--text);
+}
+.settings-text p {
+  max-width: 58ch;
+  margin-top: 3px;
+  font-size: 12.5px;
+  line-height: 1.5;
   color: var(--muted);
 }
-@container (max-width: 700px) {
-  .setting {
+.settings-text .settings-more-text {
+  margin-top: 6px;
+}
+.settings-more {
+  padding: 0;
+  color: var(--text);
+  font-size: 12.5px;
+  font-weight: 500;
+  text-decoration: underline;
+  text-decoration-color: var(--line-strong);
+  text-underline-offset: 3px;
+}
+.settings-more:hover {
+  text-decoration-color: currentColor;
+}
+.settings-fixed {
+  display: block;
+  margin-top: 5px;
+  font-size: 12px;
+  line-height: 1.6;
+  color: var(--text-2);
+}
+.settings-fixed svg {
+  margin-right: 5px;
+  vertical-align: -1px;
+  color: var(--muted);
+}
+.settings-fixed code {
+  padding: 1px 7px;
+  border-radius: var(--radius-pill);
+  background: var(--hover);
+  color: var(--text);
+  font: 11.5px var(--mono);
+}
+.settings-fixed-why {
+  color: var(--muted);
+}
+.settings-control {
+  display: flex;
+  align-items: center;
+  justify-content: flex-end;
+  gap: 12px;
+  min-width: 0;
+}
+.settings-row.wide .settings-control {
+  display: block;
+  margin-top: 10px;
+}
+.settings-saved {
+  order: -1;
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  font-size: 12px;
+  white-space: nowrap;
+  color: var(--state-done);
+  animation: fade-in var(--m-change) var(--m-enter);
+}
+.settings-error {
+  grid-column: 1 / -1;
+  margin: 2px 0 0;
+}
+.settings-error-page {
+  max-width: 712px;
+  margin: 0 44px 40px;
+}
+.settings-found {
+  margin-top: 26px;
+}
+.settings-found-section {
+  margin-left: 10px;
+  padding: 2px 4px;
+  border-radius: 6px;
+  font-size: 15px;
+  font-weight: 600;
+  letter-spacing: -0.01em;
+  color: var(--text);
+}
+.settings-found-section:hover {
+  text-decoration: underline;
+  text-underline-offset: 3px;
+}
+.settings-found .settings-group {
+  margin-top: 10px;
+}
+
+/* ── Controls on the page: ink focus, pills, a switch for on and off. ── */
+.settings-page :is(.setting-select, .setting-input) {
+  height: 30px;
+  border-radius: 8px;
+  background: var(--chrome);
+}
+.settings-page :is(.setting-select, .setting-input):focus {
+  border-color: var(--ink);
+  box-shadow: 0 0 0 3px var(--ink-soft);
+}
+.settings-page .setting-path {
+  max-width: 340px;
+  font-size: 12.5px;
+  color: var(--text-2);
+}
+.settings-page .btn {
+  border: 0;
+  border-radius: var(--radius-pill);
+  background: var(--hover);
+}
+/* The switch for on and off is shared with the dialogs (d-dialogs.css). */
+.settings-page .btn.small {
+  min-height: 30px;
+  padding: 0 12px 0 10px;
+  font-size: 12.5px;
+  font-weight: 500;
+}
+.settings-page .btn:not(:disabled):hover {
+  background: var(--active);
+}
+.settings-page .theme-grid {
+  grid-template-columns: repeat(4, minmax(0, 1fr));
+}
+.settings-page .theme-choice {
+  border: 0;
+  border-radius: var(--radius-lg);
+  background: var(--surface);
+}
+.settings-page .theme-choice:hover {
+  background: var(--surface-hover);
+}
+.settings-page .theme-choice[aria-checked='true'] {
+  box-shadow: inset 0 0 0 1.5px var(--ink);
+}
+.settings-page .setting-state.on i {
+  background: var(--state-done);
+}
+.settings-page .connected {
+  margin-top: 30px;
+  padding-top: 0;
+  border-top: 0;
+}
+.settings-page .connected .option-line,
+.settings-page .connected > .hint {
+  margin: 0;
+  padding: 11px 14px;
+  font-size: 13px;
+}
+.settings-page .connected > .hint {
+  color: var(--muted);
+}
+
+/* ── Segmented controls everywhere: pills, like the workspace switch. ── */
+.segmented {
+  gap: 0;
+  padding: 2px;
+  border: 0;
+  border-radius: var(--radius-pill);
+  background: var(--hover);
+}
+.segmented button {
+  height: 26px;
+  padding: 0 12px;
+  border-radius: var(--radius-pill);
+  font-size: 12.5px;
+}
+.segmented [aria-checked='true'],
+.segmented [aria-pressed='true'] {
+  background: var(--active);
+  box-shadow: var(--shadow-segment);
+}
+[data-theme='light'] .segmented [aria-checked='true'],
+[data-theme='light'] .segmented [aria-pressed='true'] {
+  background: var(--bg);
+  box-shadow: var(--shadow-segment-light);
+}
+.segmented button:disabled {
+  opacity: 0.55;
+  cursor: default;
+}
+
+/* A narrow window: the sections move above the page as a row of pills. */
+@container (max-width: 760px) {
+  .settings-content {
+    padding: 24px 24px 48px;
+  }
+  .settings-page .theme-grid {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+}
+@media (max-width: 720px) {
+  .shell > main.settings-page {
+    grid-template-columns: minmax(0, 1fr);
+    grid-template-rows: auto minmax(0, 1fr);
+  }
+  .settings-nav {
+    flex-direction: row;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: 8px 12px;
+    padding: 10px 14px;
+  }
+  .settings-title,
+  .settings-nav-foot {
+    display: none;
+  }
+  .settings-search {
+    flex: 1 1 200px;
+  }
+  .settings-tabs {
+    display: flex;
+    flex-wrap: wrap;
+    margin: 0;
+  }
+  .settings-tabs [role='tab'] {
+    height: 28px;
+    border-radius: var(--radius-pill);
+  }
+  .settings-tabs [role='tab'][aria-selected='true']::before {
+    display: none;
+  }
+  .settings-canvas {
+    border-top-left-radius: 0;
+  }
+}
+@container (max-width: 620px) {
+  .settings-row {
     grid-template-columns: minmax(0, 1fr);
   }
-  .setting-control {
+  .settings-control {
     justify-content: flex-start;
   }
 }

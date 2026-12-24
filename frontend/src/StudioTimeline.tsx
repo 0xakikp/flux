@@ -1,4 +1,4 @@
-// Direction D · Media Studio timeline (design review only). Every mark on it is real: the ruler
+// The Media Studio timeline. Every mark on it is real: the ruler
 // is the source's duration, the filmstrip is frames FFmpeg cuts through the engine, the
 // waveform is the engine's decode of the audio track, and the trim handles set the same start
 // and end the cutter sends.
@@ -15,9 +15,9 @@ import {
   type RefObject,
 } from 'react';
 import { ArrowLeftToLine, ArrowRightToLine, Pause, Play, Repeat, RotateCcw } from 'lucide-react';
-import { mediaUrl as ticketed, request } from '../api';
+import { mediaUrl as ticketed, request } from './api';
 import { follow } from './pointerDrag';
-import type { Studio } from '../useStudio';
+import type { Studio } from './useStudio';
 import {
   isTrimmed,
   resample,
@@ -27,7 +27,7 @@ import {
   timecode,
   trimValue,
   type Source,
-} from '../studioModel';
+} from './studioModel';
 
 /** Width of an element, kept current as the window changes. */
 function useWidth<T extends HTMLElement>(): [RefObject<T | null>, number] {
@@ -83,7 +83,7 @@ const Waveform = memo(function Waveform({
   from: number;
   to: number;
 }) {
-  const clip = 'xds-wave-' + useId().replace(/[^a-zA-Z0-9_-]/g, '');
+  const clip = 'studio-wave-' + useId().replace(/[^a-zA-Z0-9_-]/g, '');
   const bars = Math.max(1, Math.floor(width / 3));
   const paths = useMemo(() => {
     const p = resample(peak, bars, 'max'),
@@ -100,19 +100,19 @@ const Waveform = memo(function Waveform({
   const w = bars * 3;
   const shapes = (
     <>
-      <path className="xds-peak" d={paths.peak} />
-      <path className="xds-rms" d={paths.rms} />
+      <path className="studio-peak" d={paths.peak} />
+      <path className="studio-rms" d={paths.rms} />
     </>
   );
   return (
-    <svg className="xds-wave-svg" viewBox={'0 0 ' + w + ' 100'} preserveAspectRatio="none" aria-hidden="true">
+    <svg className="studio-wave-svg" viewBox={'0 0 ' + w + ' 100'} preserveAspectRatio="none" aria-hidden="true">
       <defs>
         <clipPath id={clip}>
           <rect x={from * w} y="0" width={Math.max(0, (to - from) * w)} height="100" />
         </clipPath>
       </defs>
-      <g className="xds-wave-out">{shapes}</g>
-      <g className="xds-wave-in" clipPath={'url(#' + clip + ')'}>
+      <g className="studio-wave-out">{shapes}</g>
+      <g className="studio-wave-in" clipPath={'url(#' + clip + ')'}>
         {shapes}
       </g>
     </svg>
@@ -130,7 +130,7 @@ function Filmstrip({ source, width, height }: { source: Source; width: number; h
   const next = (i: number) =>
     setLoaded((prev) => ({ key, count: Math.max(prev.key === key ? prev.count : 0, i + 1) }));
   return (
-    <div className="xds-film" aria-hidden="true">
+    <div className="studio-film" aria-hidden="true">
       {thumbTimes(count, source.duration).map((at, i) =>
         i <= shown ? (
           <img
@@ -145,7 +145,7 @@ function Filmstrip({ source, width, height }: { source: Source; width: number; h
             onError={() => next(i)}
           />
         ) : (
-          <span key={key + ':' + i} className="xds-thumb-wait" style={{ width: thumb }} />
+          <span key={key + ':' + i} className="studio-thumb-wait" style={{ width: thumb }} />
         ),
       )}
     </div>
@@ -229,7 +229,7 @@ export function Timeline({ studio: s, source, playing, playable, tall, seek, tog
       'aria-valuemax': Math.round(duration * 100) / 100,
       'aria-valuenow': Math.round(value * 100) / 100,
       'aria-valuetext': timecode(value),
-      className: 'xds-handle xds-handle-' + which,
+      className: 'studio-handle studio-handle-' + which,
       style: { left: (value / duration) * 100 + '%' },
       onPointerDown: (e: PointerEvent<HTMLDivElement>) => {
         if (e.button !== 0) return;
@@ -259,10 +259,10 @@ export function Timeline({ studio: s, source, playing, playable, tall, seek, tog
   const at = () => s.player.current?.currentTime ?? s.at;
 
   return (
-    <div className={'xds-timeline' + (tall ? ' tall' : '')}>
-      <div className="xds-transport">
+    <div className={'studio-timeline' + (tall ? ' tall' : '')}>
+      <div className="studio-transport">
         <button
-          className="xds-round"
+          className="studio-round"
           disabled={!playable}
           aria-label={playing ? 'Pause' : 'Play'}
           title={playable ? undefined : 'This codec does not play here; frames still come from FFmpeg.'}
@@ -270,17 +270,17 @@ export function Timeline({ studio: s, source, playing, playable, tall, seek, tog
         >
           {playing ? <Pause size={15} /> : <Play size={15} />}
         </button>
-        <button className="xds-pill" disabled={!playable || !s.clipOk} onClick={playSelection}>
+        <button className="studio-pill" disabled={!playable || !s.clipOk} onClick={playSelection}>
           <Repeat size={14} />
           Play selection
         </button>
-        <span className="xds-clock">
+        <span className="studio-clock">
           <span ref={clock}>{timecode(s.at)}</span>
-          <span className="xds-clock-total"> / {timecode(duration)}</span>
+          <span className="studio-clock-total"> / {timecode(duration)}</span>
         </span>
-        <span className="xds-spacer" />
+        <span className="studio-spacer" />
         <button
-          className="xds-pill"
+          className="studio-pill"
           title="Set the trim start at the playhead"
           disabled={s.clipOk && s.at >= end - min}
           onClick={() => setStart(at())}
@@ -289,7 +289,7 @@ export function Timeline({ studio: s, source, playing, playable, tall, seek, tog
           Start here
         </button>
         <button
-          className="xds-pill"
+          className="studio-pill"
           title="Set the trim end at the playhead"
           disabled={s.clipOk && s.at <= start + min}
           onClick={() => setEnd(at())}
@@ -298,7 +298,7 @@ export function Timeline({ studio: s, source, playing, playable, tall, seek, tog
           End here
         </button>
         <button
-          className="xds-pill"
+          className="studio-pill"
           disabled={!trimmed && s.clipOk}
           onClick={() => {
             s.setStart('0');
@@ -311,7 +311,7 @@ export function Timeline({ studio: s, source, playing, playable, tall, seek, tog
       </div>
       <div
         ref={tracks}
-        className="xds-tracks"
+        className="studio-tracks"
         role="group"
         aria-label={'Timeline, ' + timecode(duration)}
         onPointerDown={(e) => {
@@ -320,7 +320,7 @@ export function Timeline({ studio: s, source, playing, playable, tall, seek, tog
           follow(e, (move) => seek(toTime(move.clientX)));
         }}
       >
-        <div className="xds-ruler" aria-hidden="true">
+        <div className="studio-ruler" aria-hidden="true">
           {ticks.map((t) => (
             <span key={t} style={{ left: (t / duration) * 100 + '%' }}>
               {t < duration - step / 2 && rulerLabel(t, step)}
@@ -329,24 +329,24 @@ export function Timeline({ studio: s, source, playing, playable, tall, seek, tog
         </div>
         {source.video && <Filmstrip source={source} width={width} height={tall ? 56 : 40} />}
         {source.audio ? (
-          <div className="xds-wave">
+          <div className="studio-wave">
             {wave && 'peak' in wave ? (
               <Waveform peak={wave.peak} rms={wave.rms} width={width} from={range.from} to={range.to} />
             ) : (
-              <span className="xds-track-note">{wave ? wave.error : 'Reading the audio…'}</span>
+              <span className="studio-track-note">{wave ? wave.error : 'Reading the audio…'}</span>
             )}
           </div>
         ) : (
-          <div className="xds-wave none">
-            <span className="xds-track-note">No audio track</span>
+          <div className="studio-wave none">
+            <span className="studio-track-note">No audio track</span>
           </div>
         )}
         {s.clipOk && (
           <>
-            <i className="xds-shade" style={{ left: 0, width: range.from * 100 + '%' }} />
-            <i className="xds-shade" style={{ left: range.to * 100 + '%', right: 0 }} />
+            <i className="studio-shade" style={{ left: 0, width: range.from * 100 + '%' }} />
+            <i className="studio-shade" style={{ left: range.to * 100 + '%', right: 0 }} />
             <i
-              className="xds-range"
+              className="studio-range"
               style={{ left: range.from * 100 + '%', width: (range.to - range.from) * 100 + '%' }}
             />
             <div {...handle('start')} />
@@ -355,7 +355,7 @@ export function Timeline({ studio: s, source, playing, playable, tall, seek, tog
         )}
         <div
           ref={head}
-          className="xds-playhead"
+          className="studio-playhead"
           role="slider"
           tabIndex={0}
           aria-label="Playhead"

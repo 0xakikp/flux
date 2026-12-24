@@ -31,17 +31,28 @@ export const columnMinimum = {
   actions: 60,
 };
 
+// Direction D's proportions: a file name one step above the list size, with a second line under it.
 export const densities = {
-  compact: { rowHeight: 30, listFont: 12.5 },
-  balanced: { rowHeight: 38, listFont: 13 },
-  relaxed: { rowHeight: 46, listFont: 13.5 },
+  compact: { rowHeight: 36, listFont: 12.5 },
+  balanced: { rowHeight: 46, listFont: 13 },
+  relaxed: { rowHeight: 56, listFont: 13.5 },
 };
 export type Density = keyof typeof densities;
 export const rowHeightRange = [26, 74] as const;
 export const listFontRange = [11, 17] as const;
 
+/** The queue shown as lifecycle groups (Flow) or as a sortable table (Table). */
+export const presentations = ['flow', 'table'] as const;
+export type Presentation = (typeof presentations)[number];
+/** Where the inspector sits: beside the list, under it, or folded to one line. */
+export const inspectorDocks = ['right', 'bottom', 'collapsed'] as const;
+export type InspectorDock = (typeof inspectorDocks)[number];
+/** Flow's lifecycle groups, in the order they are shown. */
+export const flowGroups = ['motion', 'attention', 'next', 'finished'] as const;
+export type FlowGroup = (typeof flowGroups)[number];
+
 export const defaults = {
-  version: 2,
+  version: 3,
   charts,
   columns,
   hiddenCharts: [] as Chart[],
@@ -64,21 +75,40 @@ export const defaults = {
   stackMetrics: true,
   fullWidth: false,
   padding: 0,
+  /** Height of the inspector docked at the bottom; 0 follows the window. */
   paneHeight: 0,
+  /** The speed graph's share of the v2 activity pane. Kept for a later layout; not shown in v3. */
   speedWidth: 29,
-  studioShare: 0.65,
+  /** Media Studio's share for the source beside the export inspector; 0 keeps the inspector at its own width. */
+  studioShare: 0,
+  /** The inspector is open (v2: the activity pane). */
   paneOpen: true,
   showTor: true,
   showFolder: true,
   showDisk: true,
+  presentation: 'flow' as Presentation,
+  inspectorDock: 'right' as InspectorDock,
+  /** The sidebar is a rail of icons (the person's choice; a narrow window can also rail it). */
+  sidebarCollapsed: false,
+  /** The sidebar is hidden; the title bar's sidebar button brings it back. */
+  sidebarHidden: false,
+  foldedGroups: [] as FlowGroup[],
 };
 export type Layout = typeof defaults;
 export type ChangeLayout = (patch: Partial<Layout>) => void;
 
-export const storageKey = 'flux.workspace.v2';
+export const storageKey = 'flux.workspace.v3';
+// Version 2 (the last release before Direction D) is read, migrated and left in place, so going
+// back to that release finds its layout as it was.
+export const v2StorageKey = 'flux.workspace.v2';
 // Development builds before the FLUX rename stored the same v2 layout under this key.
 export const renamedStorageKey = 'kelex.workspace.v2';
 export const legacyStorageKey = 'kelex.workspace.v1';
+/**
+ * Review builds of Direction D kept its own settings under these keys (JSON values). They are
+ * read once, as the starting values of a first v3 layout, and never changed or removed.
+ */
+export const reviewPrefix = 'flux.review.direction.d.';
 
 // Values the v1 release shipped as defaults. A v1 value equal to these was never customized,
 // so it moves to the new default; any other value is the user's choice and is kept.
@@ -136,6 +166,13 @@ function sameWeights(a: unknown, b: Record<string, number>) {
   );
 }
 
+// Values the v2 release shipped as defaults (the last release before Direction D).
+export const v2Defaults = {
+  rowHeight: 38,
+  listFont: 13,
+  studioShare: 0.65,
+};
+
 // v1 → v2: drop only values that still equal v1's shipped defaults.
 export function migrateV1(v1: Record<string, unknown>): Record<string, unknown> {
   const next: Record<string, unknown> = { ...v1, version: 2 };
@@ -145,6 +182,48 @@ export function migrateV1(v1: Record<string, unknown>): Record<string, unknown> 
   if (sameWeights(next.columnWeights, v1Defaults.columnWeights)) delete next.columnWeights;
   return next;
 }
+
+/**
+ * v2 → v3 (Direction D). An upgrade keeps what the person had: the queue as a table, the inspector
+ * under it where the activity pane was, and every customized value as it was. Only values still
+ * at v2's shipped defaults take v3's: the default density pair (38 px rows, 13 px text) and the
+ * default Media Studio split. A v1 layout passes through migrateV1 first.
+ */
+export function migrateV2(v2: Record<string, unknown>): Record<string, unknown> {
+  const next: Record<string, unknown> = { ...v2, version: 3, presentation: 'table', inspectorDock: 'bottom' };
+  const rowHeight = next.rowHeight ?? v2Defaults.rowHeight;
+  const listFont = next.listFont ?? v2Defaults.listFont;
+  if (rowHeight === v2Defaults.rowHeight && listFont === v2Defaults.listFont) {
+    delete next.rowHeight;
+    delete next.listFont;
+  }
+  if (next.studioShare === v2Defaults.studioShare) delete next.studioShare;
+  return next;
+}
+
+/** Direction D's settings from a review build, when there are any (see reviewPrefix). */
+export function reviewSettings(read: (key: string) => string | null): Record<string, unknown> {
+  const value = (name: string) => {
+    try {
+      const raw = read(reviewPrefix + name);
+      return raw === null ? undefined : (JSON.parse(raw) as unknown);
+    } catch {
+      return undefined;
+    }
+  };
+  const found: Record<string, unknown> = {
+    presentation: value('presentation'),
+    inspectorDock: value('dock'),
+    sidebarCollapsed: value('sidebar'),
+    sidebarHidden: value('sideHidden'),
+    foldedGroups: value('folded'),
+  };
+  for (const key of Object.keys(found)) if (found[key] === undefined) delete found[key];
+  return found;
+}
+
+const oneOf = <T extends string>(value: unknown, options: readonly T[], fallback: T): T =>
+  (options as readonly unknown[]).includes(value) ? (value as T) : fallback;
 
 function fromStored(v: Record<string, unknown>): Layout {
   const next = { ...defaults };
@@ -157,6 +236,8 @@ function fromStored(v: Record<string, unknown>): Layout {
     'showTor',
     'showFolder',
     'showDisk',
+    'sidebarCollapsed',
+    'sidebarHidden',
   ] as const)
     if (typeof v[k] === 'boolean') next[k] = v[k];
   const hiddenCharts = validList(v.hiddenCharts, charts);
@@ -168,7 +249,7 @@ function fromStored(v: Record<string, unknown>): Layout {
   }
   return {
     ...next,
-    version: 2,
+    version: 3,
     charts: ordered(v.charts, charts),
     columns: ordered(v.columns, columns),
     hiddenCharts,
@@ -180,8 +261,11 @@ function fromStored(v: Record<string, unknown>): Layout {
     rowHeight: numeric(v.rowHeight, defaults.rowHeight, ...rowHeightRange),
     listFont: numeric(v.listFont, defaults.listFont, ...listFontRange),
     paneHeight: numeric(v.paneHeight, 0, 0, 1200),
-    studioShare: numeric(v.studioShare, 0.65, 0, 1),
+    studioShare: numeric(v.studioShare, defaults.studioShare, 0, 1),
     speedWidth: numeric(v.speedWidth, 29, 18, 72),
+    presentation: oneOf(v.presentation, presentations, defaults.presentation),
+    inspectorDock: oneOf(v.inspectorDock, inspectorDocks, defaults.inspectorDock),
+    foldedGroups: validList(v.foldedGroups, [...flowGroups]),
   };
 }
 
@@ -195,27 +279,35 @@ function parse(raw: string | null): Record<string, unknown> | null {
   }
 }
 
-// Reads the newest stored layout, migrating older releases. Never throws.
+/** Releases before v1 kept two separate keys; null when neither is there. */
+function preV1(read: (key: string) => string | null): Record<string, unknown> | null {
+  const pane = read('kelex.activityPane');
+  const shares = parse('{"s":' + (read('kelex.queue.columns.v1') || 'null') + '}')?.s;
+  if (pane === null && shares == null) return null;
+  const old =
+    Array.isArray(shares) && shares.length === v1Defaults.columns.length
+      ? Object.fromEntries(v1Defaults.columns.map((k, i) => [k, shares[i]]))
+      : null;
+  return {
+    version: 2,
+    paneOpen: pane !== 'collapsed',
+    ...(old ? { columnWeights: { ...defaults.columnWeights, ...old } } : {}),
+  };
+}
+
+/**
+ * Reads the newest stored layout, migrating older releases. Never throws. A fresh install gets
+ * the defaults (Flow); an upgrade gets migrateV2's choices; a first v3 layout starts from a review
+ * build's Direction D settings when they exist.
+ */
 export function loadLayout(read: (key: string) => string | null): Layout {
   try {
-    const current = parse(read(storageKey)) ?? parse(read(renamedStorageKey));
+    const current = parse(read(storageKey));
     if (current) return fromStored(current);
-    const legacy = parse(read(legacyStorageKey));
-    if (legacy) return fromStored(migrateV1(legacy));
-    // Releases before v1 kept two separate keys.
-    const paneOpen = read('kelex.activityPane') !== 'collapsed';
-    const shares = parse('{"s":' + (read('kelex.queue.columns.v1') || 'null') + '}')?.s;
-    const old =
-      Array.isArray(shares) && shares.length === v1Defaults.columns.length
-        ? Object.fromEntries(v1Defaults.columns.map((k, i) => [k, shares[i]]))
-        : null;
-    return {
-      ...defaults,
-      paneOpen,
-      columnWeights: old
-        ? weights(columnTracks, { ...defaults.columnWeights, ...old }, defaults.columnWeights)
-        : defaults.columnWeights,
-    };
+    const v2 = parse(read(v2StorageKey)) ?? parse(read(renamedStorageKey));
+    const v1 = v2 ? null : parse(read(legacyStorageKey));
+    const earlier = v2 ?? (v1 ? migrateV1(v1) : preV1(read));
+    return fromStored({ ...(earlier ? migrateV2(earlier) : {}), ...reviewSettings(read) });
   } catch {
     return { ...defaults };
   }

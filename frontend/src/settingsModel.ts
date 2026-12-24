@@ -40,7 +40,7 @@ export function minutesLabel(minutes: number) {
   return hours + (hours === 1 ? ' hour' : ' hours');
 }
 
-// ── Direction D (design review): Settings with groups, explanations that fold, and search. ──
+// ── Settings with groups, explanations that fold, and search. ──
 
 /** What D's Settings needs to know about a row to group, search and explain it. */
 export interface SettingText {
