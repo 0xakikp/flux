@@ -108,6 +108,11 @@ interface Flow {
   seen: number;
   /** The last error reaching the source, cleared by the next connection that gets through. */
   failure?: string;
+  /**
+   * Shares the total limit. A flow opened only to carry a transfer's route (see open) is never
+   * held back: that transfer keeps its own limit, as it would without the gate.
+   */
+  metered: boolean;
 }
 
 const TICK_MS = 200;
@@ -427,8 +432,15 @@ export class BandwidthGate {
   /**
    * Registers a transfer. Resolves to undefined if the transfer's own proxy is of a kind the gate
    * cannot chain through; that transfer then runs as before.
+   *
+   * With metered false the flow only carries the transfer to its proxy: every tool it starts gets
+   * an HTTP proxy on loopback, which some tools need to reach a SOCKS route at all (FFmpeg, which
+   * yt-dlp hands some streams to, takes only http:// proxies).
    */
-  async open(id: string, options: { upstream?: string; ipv4?: boolean } = {}): Promise<GateLease | undefined> {
+  async open(
+    id: string,
+    options: { upstream?: string; ipv4?: boolean; metered?: boolean } = {},
+  ): Promise<GateLease | undefined> {
     const upstream = parseUpstream(options.upstream);
     if (!upstream) return undefined;
     const port = await this.start();
@@ -450,6 +462,7 @@ export class BandwidthGate {
       measured: 0,
       wanted: true,
       seen: 0,
+      metered: options.metered ?? true,
     };
     this.flows.set(user, flow);
     const proxy = 'http://127.0.0.1:' + port;
@@ -752,7 +765,7 @@ export class BandwidthGate {
         flow.measured = flow.measured ? flow.measured * 0.6 + instant * 0.4 : instant;
         flow.window = 0;
       }
-      if (flow.conns.size || now - flow.seen < 1000) active.push(flow);
+      if (flow.metered && (flow.conns.size || now - flow.seen < 1000)) active.push(flow);
     }
     if (!this.limit) {
       for (const flow of this.flows.values()) {
@@ -778,6 +791,11 @@ export class BandwidthGate {
     if (remaining > 0 && order.length)
       for (const flow of order) share.set(flow, share.get(flow)! + remaining / order.length);
     for (const flow of this.flows.values()) {
+      if (!flow.metered) {
+        flow.rate = 0;
+        if (flow.paused) this.resumeFlow(flow);
+        continue;
+      }
       // An idle transfer keeps a small share so its first bytes are not held back for long.
       const next = Math.max(1, Math.floor(share.get(flow) ?? Math.min(floor, budget)));
       if (flow.rate === 0) {

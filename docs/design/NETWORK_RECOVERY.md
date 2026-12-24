@@ -1,6 +1,6 @@
 # Network outage recovery, resume at launch, and torrents behind a route
 
-**Status (2026-12-24):** implemented. A transfer that loses its network now waits for it, with bounded retry, instead of failing after about 15 seconds. Transfers that were running when FLUX quit can resume at launch (off by default). A web download that goes through a proxy or Tor is never turned into BitTorrent.
+**Status (2026-12-24):** implemented. A transfer that loses its network now waits for it, with bounded retry, instead of failing after about 15 seconds. Transfers that were running when FLUX quit can resume at launch (off by default). A web download that goes through a proxy or Tor is never turned into BitTorrent, and a media download through one never hands a stream to a tool that would leave it.
 
 Code:
 - `backend/src/utils/network-failure.ts`: the classification.
@@ -14,6 +14,7 @@ Tests:
 - `backend/test/network.test.mjs`
 - `backend/test/launch.test.mjs`
 - `backend/test/torrent-route.test.mjs`
+- `backend/test/media-route.test.mjs`, `resume-integrity.test.mjs`
 - `frontend/test/transferStatus.test.ts`, `settingsModel.test.ts`, `diagnosis.test.ts`
 
 ## The problem
@@ -133,7 +134,27 @@ The file is written back as version 5 on the next save. `launch.test.mjs` checks
 - **Without a route** there is nothing to bypass, and aria2 still follows such links, as before.
 - **curl and yt-dlp** never follow torrents. Tor, whose route is `socks5h`, always uses curl for web downloads.
 
+## Media streams behind a route
+
+**What happened before.** yt-dlp fetches most streams itself, through the job's proxy. Some it hands to other tools: live HLS, and HLS with features its own downloader lacks, go to FFmpeg; RTMP to rtmpdump; RTSP and MMS to others. FFmpeg uses a proxy only when it is `http://`, and the others take none. A media download over Tor (`socks5h`), or over a SOCKS or HTTPS proxy, could therefore fetch a live stream straight from the source. `media-route.test.mjs` showed it on the earlier code: the playlist and every segment of a live stream reached the source without passing through Tor.
+
+**Now:**
+- **A media download whose route is not `http://`** (Tor, SOCKS5, HTTPS) goes through the engine's loopback gate, which chains to that route and is an `http://` proxy that FFmpeg uses too. The gate holds nothing back here: the transfer keeps its own speed limit, as without the gate. A web download that turns out to be a media page gets the same when the video extractor takes over.
+- **A route the gate cannot chain** (SOCKS4, for example) stops a media download before anything is sent, with a message that says why and which routes work. It is not retried.
+- **With any route, only streams that a proxy can carry are picked:** HTTP and HTTPS, HLS, DASH, HDS, Smooth Streaming and MHTML. RTMP, RTSP, MMS and kinds yt-dlp may add later are left out. When nothing else matches, the error says so.
+- **yt-dlp is not updated for a transfer with a route.** That update comes from GitHub over a direct connection. A transfer without a route still updates it.
+
+**Checked (2026-12-24):** `media-route.test.mjs` runs a live HLS stream through a loopback SOCKS5 proxy standing in for Tor, and checks that every request the source receives, FFmpeg's included, came from a connection the proxy opened. `resume-integrity.test.mjs` cuts a SOCKS route mid-transfer: the source receives nothing while it is down, and the transfer continues its partial file through it afterwards.
+
+## Recovery checked on the bytes
+
+`resume-integrity.test.mjs` uses random data, so a segment written at the wrong place cannot match by chance:
+- A 48 MiB transfer, which aria2 splits into segments, loses its source at 30 % and again at 65 %. It waits each time, continues every segment from where it was, and the saved file matches the source byte for byte. The source sends less than 1.25 times the file's size in all, so nothing started over.
+- A 3 MiB transfer over a SOCKS route continues its partial file with a byte-range request once the route is back, and matches.
+
 ## Known limits
+
+- RSS feed checks and the torrent search use a direct connection, also when Tor is the default for new downloads. Neither is a download; both behaved this way before.
 
 - A yt-dlp stream that loses its network part-way can end with `fragment N not found, unable to continue`. That message does not say why, so it is not treated as a network failure.
 - During a long outage a check can hold a slot for up to about 40 seconds on a network that drops packets (see Backoff and bound).

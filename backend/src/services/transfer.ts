@@ -129,7 +129,21 @@ function duration(seconds: number) {
   return minutes + (minutes === 1 ? ' minute' : ' minutes');
 }
 
-function videoOptions(quality = 'best', format?: string, sourceFormat?: string) {
+// yt-dlp fetches these itself through a proxy, or hands them to FFmpeg, which reaches a proxy too
+// (directly when it is http://, otherwise through the engine's gate). RTMP, RTSP, MMS and the rest
+// go to tools that take no proxy at all, so with a route they are left out, an unknown kind too.
+const routedProtocols = "[protocol~='^(https?|m3u8(_native)?|http_dash_segments(_generator)?|f4m|ism|mhtml)$']";
+
+/** A format selector that picks only streams a proxy or Tor route can carry. */
+export function routedSelector(selector: string) {
+  return selector
+    .split('/')
+    .map((choice) => choice.split('+').map((part) => part + routedProtocols).join('+'))
+    .join('/');
+}
+
+function videoOptions(quality = 'best', format?: string, sourceFormat?: string, routed = false) {
+  const pick = (selector: string) => (routed ? routedSelector(selector) : selector);
   const height = /^(\d{2,4})p?$/.exec(quality)?.[1];
   const audio =
     quality === 'audio' ||
@@ -137,7 +151,7 @@ function videoOptions(quality = 'best', format?: string, sourceFormat?: string) 
   if (audio)
     return [
       '-f',
-      'ba/b',
+      pick('ba/b'),
       '-x',
       '--audio-format',
       format === 'ogg' ? 'vorbis' : format && !['mp4', 'mkv', 'webm'].includes(format) ? format : 'mp3',
@@ -145,7 +159,7 @@ function videoOptions(quality = 'best', format?: string, sourceFormat?: string) 
   const selector = height
     ? 'bv*[height<=' + height + ']+ba/b[height<=' + height + ']/b[height<=?' + height + ']'
     : 'bv*+ba/b';
-  const args = ['-f', sourceFormat || selector];
+  const args = ['-f', pick(sourceFormat || selector)];
   if (format) args.push('--recode-video', format);
   return args;
 }
@@ -187,7 +201,7 @@ async function video(t: Transfer) {
       dirname(t.path),
       job.mediaTemplate === 3 ? partialPrefix + job.id + '.%(ext)s' : job.mediaTemplate ? '%(title).140B [' + job.id.slice(0, 8) + '].%(ext)s' : '%(title)s.%(ext)s',
     ),
-    ...videoOptions(job.quality, job.format, job.sourceFormat),
+    ...videoOptions(job.quality, job.format, job.sourceFormat, hasRoute(job)),
   ];
   if (t.ipv4) args.push('--force-ipv4');
   if (t.limit) args.push('--limit-rate', String(t.limit));
@@ -235,9 +249,19 @@ async function video(t: Transfer) {
     await run(t, binary, command, consume);
   } catch (err) {
     t.signal.throwIfAborted();
+    if (hasRoute(job) && err instanceof Error && /requested format is not available/i.test(err.message))
+      throw new Error(
+        'yt-dlp found no matching stream that can go through this transfer\'s ' + (job.useTor ? 'Tor route' : 'proxy') +
+          '. Streams such as RTMP cannot use a proxy, so FLUX leaves them out when a transfer has a route. ' + err.message,
+      );
     if (!youtube || !(err instanceof Error) ||
         !/page needs to be reloaded|signature|challenge|unable to extract|requested format|no video formats|no such option/i.test(err.message))
       throw err;
+    // The update comes from GitHub over a direct connection, which would not use the route.
+    if (hasRoute(job)) {
+      t.log('FLUX did not update yt-dlp for this transfer: the update would not go through its ' + (job.useTor ? 'Tor route' : 'proxy') + '. A transfer without a route updates it, or update yt-dlp yourself.');
+      throw err;
+    }
     t.log('Checking for a YouTube extractor update.');
     const next = await updateExtractor(binary).catch((updateError: Error) => {
       t.log('Extractor update unavailable: ' + updateError.message);
