@@ -158,6 +158,11 @@ export function verifyEngine(): Promise<void> {
   return verified;
 }
 
+/** Request bodies for --debug, with passwords and tokens replaced. */
+export function redact(body: string): string {
+  return body.replace(/("(?:password|token|secret)"\s*:\s*)"(?:[^"\\]|\\.)*"/gi, '$1"[hidden]"');
+}
+
 function extractErrorMessage(err: unknown): string {
   if (err instanceof Error) return err.message;
   if (typeof err === 'string') return err;
@@ -167,7 +172,7 @@ function extractErrorMessage(err: unknown): string {
 export async function api(path: string, options: RequestInit = {}): Promise<any> {
   const url = `${API_BASE}${path}`;
   debug(`${options.method || 'GET'} ${url}`);
-  if (options.body) debug('body:', options.body);
+  if (options.body) debug('body:', redact(String(options.body)));
 
   await verifyEngine();
   let res: Response;

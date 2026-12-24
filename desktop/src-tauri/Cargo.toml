@@ -13,10 +13,19 @@ serde_json = "1"
 sha2 = "0.11"
 tauri = { version = "2", features = [] }
 
+[target.'cfg(unix)'.dependencies]
+libc = "0.2"
+
 [target.'cfg(target_os = "macos")'.dependencies]
+security-framework = { version = "3", optional = true }
 objc2 = "0.6"
 objc2-app-kit = { version = "0.3", default-features = false, features = ["NSApplication", "NSImage"] }
 objc2-foundation = { version = "0.3", default-features = false, features = ["NSData"] }
+
+[features]
+# Keep site logins in the macOS Keychain through the app (src/vault.rs). Not in release builds
+# until it has been tried on a separate macOS test account (docs/design/CREDENTIAL_STORE.md).
+keychain = ["dep:security-framework"]
 
 [profile.release]
 codegen-units = 1

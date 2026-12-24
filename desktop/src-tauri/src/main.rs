@@ -25,6 +25,10 @@ use sha2::{Digest, Sha256};
 use tauri::{Manager, RunEvent};
 
 mod menu;
+// Site logins in the Keychain (docs/design/CREDENTIAL_STORE.md). Off unless built with
+// `--features keychain`; compiled for tests either way.
+#[cfg(all(unix, any(test, feature = "keychain")))]
+mod vault;
 
 const DEFAULT_PORT: u16 = 3001;
 const STARTUP_TIMEOUT: Duration = Duration::from_secs(30);
@@ -32,6 +36,9 @@ const STARTUP_TIMEOUT: Duration = Duration::from_secs(30);
 #[derive(Default)]
 struct Backend {
     child: Mutex<Option<Child>>,
+    /// The engine's channel to the Keychain; its folder is removed when this is dropped.
+    #[cfg(all(target_os = "macos", feature = "keychain"))]
+    vault: Mutex<Option<vault::Vault>>,
 }
 
 impl Backend {
@@ -51,6 +58,8 @@ impl Backend {
         }
         let _ = child.kill();
         let _ = child.wait();
+        #[cfg(all(target_os = "macos", feature = "keychain"))]
+        drop(self.vault.lock().unwrap().take());
     }
 }
 
@@ -280,8 +289,19 @@ fn connect_backend(backend: &Backend, log_dir: &Path) -> Result<String, String> 
             .env("NODE_ENV", "production")
             .env("PATH", engine_path())
             .env("HOST", "127.0.0.1")
-            .env("FLUX_DESKTOP_PIPE", "1")
-            .stdin(Stdio::piped())
+            .env("FLUX_DESKTOP_PIPE", "1");
+        // The engine moves logins into the Keychain and keeps them there. FLUX_CREDENTIAL_STORE=file
+        // when opening the app moves them back into the file.
+        #[cfg(all(target_os = "macos", feature = "keychain"))]
+        let (channel, listener) =
+            vault::Vault::create().map_err(|e| format!("cannot open the login channel: {e}"))?;
+        #[cfg(all(target_os = "macos", feature = "keychain"))]
+        cmd.env(
+            "FLUX_CREDENTIAL_STORE",
+            std::env::var("FLUX_CREDENTIAL_STORE").unwrap_or_else(|_| "keychain".into()),
+        )
+        .env("FLUX_VAULT_SOCKET", &channel.socket);
+        cmd.stdin(Stdio::piped())
             .stdout(Stdio::piped())
             .stderr(Stdio::piped());
         #[cfg(windows)]
@@ -292,6 +312,11 @@ fn connect_backend(backend: &Backend, log_dir: &Path) -> Result<String, String> 
         let mut child = cmd
             .spawn()
             .map_err(|e| format!("cannot start engine at {}: {e}", path.display()))?;
+        #[cfg(all(target_os = "macos", feature = "keychain"))]
+        {
+            vault::Vault::serve(listener, child.id(), Arc::new(vault::KeychainSecrets));
+            *backend.vault.lock().unwrap() = Some(channel);
+        }
         if let Some(out) = child.stdout.take() {
             pipe_to_log(out, log.clone());
         }
