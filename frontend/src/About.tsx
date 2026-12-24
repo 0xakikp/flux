@@ -4,7 +4,7 @@ import { Modal } from './Modal';
 import { request } from './api';
 import { demo } from './demo';
 import { FluxMark, FluxWordmark } from './brand';
-import { versionsText } from './explore/dialogModel';
+import { versionsText } from './dialogModel';
 
 type About = {
   engine: string;

@@ -1,8 +1,7 @@
-/* Direction D · dialogs (explore/NewDownloadD.tsx, explore/DialogsD.tsx, and D's classes on the
-   Layout dialog). Review builds only: loaded through explore.css, and every rule is scoped to
-   [data-direction='d'] or to D-only classes. The frame keeps its behaviour (Modal.tsx); D changes
-   its surface (no outline, a softer radius, the footer on the chrome without a rule), drops the
-   coloured icon tile for a title with a line of context, and uses ink and pills for controls. */
+/* Dialogs (NewDownload.tsx, Dialogs.tsx, About.tsx and the Layout dialog). The frame keeps its
+   behaviour (Modal.tsx); these rules set its surface (no outline, a softer radius, the footer on
+   the chrome without a rule), a title with a line of context instead of a coloured icon tile, and
+   ink and pills for controls. */
 
 /* ── The frame ── */
 /* Items inside a dialog sit one step above the dialog's own surface, in every theme. */

@@ -30,7 +30,7 @@ test('FLUX Command finds the network settings under Transfers', () => {
   for (const word of ['network', 'offline', 'resume', 'launch']) assert.match(sectionKeywords.Transfers, new RegExp('\\b' + word + '\\b'));
 });
 
-// Direction D's Settings (design review): groups, search and folding explanations.
+// Settings: groups, search and folding explanations.
 const rows: SettingText[] = [
   { id: 'folder', section: 'Transfers', group: 'Storage', label: 'Download folder', note: 'Chosen when the engine starts.' },
   { id: 'maxConcurrent', section: 'Transfers', group: 'Queue', label: 'Transfers at once', note: 'Downloads beyond this number wait in the queue.' },

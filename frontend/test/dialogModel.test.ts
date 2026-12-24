@@ -1,7 +1,7 @@
 // Run with: node --test frontend/test/*.test.ts
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { limitMeaning, limitTiming, versionsText } from '../src/explore/dialogModel.ts';
+import { limitMeaning, limitTiming, versionsText } from '../src/dialogModel.ts';
 
 test('a torrent limit says what it means as typed', () => {
   assert.equal(limitMeaning(''), 'Engine default: the limit set in Settings › Speed');

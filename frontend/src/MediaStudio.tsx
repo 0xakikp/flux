@@ -26,10 +26,10 @@ import {
   Square,
   Upload,
 } from 'lucide-react';
-import { TabList } from '../Tabs';
-import { tabPanel } from '../tabModel';
-import { kind, size as bytes, type Job } from '../downloads';
-import { useStudio, type Studio } from '../useStudio';
+import { TabList } from './Tabs';
+import { tabPanel } from './tabModel';
+import { kind, size as bytes, type Job } from './downloads';
+import { useStudio, type Studio } from './useStudio';
 import {
   bitRateLabel,
   channelsLabel,
@@ -57,11 +57,11 @@ import {
   type Quality,
   type Source,
   type Tool,
-} from '../studioModel';
+} from './studioModel';
 import { follow } from './pointerDrag';
 import { Timeline } from './StudioTimeline';
-import { ResizeHandle } from '../ResizeHandle';
-import { clamp, useViewport } from '../layout';
+import { ResizeHandle } from './ResizeHandle';
+import { clamp, useViewport } from './layout';
 
 const toolIcons = { Convert: SlidersHorizontal, 'Audio cutter': Scissors, Reframe: Crop } as const;
 const qualityNames: [Quality, string][] = [
@@ -106,7 +106,7 @@ function useSplit(share: number) {
   return { ref, width, split, panel };
 }
 
-export function StudioD({ jobs, folder, seed, active, share, resize, shortLink, showJob }: Props) {
+export function MediaStudio({ jobs, folder, seed, active, share, resize, shortLink, showJob }: Props) {
   const s = useStudio({ jobs, folder, seed, active });
   const split = useSplit(share);
   const tabs = useId();

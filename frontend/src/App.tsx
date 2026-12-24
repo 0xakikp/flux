@@ -41,7 +41,7 @@ import {
   X,
 } from 'lucide-react';
 import { AddDownload, Integration, RemoveTransfers, TorrentLimits } from './Dialogs';
-import { SettingsD } from './explore/SettingsD';
+import { SettingsPage } from './SettingsPage';
 import type { SettingsSection } from './settingsModel';
 import { TransferMenu, type MenuAction } from './TransferMenu';
 import ActivityCards from './Activity';
@@ -82,14 +82,14 @@ import { canOpen } from './openable';
 import { droppedLinks, isTorrentFile, offersCapture } from './capture';
 import './App.css';
 import './explore/explore.css';
-import { Inspector, type Dock, type InspectorSection } from './explore/Inspector';
-import { Sidebar } from './explore/Sidebar';
-import { Flow, type FlowDensity } from './explore/Flow';
-import { byGroup, groupOf, type Group } from './explore/groups';
-import { PulseStrip } from './explore/Pulse';
+import { Inspector, type Dock, type InspectorSection } from './Inspector';
+import { Sidebar } from './Sidebar';
+import { Flow, type FlowDensity } from './Flow';
+import { byGroup, groupOf, type Group } from './flowGroups';
+import { PulseStrip } from './Pulse';
 
 // Media Studio loads the first time it opens, so starting FLUX does not wait for it.
-const MediaStudio = lazy(() => import('./explore/StudioD').then((m) => ({ default: m.StudioD })));
+const MediaStudio = lazy(() => import('./MediaStudio').then((m) => ({ default: m.MediaStudio })));
 // Temporary while the styles move out of explore/: they are still scoped to this attribute.
 document.documentElement.dataset.direction = 'd';
 
@@ -1459,7 +1459,7 @@ function App() {
         </Suspense>
       )}
       {workspace === 'Settings' && (
-        <SettingsD
+        <SettingsPage
           section={settingsSection}
           setSection={setSettingsSection}
           config={config}
@@ -1546,7 +1546,7 @@ function App() {
           </span>
         )}
         {demo !== null && (
-          <span className="demo-badge" title="Synthetic queue for design review. No engine is connected.">
+          <span className="demo-badge" title="Synthetic queue for demonstrations and screenshots. No engine is connected.">
             Demo data
           </span>
         )}

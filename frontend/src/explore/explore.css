@@ -4,9 +4,9 @@
 @import '@fontsource-variable/geist-mono/index.css';
 @import './shared.css';
 @import './d.css';
-@import './studio-d.css';
-@import './d-settings.css';
-@import './d-dialogs.css';
+@import '../MediaStudio.css';
+@import '../Settings.css';
+@import '../Dialogs.css';
 
 /* ── Motion (shared by every direction; values from the IGNIS/Glyph/ATLAS translation) ── */
 :root[data-direction] {

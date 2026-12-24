@@ -1,5 +1,4 @@
-/* Direction D · Media Studio (design review only; imported from explore.css, which only review
-   builds load). The source on the canvas, the output in the inspector on the chrome surface, and
+/* Media Studio (MediaStudio.tsx). The source on the canvas, the output in the inspector on the chrome surface, and
    the lane as the signature: the trim range, the playhead and export progress are 2 px of ink. */
 :root[data-direction='d'] {
   --xds-inspector: 352px;

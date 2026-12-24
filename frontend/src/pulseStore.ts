@@ -1,7 +1,7 @@
-// FLUX Pulse readings (design review). Every number is the engine's own: the sum of the speeds aria2,
+// FLUX Pulse readings. Every number is the engine's own: the sum of the speeds aria2,
 // curl and yt-dlp report, sampled once a second while the window is visible.
 import { useEffect, useEffectEvent, useSyncExternalStore } from 'react';
-import { isActive, networkReading, type Job } from '../downloads';
+import { isActive, networkReading, type Job } from './downloads';
 
 export const SAMPLES = 90;
 

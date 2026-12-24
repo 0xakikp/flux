@@ -1,18 +1,18 @@
-// Direction C, FLUX Flow (design review): the queue grouped by what each transfer needs from you.
+// Flow, one of the queue's two presentations: the queue grouped by what each transfer needs from you.
 // In motion first, then what needs attention, what is waiting, and what is finished. Each row
 // shows only what matters in its state. Rows are placed at computed positions, so a transfer
 // that changes state glides to its new group, and long queues render only the visible rows.
 import { memo, useEffect, useRef, useState, type MouseEvent as ReactMouseEvent, type RefObject } from 'react';
 import { ChevronDown, FolderOpen, MoreHorizontal, Pause, Play, RotateCw, SquareArrowOutUpRight } from 'lucide-react';
-import { isTauri } from '../api';
-import { canOpen } from '../openable';
-import { diagnosis, host, isWaiting, remaining, size, speed, waitingDetail, waitingNote, type Job } from '../downloads';
-import { useNow } from '../useNow';
-import { count } from '../diagnosis';
-import FilePreview from '../FilePreview';
-import type { RowEvents } from '../QueueRow';
-import { groupNames, groupOf, type Group } from './groups';
-import { transferAction } from '../queueSelection';
+import { isTauri } from './api';
+import { canOpen } from './openable';
+import { diagnosis, host, isWaiting, remaining, size, speed, waitingDetail, waitingNote, type Job } from './downloads';
+import { useNow } from './useNow';
+import { count } from './diagnosis';
+import FilePreview from './FilePreview';
+import type { RowEvents } from './QueueRow';
+import { groupNames, groupOf, type Group } from './flowGroups';
+import { transferAction } from './queueSelection';
 
 const heights = {
   compact: { head: 34, motion: 56, attention: 48, next: 38, finished: 38 },

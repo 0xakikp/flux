@@ -3,8 +3,8 @@
 // window is visible. It folds away when nothing moves.
 import { useId } from 'react';
 import { Activity } from 'lucide-react';
-import { speed, type Job } from '../downloads';
-import { SAMPLES, usePulse, type PulseReading } from './pulse-store';
+import { speed, type Job } from './downloads';
+import { SAMPLES, usePulse, type PulseReading } from './pulseStore';
 
 /** An area chart of the readings; the newest is at the right edge. */
 export function PulseLine({ history, width, height, label }: { history: number[]; width: number; height: number; label: string }) {
