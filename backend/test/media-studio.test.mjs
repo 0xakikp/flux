@@ -5,8 +5,8 @@ import assert from 'node:assert/strict';
 import { spawn, execFileSync } from 'node:child_process';
 import { createServer } from 'node:net';
 import { once } from 'node:events';
-import { mkdtemp, readFile, rm } from 'node:fs/promises';
-import { tmpdir } from 'node:os';
+import { readFile } from 'node:fs/promises';
+import { scratchDir } from './scratch.mjs';
 import { join } from 'node:path';
 import { setTimeout as delay } from 'node:timers/promises';
 
@@ -14,8 +14,7 @@ test(
   'Media Studio exports, trims, frames, preserves names and sources',
   { timeout: 100000 },
   async (t) => {
-    const dir = await mkdtemp(join(tmpdir(), 'flux-media-test-'));
-    t.after(() => rm(dir, { recursive: true, force: true }));
+    const dir = await scratchDir('flux-media-test-');
     const source = join(dir, 'Field study.mp4');
     const ff = (args) => execFileSync('ffmpeg', ['-v', 'error', '-nostdin', ...args]);
     ff([

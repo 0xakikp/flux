@@ -6,9 +6,9 @@ import assert from 'node:assert/strict';
 import http from 'node:http';
 import { spawn } from 'node:child_process';
 import { once } from 'node:events';
-import { mkdir, mkdtemp, readFile, rm, stat } from 'node:fs/promises';
+import { mkdir, readFile, stat } from 'node:fs/promises';
 import { join } from 'node:path';
-import { tmpdir } from 'node:os';
+import { scratchDir } from './scratch.mjs';
 import { setTimeout as delay } from 'node:timers/promises';
 import { authEnv } from './auth-env.mjs';
 
@@ -37,8 +37,7 @@ test('progress alone does not rewrite the state file; a pause is saved at once w
     server.close();
   });
 
-  const dir = await mkdtemp(join(tmpdir(), 'flux-state-'));
-  t.after(() => rm(dir, { recursive: true, force: true }));
+  const dir = await scratchDir('flux-state-');
   await mkdir(join(dir, 'home'));
   const stateFile = join(dir, 'downloads', '.flux', 'state.json');
   const probe = http.createServer().listen(0, '127.0.0.1');

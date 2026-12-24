@@ -6,9 +6,9 @@ import assert from 'node:assert/strict';
 import http from 'node:http';
 import { spawn } from 'node:child_process';
 import { once } from 'node:events';
-import { mkdir, mkdtemp, readFile, rm, writeFile } from 'node:fs/promises';
+import { mkdir, readFile, writeFile } from 'node:fs/promises';
 import { join } from 'node:path';
-import { tmpdir } from 'node:os';
+import { scratchDir } from './scratch.mjs';
 import { setTimeout as delay } from 'node:timers/promises';
 import { authEnv } from './auth-env.mjs';
 import { effectiveSettings, fixedSettings, settingDefaults, storedSettings } from '../dist/utils/settings.js';
@@ -66,8 +66,7 @@ async function startEngine(t, vars) {
 }
 
 async function scratch(t) {
-  const dir = await mkdtemp(join(tmpdir(), 'flux-settings-'));
-  t.after(() => rm(dir, { recursive: true, force: true }));
+  const dir = await scratchDir('flux-settings-');
   const home = join(dir, 'home');
   const downloads = join(dir, 'downloads');
   await mkdir(home);
