@@ -117,7 +117,7 @@ export async function executeLine(line: string): Promise<boolean> {
     switch (cmd.toLowerCase()) {
       case 'download':
       case 'dl': {
-        if (!args[0]) { console.log(chalk.yellow('Usage: download <url> [--cookies-from-browser <browser>] [--proxy <proxy>] [--tor] [--seed-time <mins>] [--force]')); break; }
+        if (!args[0]) { console.log(chalk.yellow('Usage: download <url> [--cookies-from-browser <browser>] [--proxy <proxy>] [--tor | --direct] [--seed-time <mins>] [--force]')); break; }
         const url = args[0];
         const cbIdx = args.indexOf('--cookies-from-browser');
         const proxyIdx = args.indexOf('--proxy');
@@ -125,9 +125,10 @@ export async function executeLine(line: string): Promise<boolean> {
         await addDownload(url, {
           cookiesFromBrowser: cbIdx >= 0 ? args[cbIdx + 1] : undefined,
           proxy: proxyIdx >= 0 ? args[proxyIdx + 1] : undefined,
-          useTor: args.includes('--tor'),
+          useTor: args.includes('--tor') ? true : args.includes('--direct') ? false : undefined,
           seedTime: seedIdx >= 0 ? Number(args[seedIdx + 1]) : undefined,
           force: args.includes('--force'),
+          warnInline: false,
         });
         break;
       }
@@ -216,10 +217,10 @@ export async function executeLine(line: string): Promise<boolean> {
       case 'torrent': {
         const sub = args[0]?.toLowerCase();
         if (sub === 'add') {
-          if (!args[1]) { console.log(chalk.yellow('Usage: torrent add <url>')); break; }
-          await addTorrent(args[1]);
+          if (!args[1]) { console.log(chalk.yellow('Usage: torrent add <url> [--direct]')); break; }
+          await addTorrent(args[1], args.includes('--direct'));
         } else {
-          console.log(chalk.yellow('Usage: torrent add <url>'));
+          console.log(chalk.yellow('Usage: torrent add <url> [--direct]'));
         }
         break;
       }

@@ -2,6 +2,37 @@ import chalk from 'chalk';
 import { api, apiPost, apiDelete } from '../client.js';
 import { header, box, divider, link, statusColors, statusEmojis, formatSize, formatSpeed, progressBar } from '../styles.js';
 import type { Download } from '../types.js';
+import { readPassword } from './creds.js';
+
+/**
+ * A proxy URL ready to send: a user name without a password asks for the password (typed without
+ * echo, or read from standard input), so it never has to be on the command line, where it stays
+ * in shell history and any account can read it with `ps` while flx runs. The engine keeps the
+ * login in its credential store and the job only the address.
+ */
+export async function proxyWithLogin(proxy: string, warnInline = true): Promise<string> {
+  let url: URL;
+  try {
+    url = new URL(proxy);
+  } catch {
+    throw new Error('The proxy address is not a valid URL, such as http://127.0.0.1:8080 or socks5h://127.0.0.1:9050.');
+  }
+  if (url.password) {
+    if (warnInline)
+      console.error(
+        chalk.yellow(
+          'A proxy password on the command line stays in your shell history, and other accounts can see it while flx runs. ' +
+            'Give only the user name (http://user@host:port) to type it instead.',
+        ),
+      );
+    return proxy;
+  }
+  if (!url.username) return proxy;
+  const password = await readPassword('Proxy password for ' + decodeURIComponent(url.username) + ': ');
+  if (!password) throw new Error('No proxy password given.');
+  url.password = encodeURIComponent(password);
+  return url.toString();
+}
 
 export async function listDownloads(activeOnly = false): Promise<void> {
   const [data, config] = await Promise.all([
@@ -97,9 +128,12 @@ export interface AddDownloadOptions {
   filename?: string;
   cookiesFromBrowser?: string;
   proxy?: string;
+  /** true: through Tor. false: directly (a torrent needs this when Tor is the default). */
   useTor?: boolean;
   seedTime?: number;
   force?: boolean;
+  /** The FLUX shell keeps no history, so it does not warn about an inline proxy password. */
+  warnInline?: boolean;
 }
 
 export async function addDownload(
@@ -110,8 +144,8 @@ export async function addDownload(
   const body: Record<string, string | number | boolean | undefined> = { url, type: inferredType };
   if (options.filename) body.filename = options.filename;
   if (options.cookiesFromBrowser) body.cookiesFromBrowser = options.cookiesFromBrowser;
-  if (options.proxy) body.proxy = options.proxy;
-  if (options.useTor) body.useTor = true;
+  if (options.proxy) body.proxy = await proxyWithLogin(options.proxy, options.warnInline ?? true);
+  if (options.useTor !== undefined) body.useTor = options.useTor;
   if (options.seedTime != null) body.seedTime = options.seedTime;
   if (options.force) body.force = true;
 
