@@ -82,7 +82,7 @@ function printHelp(): void {
     ['creds list', 'List saved site credentials'],
     ['creds set <domain> <user> <pass>', 'Save credentials for a domain'],
     ['creds remove <domain>', 'Remove saved credentials'],
-    ['limit <speed>', 'Download limit per transfer (e.g. 5M, 500K, or off)'],
+    ['limit <speed>', 'Download limit per transfer, or --total for one shared by web downloads (e.g. 5M, off)'],
     ['theme [name]', 'Switch UI theme (cyber, dracula, matrix, nord, sunset)'],
     ['extension install', 'Auto-load extension in Brave/Chrome/Edge'],
     ['list / ls', 'List all queued/completed downloads'],
@@ -133,8 +133,8 @@ export async function executeLine(line: string): Promise<boolean> {
       }
 
       case 'limit':
-        if (!args[0]) { console.log(chalk.yellow('Usage: limit <5M|500K|off>')); break; }
-        await setSpeedLimit(args[0]);
+        if (!args[0]) { console.log(chalk.yellow('Usage: limit <5M|500K|off> [--total|--each]')); break; }
+        await setSpeedLimit(args[0], args.includes('--total') ? 'total' : args.includes('--each') ? 'each' : undefined);
         break;
 
       case 'theme':

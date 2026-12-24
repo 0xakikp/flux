@@ -280,6 +280,7 @@ export const demoConfig: Config = {
   maxConcurrent: 5,
   maxRetries: 3,
   torDefault: false,
+  totalLimit: false,
   torProxy: 'socks5h://127.0.0.1:9050',
   fixed: {},
   ranges: { maxConcurrent: [1, 20], maxRetries: [0, 10] },
