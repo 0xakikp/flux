@@ -1,4 +1,6 @@
-import { useEffect, useEffectEvent, useState, type CSSProperties } from 'react';
+import { useEffect, useEffectEvent, useId, useState, type CSSProperties } from 'react';
+import { TabList } from './Tabs';
+import { tabPanel } from './tabModel';
 import {
   Activity,
   ArrowUp,
@@ -322,6 +324,7 @@ function GraphsPanel({
   const grid = useTracks(ids, chartMinimum, layout.chartWeights);
   const tabbed = compact || !grid.fits;
   const [tab, setTab] = useState<Chart>('network');
+  const tabs = useId();
   const active = ids.includes(tab) ? tab : ids[0];
   const reading = networkReading(jobs);
   const metrics = [
@@ -390,13 +393,15 @@ function GraphsPanel({
     >
       <div className="strip-body">
         {tabbed && ids.length > 1 && (
-          <div className="chart-tabs" role="group" aria-label="Transfer charts">
-            {ids.map((k) => (
-              <button key={k} aria-pressed={active === k} onClick={() => setTab(k)}>
-                {shortChartNames[k]}
-              </button>
-            ))}
-          </div>
+          <TabList
+            id={tabs}
+            className="chart-tabs"
+            label="Transfer charts"
+            tabs={ids}
+            selected={active}
+            select={setTab}
+            content={(k) => shortChartNames[k]}
+          />
         )}
         {!ids.length && <p className="strip-empty">All graphs are hidden. Choose some from the menu.</p>}
         <div
@@ -405,7 +410,12 @@ function GraphsPanel({
           style={{ gridTemplateColumns: tabbed ? 'minmax(0, 1fr)' : grid.tracks }}
         >
           {ids.map((k, i) => (
-            <div className="metric-slot" key={k} hidden={tabbed && active !== k}>
+            <div
+              className="metric-slot"
+              key={k}
+              hidden={tabbed && active !== k}
+              {...(tabbed && ids.length > 1 ? tabPanel(tabs, k) : {})}
+            >
               {cards[k]}
               {!tabbed && i < ids.length - 1 && (
                 <ResizeHandle

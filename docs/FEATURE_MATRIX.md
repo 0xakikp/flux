@@ -56,6 +56,7 @@ What FLUX does today, on which surface, and how it is verified. Updated 2026-12-
 | Keyboard: ⌘K palette, ⌘N, ⌘F search, ⌘, settings, ⌘1/⌘2, arrows, Space pause/resume, ⌘⌫ remove, ⌘A, Esc | ✅ | Checked in the browser, 2026-12-24 |
 | Keyboard: Shift+arrows extend a selection, ⌘O opens a finished file | ✅ | Shift+arrows checked in the browser and `rangeSelection.test.ts`; ⌘O is desktop-only, see below |
 | Screen reader grid semantics, one tab stop, announcements | ✅ | Checked in the DOM (roles, indexes, tab stops, live region), `announce.test.ts`; not yet tried with VoiceOver |
+| Real tabs with arrow keys (inspector, Appearance and layout, Graphs, Media Studio) | ✅ | Checked in the browser, `tabs.test.ts`; not yet tried with VoiceOver |
 
 ## Programme features
 

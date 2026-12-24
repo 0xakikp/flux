@@ -44,7 +44,7 @@ The findings below describe the code at `7e922ae` and are kept as written. This 
 | A6: unlabeled progress bar | Fixed: the bar is hidden from assistive technology; the percentage beside it is read | `QueueRow.tsx` |
 | A7: `aria-label` on generic spans | Fixed: visually hidden text instead | `QueueRow.tsx`, `App.tsx` |
 | A8: dock label replaces its content | Fixed: the visible filename and status are the name; the action is a description | `App.tsx` |
-| A5: tabs built as toggle groups | Open | |
+| A5: tabs built as toggle groups | Fixed | `Tabs.tsx`: tablist, tabs and labelled panels with one tab stop and ← → Home End, in the inspector, Appearance and layout, the Graphs panel and Media Studio |
 
 ---
 

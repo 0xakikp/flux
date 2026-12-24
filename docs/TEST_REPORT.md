@@ -6,7 +6,7 @@ Latest full run: 2026-12-24, branch `feat/kelex-next` at the commit that adds th
 
 Every run used a temporary `HOME`, temporary download folders, random loopback ports and local fixture servers. The owner's own folders were listed before and after the run and were unchanged.
 
-## Automated suite: 65 passed, 0 failed, 0 skipped
+## Automated suite: 67 passed, 0 failed, 0 skipped
 
 `HOME=$(mktemp -d) npm test` (about 42 s):
 
@@ -27,6 +27,7 @@ Every run used a temporary `HOME`, temporary download folders, random loopback p
 | `frontend/test/match.test.ts` | 4 | FLUX Command ranking: prefix, word start, substring, every word; punctuation and regex characters |
 | `frontend/test/openable.test.ts` | 2 | The app and the shell refuse the same file types; what Open is offered for |
 | `frontend/test/nativeMenu.test.ts` | 3 | The menu bar's ids match the app's, FLUX Command's, the themes and densities; items disabled when they would do nothing or a dialog is open; check marks |
+| `frontend/test/tabs.test.ts` | 2 | Tab keys wrap, Home and End; panels labelled by their tab |
 | `frontend/test/rangeSelection.test.ts` | 3 | Shift+arrow ranges grow, shrink, flip at the anchor and keep earlier selections |
 
 ## Other checks
@@ -50,6 +51,7 @@ Done against an isolated dev engine on port 3101 with a scratch download folder,
 - Selection: 12 selected, a search shows "2 selected · 10 hidden", no results keeps selection mode, clearing the search restores 12.
 - Accessibility on a 1,015-row demo queue: `role="grid"` with `aria-rowcount` 1016, 7 column headers and 7 cells per row; row indexes correct in the middle of the windowed list; one row's controls are the only tab stops in the body; Esc returns focus to the inspected row; the live region read "backup-00808.mkv finished."
 - FLUX Command on a 1,015-row demo queue: ⌘K opens it with focus in the field; "fedora" finds the transfer and ↵ shows and focuses its row; "theme light" switches the theme. Space paused a focused download, ⌘⌫ opened Remove for one transfer, ⌘, opened Engine settings, ⌘2 opened Media Studio.
+- Tabs: the inspector, Appearance and layout, Media Studio and (at 640 px, where charts become tabs) the Graphs panel each expose a `tablist` with one tab stop; → ← wrap, Home returns to the first tab, the shown panel is a `tabpanel` labelled by the selected tab, and the selected look is unchanged.
 - Shift+arrows on the demo queue: three Shift+↓ from the second row selected rows 2–4 with selection mode on ("3 selected"); Shift+↑ shrank the range one row at a time back to the anchor; a plain ↓ moved the current row and kept the selection.
 
 ## Not run, and why

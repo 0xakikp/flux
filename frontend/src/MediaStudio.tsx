@@ -1,4 +1,6 @@
-import { useEffect, useRef, useState, type PointerEvent as ReactPointerEvent } from 'react';
+import { useEffect, useId, useRef, useState, type PointerEvent as ReactPointerEvent } from 'react';
+import { TabList } from './Tabs';
+import { tabPanel } from './tabModel';
 import {
   ArrowRight,
   AudioLines,
@@ -61,6 +63,7 @@ export function MediaStudio({ jobs, folder, seed, shortLink, showJob, active, sh
     { source: share, settings: 1 - share },
   );
   const [tool, setTool] = useState<Tool>('Convert');
+  const tabs = useId();
   const [source, setSource] = useState<Source>();
   const [mediaUrl, setMediaUrl] = useState('');
   const [formats, setFormats] = useState<Format[]>([]);
@@ -282,23 +285,29 @@ export function MediaStudio({ jobs, folder, seed, shortLink, showJob, active, sh
             <Link2 size={14} /> Shorts &amp; Reels
           </button>
         </div>
-        <div className="studio-tabs" aria-label="Media tools">
-          {tools.map(({ name, icon: Icon }) => (
-            <button
-              key={name}
-              aria-pressed={tool === name}
-              onClick={() => {
-                player.current?.pause();
-                setTool(name);
-                setError('');
-              }}
-            >
-              <Icon size={15} />
-              {name}
-            </button>
-          ))}
-        </div>
+        <TabList
+          id={tabs}
+          className="studio-tabs"
+          label="Media tools"
+          tabs={tools.map((t) => t.name)}
+          selected={tool}
+          select={(name) => {
+            player.current?.pause();
+            setTool(name);
+            setError('');
+          }}
+          content={(name) => {
+            const Icon = tools.find((t) => t.name === name)!.icon;
+            return (
+              <>
+                <Icon size={15} />
+                {name}
+              </>
+            );
+          }}
+        />
         <div
+          {...tabPanel(tabs, tool)}
           className="studio-grid"
           ref={tracks.ref}
           style={{ gridTemplateColumns: tracks.fits ? tracks.tracks : 'minmax(0,1fr)' }}

@@ -927,7 +927,7 @@ input[type='checkbox']:disabled {
 .pane-views button:hover {
   color: var(--text);
 }
-.pane-views [aria-pressed='true'] {
+.pane-views [aria-selected='true'] {
   background: var(--active);
   color: var(--text);
 }
@@ -1543,7 +1543,7 @@ input[type='checkbox']:disabled {
 .layout-tabs button:hover {
   color: var(--text);
 }
-.layout-tabs button[aria-pressed='true'] {
+.layout-tabs button[aria-selected='true'] {
   background: var(--active);
   color: var(--text);
 }
