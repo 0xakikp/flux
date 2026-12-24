@@ -1,14 +1,25 @@
 # Session handoff
 
-**Last updated 2026-12-24.** Read [`AGENTS.md`](../AGENTS.md) for the rules, then this file, then [`PROJECT_STATUS.md`](PROJECT_STATUS.md).
+**Last updated 2026-12-24 (second session of the day).** Read [`AGENTS.md`](../AGENTS.md) for the rules, then this file, then [`PROJECT_STATUS.md`](PROJECT_STATUS.md).
 
 ## State
 
 - Branch `feat/kelex-next`, pushed. `main` is untouched at `359679e`; only the owner merges.
-- 83 automated tests pass (`HOME=$(mktemp -d) npm test`), 2 in the desktop shell (`cargo test --offline`), and the desktop lifecycle test against a scratch build. Interface typecheck, lint and build are clean.
-- The owner has not yet reviewed the branch. Nothing is released.
+- 118 automated tests pass (`npm test`, which runs in a scratch home), 11 in the desktop shell (`cargo test --offline`, with and without `--features keychain`). Interface typecheck, lint and build are clean.
+- Three design directions wait for the owner's choice. Nothing is released.
 
-## What the last session did
+## What this session did (2026-12-24, second pass)
+
+1. **Isolation incident** ([`INCIDENT_2026-12-24.md`](INCIDENT_2026-12-24.md)): engine services start only from `start()` in `backend/src/index.ts`; `FLUX_ISOLATED=1` refuses real data folders (`utils/isolation.ts`); the engine logs its `Data folders`; `npm test` runs through `scripts/run-tests.mjs` in a scratch home; every test file imports `backend/test/isolation-guard.mjs` first (a test checks this).
+2. **Credential store** ([`design/CREDENTIAL_STORE.md`](design/CREDENTIAL_STORE.md)): file, Keychain (through the app's vault, `desktop/src-tauri/src/vault.rs`, behind `--features keychain`) and test backends; a journalled migration with resume and rollback, tested with stand-ins only. No real keychain was touched. Extension identity reviewed ([`design/EXTENSION_IDENTITY.md`](design/EXTENSION_IDENTITY.md)); rebrand verified ([`verification/REBRAND.md`](verification/REBRAND.md)).
+3. **Total download limit** ([`design/GLOBAL_BANDWIDTH.md`](design/GLOBAL_BANDWIDTH.md)): `totalLimit`, off by default; a loopback gate meters aria2, curl and yt-dlp together. State version 4. An independent review found three medium defects that apply only with the setting on (FTP redirects in aria2, later requests on a kept-alive plain-HTTP connection, CONNECT to port 80 through HTTP proxies) and three smaller ones; all are fixed with tests that fail on the old build (`0da7065`). Fixing them found that aria2 follows a web download that turns out to be a torrent into BitTorrent: with the total on it is now saved; with it off that is an open owner decision ([`KNOWN_ISSUES.md`](KNOWN_ISSUES.md)).
+4. **FLUX Capture verified** in a scratch Chrome ([`verification/EXTENSION.md`](verification/EXTENSION.md)): 35 of 38 checks; three fixes.
+5. **Design directions** (`frontend/src/explore/`): A Refined Precision, B Adaptive Workspace, C FLUX Flow, on the real components, shown only in the dev server or a build with `VITE_FLUX_REVIEW=1` (switch at the bottom of the window, or `?direction=a|b|c`). Shared pieces: an adaptive inspector, contextual rows, FLUX Pulse. The release build contains none of it (checked: no review fonts or styles). Offline board with 160 shots and recordings: `design/review/kelex-next/explore/index.html` (git-ignored, local).
+6. A refused connection, and a file that cannot be written (full disk, read-only folder), now read as such instead of curl's or aria2's message (`frontend/src/diagnosis.ts`). The disk on this machine filled during a capture run (scratch test downloads); the engine has no free-space floor yet ([`KNOWN_ISSUES.md`](KNOWN_ISSUES.md)).
+7. Feature audit: 310 capabilities, 130 verified ([`FEATURE_MATRIX.md`](FEATURE_MATRIX.md)).
+8. **Packaged app checked natively** ([`verification/NATIVE_DESKTOP.md`](verification/NATIVE_DESKTOP.md)): 24 of 44 checks verified in a scratch build; FLUX Command's empty list in WebKit and dialog focus fixed; a network outage over about 15 s still fails transfers. **Debug builds are isolated** (`desktop/src-tauri/src/dev_profile.rs`): `npm run tauri dev` now runs on `desktop/.dev-profile` with port 3311, never on the real home.
+
+## Earlier work on this branch
 
 1. Engine security: loopback boundary, token auth with engine proof, extension pairing, safe file routes, durable state ([`SECURITY_REVIEW.md`](SECURITY_REVIEW.md)).
 2. Queue performance: memoized rows, windowing, per-frame socket batching, per-transfer pending state, request deadlines. Measured before and after ([`PERFORMANCE_REPORT.md`](PERFORMANCE_REPORT.md)).
@@ -34,9 +45,9 @@
 
 In order ([`ROADMAP.md`](ROADMAP.md) has the detail):
 
-1. **Engine:** aria2 RPC for a global limit that reaches running transfers; Keychain. Windows still needs job objects for tool cleanup.
-2. **Then:** the extension's fixed ID (F-16) and opt-in clipboard capture. For the clipboard, check how recent macOS versions treat an app that reads the pasteboard without a paste (a system prompt may appear) before choosing an approach.
-3. **Release candidate:** in a scratch build (command in [`TEST_REPORT.md`](TEST_REPORT.md#desktop-app-scratch-build-2026-12-24)), click through the menu bar, Open, real drags from Finder and a browser, Media Studio playback and the title bar. These need a person at the window.
+1. **Design:** wait for the owner's choice on the board. Then consolidate the chosen direction into the production design: move what is kept out of `frontend/src/explore/` into the real components, keep every stored preference (layout, columns, density, theme) with a versioned migration if a stored shape changes, restyle FLUX Capture to match (with a light theme), and delete the review switch and the directions not chosen. Do not pick one before the owner does.
+2. **Engine:** decide whether web downloads may turn into BitTorrent (`--follow-torrent=false` for all of them); aria2 RPC so torrents share the total; make `downloadManager.ready` wait for `credentialStore.start()`. Windows still needs job objects for tool cleanup.
+3. **Owner trials:** the Keychain build on a separate macOS account; a click-through of a scratch build ([`verification/NATIVE_DESKTOP.md`](verification/NATIVE_DESKTOP.md) lists what was and was not checked).
 
 ## Practical notes
 
@@ -45,7 +56,8 @@ In order ([`ROADMAP.md`](ROADMAP.md) has the detail):
 - Isolated development: see the `AGENTS.md` snippet. The UI dev server needs `VITE_FLUX_TOKEN` (same as the engine's `FLUX_TOKEN`) and `VITE_KELEX_API` pointing at your test port. The engine needs `FLUX_ALLOWED_ORIGINS` for the Vite origin.
 - `?demo=1000` exercises windowing without an engine. Production builds need `VITE_FLUX_DEMO=1` for demo mode.
 - `scripts/perf/queue.mjs` and `scripts/perf/engine.mjs` reproduce the performance numbers.
-- The extension popup has only been tested through `desktop/test/extension-handoff.test.mjs`. Do not load it in the owner's browser profile; use a fresh profile.
+- The extension is tested in a scratch Chrome profile: `design/review/extension/tools/make-unpacked.sh <repo>` makes a copy with scratch ports, then `node design/review/extension/tools/verify.mjs <repo> only=all` reruns every check in about 3 minutes (no engine may be on 3401, 3402 or 3499). Stable Chrome ignores `--load-extension`; the tools load it with `Extensions.loadUnpacked` over DevTools. Never load it into the owner's browser profile.
+- Design review: run an isolated engine and Vite as in `AGENTS.md`; the directions switch sits at the bottom of the window. The local board's capture scripts and fixture (FFmpeg media, rate-limited files, a loopback tracker and seed) are described in `design/review/kelex-next/explore/README.md`.
 - `desktop/test/engine-lifecycle.test.mjs` needs a built app. Build to a scratch location and do not install it over `/Applications/FLUX Desktop.app`. Build test copies with their own identifier and name (`npx tauri build --bundles app --config '{"identifier":"com.flux.rctest","productName":"FLUX RC Test"}'`) so WebKit keeps their page data apart from the installed app's and Spotlight cannot confuse them. `--bundles app` skips the DMG step, which opens Finder windows. Use that build to click through the menu bar and Open, which have not been used in a running app yet.
 - A new menu item needs its id in `menu.rs` and `menuModel.ts` and a FLUX Command entry (or a case in `App.tsx`); `nativeMenu.test.ts` fails otherwise.
 - A new engine setting goes in `utils/settings.ts` (default, range, variables) and in `Config` in `frontend/src/downloads.ts`; `settings.test.mjs` shows how to test it against a synthetic state file. The page hides rows the connected engine does not report, so an older engine still works.

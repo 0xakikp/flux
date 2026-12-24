@@ -6,20 +6,46 @@ Open problems in FLUX 3.0 development builds, newest first. Each links to the au
 
 | Issue | Impact | Status |
 | --- | --- | --- |
-| Site passwords for video sites are stored unencrypted, in an owner-only file | Readable by anything running as your account | Planned: Keychain storage |
+| Site passwords are still in an owner-only plaintext file unless the app is built with `--features keychain`, which has not been tried on a real keychain | Readable by anything running as your account | Keychain path implemented and tested with stand-ins ([`design/CREDENTIAL_STORE.md`](design/CREDENTIAL_STORE.md)); owner trial on a separate macOS account pending |
+| Transfers that resume at startup can start before saved site logins have loaded | A resumed yt-dlp transfer may run without its login | Fix: make `downloadManager.ready` wait for `credentialStore.start()` |
 | Pairing trusts the engine that answers when the extension pairs | A program squatting on port 3001 while FLUX is closed could pose as FLUX during pairing | Pair while FLUX is open; allow only codes you started |
-| Download limits apply per transfer, and a change reaches a running transfer only when it is paused and resumed | With several transfers running, the total can exceed the limit. Settings, `flx limit` and the engine's reply say so | Planned (needs aria2 RPC) |
+| Download limits apply per transfer unless "Download limit applies to: All web downloads together" (`totalLimit`, off by default) is on. With it on, file and video downloads share one total and follow a change at once, but torrents only count toward it: each is still limited on its own, so several torrents together can exceed the total. Transfers through an HTTPS proxy or SOCKS4 are limited on their own (logged). With it off, a change reaches a running transfer only when it is paused and resumed | Settings, `flx limit` and the engine's reply say which applies | Web downloads: done ([`design/GLOBAL_BANDWIDTH.md`](design/GLOBAL_BANDWIDTH.md)). Torrents: planned (needs aria2 RPC) |
+| With the total limit off, a web download whose response is a torrent file is followed into BitTorrent by aria2, and its peer traffic does not use the job's proxy or Tor | A link that serves `application/x-bittorrent` starts a torrent that announces and accepts peers outside the chosen route. With the total on, such files are saved instead | Found 2026-12-24 in the review of the total limit. Open: pass `--follow-torrent=false --follow-metalink=false` for all web downloads (owner's call) |
+| Option folders (`flux-gate-*`, `flux-session-*`) stay in the temporary folder after the engine is killed (SIGKILL) | Gate logins are useless once the engine stops; session folders can hold cookies (from reading the code, not tested). Not swept at start, because every FLUX engine of the account shares that temporary folder | Open |
+| A network outage longer than about 15 s fails transfers: the engine retries 3 times (2, 4 and 8 s apart), then marks them failed, and nothing resumes them when the network returns | Each needs Retry, which resumes from the partial file. Setting retries to 10 covers about 3.5 minutes | Seen in the packaged app ([`verification/NATIVE_DESKTOP.md`](verification/NATIVE_DESKTOP.md)). Planned: retry network errors until the network returns |
+| A transfer that was running when FLUX quit comes back paused | The queue is restored, but downloads wait for Resume | Decide: resume at launch, or keep it as a setting |
+| When the disk fills, every running transfer fails with a write error; the engine does not check free space before starting or pause the queue when it runs out | Transfers fail one after another; each needs Retry once space is freed (the row now says the file could not be written) | Seen in a review run on 2026-12-24. Planned: pause the queue below a free-space floor and say why |
+| With the total limit on, a video that yt-dlp hands to FFmpeg carries that transfer's gate login on FFmpeg's command line | The login is visible in `ps` while it runs; it opens only the engine's loopback gate, for that one transfer | Accepted for now; see [`design/GLOBAL_BANDWIDTH.md`](design/GLOBAL_BANDWIDTH.md) |
 
 ## Desktop and interface
 
 | Issue | Impact | Status |
 | --- | --- | --- |
+| Three design directions (A, B, C) exist only in review builds; none is chosen | The release keeps the current design | Owner review: `design/review/kelex-next/explore/index.html` (local) |
+| The direction stylesheets (`explore/a.css`, `b.css`, `c.css`) define their own colour tokens with hex and rgb values instead of in `index.css` | Only in review builds; components still use tokens only | Owner ruling with the chosen direction: its tokens move into `index.css` |
+| In direction C the queue has no columns, so column choices do not apply there | Column customisation works in the current design, A and B only | Decide with the direction |
+| The macOS app menu, Dock and Cmd-Tab say "FLUX Desktop" (the bundle name) | Name differs from "About FLUX" | Owner decision: `CFBundleName` ([`verification/REBRAND.md`](verification/REBRAND.md)) |
+| DMG and Windows installer art exists but is not used by the build | Installers have the default look | Set `bundle.macOS.dmg` and `bundle.windows.nsis` images, then check a built DMG |
 | The download folder can be changed only at startup, with `FLUX_DOWNLOAD_DIR` | Settings shows the folder but cannot move it | Planned (the queue's state lives in that folder and would have to move with it) |
 | Media Studio preview paths assume `/` | Preview fails on Windows | Planned |
 | Not yet tried with VoiceOver | The semantics are checked in the DOM only | Planned |
-| The Content Security Policy and the narrower window permissions are only partly tried in the packaged app | A scratch build loaded its page and reached its engine (requests and the progress socket). Media, thumbnails, the title bar and menu events were checked only in Chrome; a missed source or permission would show as a blank image or video, or a title bar that does not drag | Planned (release candidate, by hand) |
-| The macOS menu bar and Open have not been used in the running app | They compile, and their rules are unit-tested; clicking through them waits for a scratch build that does not touch the installed app | Planned (release candidate) |
+| The Content Security Policy and the narrower window permissions are only partly tried in the packaged app | A scratch build loaded its page, reached its engine, and ran the menus, FLUX Command, dialogs and window controls under the policy. Media Studio playback, thumbnails and drops were not tried there; a missed source or permission would show as a blank image or video | Owner click-through ([`verification/NATIVE_DESKTOP.md`](verification/NATIVE_DESKTOP.md)) |
+| Parts of the packaged app need a person at the window | A scratch build verified the menu bar, window controls, minimise, an engine crash, sleep and relaunch. Not yet tried: Open, Show in Finder, Hide, Close Window, drag and drop from Finder and a browser, file pickers, Media Studio drop and playback, keyboard on rows, full screen once settled. 17 of 44 checks ([`verification/NATIVE_DESKTOP.md`](verification/NATIVE_DESKTOP.md)) | Owner click-through of a scratch build; the rerun scripts post real input |
+| The FLUX mark starts 3–4 px after the zoom button, and the traffic lights sit 1–1.5 px above the top bar's centre line | Tight, slightly uneven title bar | Planned (measured in [`verification/NATIVE_DESKTOP.md`](verification/NATIVE_DESKTOP.md)) |
+| File pickers offer every file type | The `accept` list is ignored by the WebView (wry) | Planned |
+| No system notifications, no tray or menu bar item | Completion is an in-app toast only | Not started |
+| The "New download" focus fix (link field, not Close) is in code but has not been run in the packaged app | ⌘N may still focus Close in the app | Check in the next scratch build |
 | "Download again" for a signed-in source cannot reuse the browser session | The repeat may be refused by the site | Planned |
+
+## Browser extension
+
+| Issue | Impact | Status |
+| --- | --- | --- |
+| FLUX Capture has no light theme | The popup and review window stay dark in light mode | With the chosen design direction |
+| Only clicks on file links are captured; typed, redirected or script-started downloads go to Chrome | Partial capture | Not planned yet (needs `chrome.downloads`) |
+| A failed transfer shows curl's raw message in the extension | Unclear failure reason (the app now explains it) | Open |
+| Chrome's cookie-permission dialog was not seen in automated testing | Consent prompt untested by hand | Manual check |
+| The extension ID is not fixed | `chrome://extensions` flags the unpacked extension; moving the folder changes its ID | Owner decision ([`design/EXTENSION_IDENTITY.md`](design/EXTENSION_IDENTITY.md)) |
 
 ## Platforms
 
@@ -34,6 +60,18 @@ The engine listens on loopback only, answers only requests addressed to this mac
 
 ## Fixed in 3.0 development
 
+- An independent review of the design directions (review builds only) found, and this branch fixed:
+  - Pulse joined readings across a pause in sampling and kept showing a rate while the engine was offline.
+  - The inspector offered Retry on failed conversions, which the engine refuses, and "Dock on the right" did nothing under 1000 px.
+  - In C, folding the inspected row's group left the list without a tab stop, the arrow keys stepped into folded rows, FLUX Command scrolled to the wrong place, the "just finished" mark never cleared, and a torrent with no peer report read "0 peers".
+- In the desktop app, FLUX Command opened with an empty list: WebKit collapsed its `flex: 1` list, which Chrome sized from its content. Found by the native check of a scratch build.
+- Debug builds of the desktop app (`npm run tauri dev`) ran on the owner's real home, engine token, port 3001 and download folder. They now run on a development profile of their own ([`INCIDENT_2026-12-24.md`](INCIDENT_2026-12-24.md)).
+- A file that could not be written (a full disk or a read-only folder) showed curl's or aria2's write error; the row now says so.
+- An independent review of the total-limit gate found it relayed later requests on a kept-alive plain-HTTP connection unchecked, let aria2 follow `ftp://` redirects around it, tunnelled plain HTTP through HTTP proxies with CONNECT (refused by proxies that allow CONNECT only to 443), accepted SOCKS fields over 255 bytes, let a silent proxy hold a slot, and did not stop at shutdown. All are fixed, with a test each that fails on the old build.
+- A transfer refused by its server showed curl's message ("curl: (7) Failed to connect…") in its row; it now says the server refused the connection. Torrent rows said "1 seeds".
+- In FLUX Capture, a selection or pasted list of several links became one broken download; the popup kept Kelex lavender on hover and focus; and turning off "Share site session" kept Chrome's cookies permission.
+- `flx creds set` no longer needs the password on the command line, and `--debug` no longer prints passwords or tokens.
+- Development runs could touch the owner's real FLUX data: importing engine modules loaded saved state at import time, and nothing stopped a run that used the real home. Services now start only from the engine's `start()`, `FLUX_ISOLATED=1` refuses real data folders, and every test file refuses the real home ([`INCIDENT_2026-12-24.md`](INCIDENT_2026-12-24.md)).
 - Every test run left a few temporary folders behind: a folder was removed before its engine stopped, and the engine saved its state into it on the way out. Engine tests now take folders from `backend/test/scratch.mjs`, which removes them after every engine in the file has stopped.
 - If the desktop app was killed or crashed while its engine still had log lines to write, the engine could stay running forever with its port closed, retrying the write to the app that was gone. Log lines are now written at once, and the engine exits.
 - Dead magnets and seeding torrents held queue slots indefinitely. A torrent that receives nothing for 10 minutes now stops with a clear message, and seeding no longer counts toward transfers at once.

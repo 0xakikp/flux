@@ -9,27 +9,34 @@
 | Area | State |
 |---|---|
 | Brand (FLUX) | Done: name, mark, icons, themes, About, docs. Existing KELEX installs, folders, variables and the CLI name keep working |
-| Security | Done for the high-risk findings: loopback boundary, token auth, engine proof, extension pairing, file confinement, durable state. Tools stop with the engine even when it is killed (macOS). Content Security Policy and minimal window permissions (the packaged app loads and reaches its engine; media and the title bar not yet tried in it). Open: Keychain passwords, extension ID, tool groups on Windows ([`SECURITY_REVIEW.md`](SECURITY_REVIEW.md)) |
-| Downloads workspace | Redesigned: one top bar, one toolbar, the queue, a bottom inspector, a status bar. No sidebar |
+| Security | Done for the high-risk findings: loopback boundary, token auth, engine proof, extension pairing, file confinement, durable state. Tools stop with the engine even when it is killed (macOS). Content Security Policy and minimal window permissions. Development runs cannot reach real FLUX data (`FLUX_ISOLATED=1`, a guard in every test file; [`INCIDENT_2026-12-24.md`](INCIDENT_2026-12-24.md)). Keychain passwords built behind `--features keychain` and tested with stand-ins only. Open: extension ID, tool groups on Windows ([`SECURITY_REVIEW.md`](SECURITY_REVIEW.md)) |
+| Downloads workspace | Current design unchanged: one top bar, one toolbar, the queue, a bottom inspector, a status bar. Three alternative directions (A Refined Precision, B Adaptive Workspace, C FLUX Flow) run in review builds only, waiting for the owner's choice (local board: `design/review/kelex-next/explore/index.html`) |
 | Performance | Queue windowing, memoized rows, batched updates; engine lists without speed histories and progress saved every 15 s. Measured in [`PERFORMANCE_REPORT.md`](PERFORMANCE_REPORT.md) |
 | Interface correctness | Audit bugs 1, 2, 4–7 and 9–17 fixed; 3 and 8 open |
 | Accessibility | Contrast, minimum text size, queue grid semantics, one tab stop, focus return, announcements and real tabs done. A VoiceOver pass is open (it needs the owner: it takes over speech and the keyboard) |
-| Programme features | FLUX Command (⌘K), the Settings workspace (⌘,) and drops on the window (FLUX Capture) done. Flow, deeper Lens and Pulse not started ([`FEATURE_MATRIX.md`](FEATURE_MATRIX.md)) |
-| Desktop integration | macOS menu bar and Open built, not yet used in the running app (a scratch build is ready for that). Notifications, tray and associations not started |
+| Programme features | FLUX Command (⌘K), the Settings workspace (⌘,) and drops on the window (FLUX Capture) done. An optional total download limit for web downloads (off by default; torrents not yet held to a share). Pulse and Flow exist only in the review directions; deeper Lens not started. 310 capabilities audited: 130 verified, 31 implemented but not verified, 66 partial, 72 missing, 11 deferred ([`FEATURE_MATRIX.md`](FEATURE_MATRIX.md)) |
+| Desktop integration | macOS menu bar and Open built. A scratch build verified 24 of 44 native checks: menus, window controls, minimise, engine crash, sleep, relaunch ([`verification/NATIVE_DESKTOP.md`](verification/NATIVE_DESKTOP.md)). Drag and drop, pickers, playback and Open need a person at the window. Debug builds run on a development profile of their own. Notifications, tray and associations not started |
+| Browser extension | FLUX Capture verified in a scratch Chrome against a scratch engine: 35 of 38 checks pass; not implemented: light theme, interception beyond link clicks. Three fixes ([`verification/EXTENSION.md`](verification/EXTENSION.md)) |
+| Rebrand | Verified end to end ([`verification/REBRAND.md`](verification/REBRAND.md)). Gaps: the bundle name "FLUX Desktop" in the app menu and Dock, unused DMG and installer art, no tray |
 | Platforms | macOS Apple silicon only. Windows and Linux never built |
 
 ## Verification
 
-83 automated tests pass, plus 2 in the desktop shell, and the desktop lifecycle test passes against a scratch build of the app ([`TEST_REPORT.md`](TEST_REPORT.md)). The extension popup has not been tried in a real browser.
+118 automated tests pass in a scratch home (`npm test`), plus 11 in the desktop shell with and without `--features keychain` ([`TEST_REPORT.md`](TEST_REPORT.md)). FLUX Capture was checked in a scratch Chrome profile. The design directions were captured against a scratch engine.
 
 ## Decisions waiting for the owner
 
-1. Review `feat/kelex-next` and decide when to merge it into `main`.
-2. Upload `brand/export/social-preview.png` as the repository's social preview (a GitHub setting, not done automatically).
-3. Developer ID signing and notarization need a paid Apple account.
-4. Whether to rename the local checkout folder. It changes the unpacked extension's ID, so a paired browser would need to pair again.
-5. Site passwords in the Keychain: migrating them reads and writes the login keychain, so it should be tried on a test account first.
-6. A fixed extension ID (`key` in the manifest) is permanent once browsers have paired with it.
+1. Choose a design direction (or parts of several) on the local board `design/review/kelex-next/explore/index.html`; nothing is consolidated until then.
+2. Review `feat/kelex-next` and decide when to merge it into `main`.
+3. Upload `brand/export/social-preview.png` as the repository's social preview (a GitHub setting, not done automatically).
+4. Developer ID signing and notarization need a paid Apple account.
+5. Whether to rename the local checkout folder. It changes the unpacked extension's ID, so a paired browser would need to pair again.
+6. Site passwords in the Keychain: built behind `--features keychain`; migrating reads and writes the login keychain, so try it on a separate macOS account first ([`design/CREDENTIAL_STORE.md`](design/CREDENTIAL_STORE.md)).
+7. A fixed extension ID (`key` in the manifest) is permanent once browsers have paired with it; decide store distribution first ([`design/EXTENSION_IDENTITY.md`](design/EXTENSION_IDENTITY.md)).
+8. The app menu, Dock and Cmd-Tab show "FLUX Desktop" (the bundle name); renaming the bundle is a naming decision ([`verification/REBRAND.md`](verification/REBRAND.md)).
+9. `npm run tauri dev` now always runs on a development profile (`desktop/.dev-profile`, port 3311) and refuses your real queue; use the installed app for your own downloads, or ask for an explicit opt-in.
+10. Whether a web link that serves a torrent may start a torrent. Today it does when the total limit is off, and its peers skip the job's proxy and Tor ([`KNOWN_ISSUES.md`](KNOWN_ISSUES.md)).
+11. Whether transfers that were running at quit resume at launch (today they come back paused), and how long a network outage may last before transfers fail (today about 15 s).
 
 ## Commits on this branch since `main`
 
@@ -37,6 +44,18 @@ See `git log main..feat/kelex-next`. The recent ones:
 
 | Commit | Change |
 |---|---|
+| `e091ef8` | Merge: native desktop verification of a scratch build; debug builds on a development profile; FLUX Command's list in WebKit; dialog focus |
+| `7c34c22` | Merge: the total limit's review findings closed (one request per connection, ftp redirects, torrents saved not followed, proxy requests, SOCKS lengths, handshake limit) |
+| `98e3788` | Fixes from an independent review of the directions: Pulse history and offline state, Retry only where possible, keyboard reach in C |
+| `5f74570` | A full disk or read-only folder is explained instead of showing curl's write error |
+| `dda2be4` | Docked panels stay clear of the list in narrow windows and in C; the Pulse fill fades |
+| `4f7fbd7` | Feature audit: every requested capability checked against the code |
+| `9322454` | Merge: FLUX Capture verified in a scratch Chrome; multi-link selections, colours and the cookie permission fixed |
+| `b816faf` | Merge: optional total download limit shared by web downloads (`totalLimit`, off by default; state version 4) |
+| `bbaae05` | Design directions A, B and C for review, behind a review-only switch; the current design is unchanged |
+| `741312f` | A refused connection is explained instead of showing curl's message |
+| `6f793c9` | Merge: credential store with a tested Keychain migration path; extension identity review; rebrand verification |
+| `891c53f` | Development runs can no longer reach real FLUX data (isolation incident) |
 | `a914c96` | `flx limit` and the engine describe the download limit as per transfer |
 | `746f605` | Hidden Media Studio re-renders measured; no change kept |
 | `c934cef` | Tests leave no scratch folders behind |
