@@ -238,9 +238,10 @@ export function StudioD({ studio: s, jobs, folder, active, shortLink, showJob }:
           }}
         />
         <div {...tabPanel(tabs, tool)} className="xds-panel">
-          <Inspector studio={s} source={source} tool={tool} folder={folder} />
+          <Inspector studio={s} source={source} tool={tool} />
         </div>
         <div className="xds-export">
+          <ExportSummary studio={s} source={source} tool={tool} folder={folder} />
           <button className="xds-primary" disabled={!s.valid || !!s.busy} onClick={() => void s.exportFile()}>
             {s.busy || (s.selected ? 'Export ' + s.selected.toUpperCase() : 'Export file')}
             <ArrowRight size={15} />
@@ -444,15 +445,13 @@ function CropBox({
   );
 }
 
-function Inspector({ studio: s, source, tool, folder }: { studio: Studio; source?: Source; tool: Tool; folder?: string }) {
+function Inspector({ studio: s, source, tool }: { studio: Studio; source?: Source; tool: Tool }) {
   const presets = presetsFor(source, s.formats, tool);
   const format = s.formats.find((f) => f.id === s.selected);
   const video = format?.type === 'video';
   const fixed = lossless.includes(s.selected);
   const framed = source ? framedSize(source, s.plan) : undefined;
   const sizes = source?.video && video && framed ? scaleOptions(framed.width, framed.height) : [];
-  const out = source ? outputSize(source, s.plan, format?.type) : undefined;
-  const trimmed = source ? isTrimmed(s.start, s.end, source.duration) : false;
   const length = s.clipOk ? Number(s.end) - Number(s.start) : 0;
   const qualityLabel = useId();
   return (
@@ -606,50 +605,62 @@ function Inspector({ studio: s, source, tool, folder }: { studio: Studio; source
           </label>
         )}
       </section>
-      {source && format && (
-        <section className="xds-section">
-          <h3>Export</h3>
-          <dl className="xds-summary">
-            {video && out && (
-              <div>
-                <dt>Video</dt>
-                <dd>
-                  {[format.video && encoderName(format.video), format.video && encoderSetting(format.video, s.quality, s.qualities), out.width + ' × ' + out.height]
-                    .filter(Boolean)
-                    .join(' · ')}
-                </dd>
-              </div>
-            )}
-            <div>
-              <dt>Audio</dt>
-              <dd>
-                {source.audio
-                  ? [format.audio && encoderName(format.audio), format.audio && encoderSetting(format.audio, s.quality, s.qualities)]
-                      .filter(Boolean)
-                      .join(' · ') || s.selected.toUpperCase()
-                  : 'None in the source'}
-              </dd>
-            </div>
-            <div>
-              <dt>Length</dt>
-              <dd>
-                {!s.clipOk
-                  ? 'Fix the selection'
-                  : trimmed || tool === 'Audio cutter'
-                    ? timecode(length) + ' · ' + timecode(Number(s.start)) + ' – ' + timecode(Number(s.end))
-                    : timecode(source.duration) + ' · whole file'}
-              </dd>
-            </div>
-            <div>
-              <dt>Saved in</dt>
-              <dd className="xds-path" title={folder ? folder + '/converted' : undefined}>
-                {folder ? shortPath(folder + '/converted') : 'Downloads / converted'}
-              </dd>
-            </div>
-          </dl>
-        </section>
-      )}
     </>
+  );
+}
+
+/**
+ * What Export will make, beside the button that makes it: it stays in view however far the
+ * settings above it scroll.
+ */
+function ExportSummary({ studio: s, source, tool, folder }: { studio: Studio; source?: Source; tool: Tool; folder?: string }) {
+  const format = s.formats.find((f) => f.id === s.selected);
+  if (!source || !format) return null;
+  const video = format.type === 'video';
+  const out = outputSize(source, s.plan, format.type);
+  const trimmed = isTrimmed(s.start, s.end, source.duration);
+  const length = s.clipOk ? Number(s.end) - Number(s.start) : 0;
+  return (
+    <section className="xds-will" aria-label="What the export makes">
+      <dl className="xds-summary">
+        {video && out && (
+          <div>
+            <dt>Video</dt>
+            <dd>
+              {[format.video && encoderName(format.video), format.video && encoderSetting(format.video, s.quality, s.qualities), out.width + ' × ' + out.height]
+                .filter(Boolean)
+                .join(' · ')}
+            </dd>
+          </div>
+        )}
+        <div>
+          <dt>Audio</dt>
+          <dd>
+            {source.audio
+              ? [format.audio && encoderName(format.audio), format.audio && encoderSetting(format.audio, s.quality, s.qualities)]
+                  .filter(Boolean)
+                  .join(' · ') || s.selected.toUpperCase()
+              : 'None in the source'}
+          </dd>
+        </div>
+        <div>
+          <dt>Length</dt>
+          <dd>
+            {!s.clipOk
+              ? 'Fix the selection'
+              : trimmed || tool === 'Audio cutter'
+                ? timecode(length) + ' · ' + timecode(Number(s.start)) + ' – ' + timecode(Number(s.end))
+                : timecode(source.duration) + ' · whole file'}
+          </dd>
+        </div>
+        <div>
+          <dt>Saved in</dt>
+          <dd className="xds-path" title={folder ? folder + '/converted' : undefined}>
+            {folder ? shortPath(folder + '/converted') : 'Downloads / converted'}
+          </dd>
+        </div>
+      </dl>
+    </section>
   );
 }
 
