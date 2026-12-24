@@ -2,8 +2,8 @@
 // transfer that loses its source twice continues its segments and the file matches; a transfer
 // over a SOCKS route (how Tor is reached) that loses the route waits, never goes around it, and
 // continues its partial file through it. Random data, so a segment written at the wrong place
-// cannot match by chance. Loopback fixtures only; every engine gets a temporary HOME. The largest
-// file is 48 MiB, the least that aria2 splits into more than one segment.
+// cannot match by chance. Loopback fixtures only; every engine gets a temporary HOME. Files stay
+// small: high-throughput mode lets aria2 split an 8 MiB file into 1 MiB segments.
 import './isolation-guard.mjs';
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
@@ -150,6 +150,7 @@ async function startEngine(t, vars) {
     return { status: res.status, body: await res.json() };
   };
   return {
+    call,
     job: async (id) => (await call('/downloads/' + id)).body,
     logs: async (id) => (await call('/downloads/' + id + '/logs')).body.logs.join('\n'),
     add: async (input) => {
@@ -173,11 +174,12 @@ const waiting = (engine, id, message) =>
   until(() => engine.job(id), (j) => j.waiting === 'network' && j.status === 'queued', message, 30000);
 
 test('a segmented transfer that loses its source twice continues its segments and the file is whole', async (t) => {
-  const data = randomBytes(48 * MiB);
-  const file = source(data, 3 * MiB);
+  const data = randomBytes(8 * MiB);
+  const file = source(data, 160 * KiB);
   const server = await restartable(t, file.create);
   const { home, downloads } = await scratch();
   const engine = await startEngine(t, { HOME: home, DOWNLOAD_DIR: downloads, FLUX_MAX_RETRIES: '0' });
+  assert.equal((await engine.call('/system/settings', 'POST', { highThroughput: true })).status, 200);
   const job = await engine.add({ url: `http://127.0.0.1:${server.port}/dataset.bin` });
 
   for (const share of [0.3, 0.65]) {
