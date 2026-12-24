@@ -880,6 +880,7 @@ function App() {
         workspace,
         theme,
         density: densityOf(layout),
+        presentation,
         graphs: layout.graphsOpen,
         pane: layout.paneOpen,
         transfers: jobs.length,
