@@ -2,8 +2,9 @@ import { useId, useState } from 'react';
 import { TabList } from './Tabs';
 import { tabPanel } from './tabModel';
 import { ChevronUp, ChevronDown, PanelsTopLeft, RotateCcw } from 'lucide-react';
-import { Modal } from './Dialogs';
+import { Modal } from './Modal';
 import { isTauri } from './api';
+import { useShownDirection } from './explore/direction';
 import { themes, type Theme } from './theme';
 import {
   chartNames,
@@ -141,8 +142,17 @@ export function LayoutDialog({
 }) {
   const [tab, setTab] = useState<(typeof layoutTabs)[number]>('Appearance');
   const tabs = useId();
+  // Direction D (design review): the sections become a column beside the options, as in Settings.
+  const d = useShownDirection() === 'd';
   return (
-    <Modal title="Appearance and layout" icon={<PanelsTopLeft size={18} />} onClose={close} dismissable>
+    <Modal
+      title="Appearance and layout"
+      icon={<PanelsTopLeft size={18} />}
+      onClose={close}
+      dismissable
+      className={d ? 'xd-dialog xd-layout' : undefined}
+      subtitle={d ? 'Changes apply as you make them and are kept on this device.' : undefined}
+    >
       <TabList
         id={tabs}
         className="layout-tabs"
@@ -150,6 +160,7 @@ export function LayoutDialog({
         tabs={layoutTabs}
         selected={tab}
         select={setTab}
+        vertical={d}
       />
       <div {...tabPanel(tabs, tab)} className="layout-options">
         {tab === 'Appearance' && (

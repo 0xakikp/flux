@@ -1,0 +1,882 @@
+/* Direction D · dialogs (explore/NewDownloadD.tsx, explore/DialogsD.tsx, and D's classes on the
+   Layout dialog). Review builds only: loaded through explore.css, and every rule is scoped to
+   [data-direction='d'] or to D-only classes. The frame keeps its behaviour (Modal.tsx); D changes
+   its surface (no outline, a softer radius, the footer on the chrome without a rule), drops the
+   coloured icon tile for a title with a line of context, and uses ink and pills for controls. */
+
+/* ── The frame ── */
+/* Items inside a dialog sit one step above the dialog's own surface, in every theme. */
+[data-direction='d'] :is(.modal, .palette) {
+  --xn-surface: color-mix(in srgb, var(--text) 4.5%, var(--raised));
+  --xn-surface-hover: color-mix(in srgb, var(--text) 7.5%, var(--raised));
+}
+[data-direction='d'] .modal {
+  padding: 22px 24px 20px;
+  border: 0;
+  border-radius: 16px;
+  box-shadow:
+    var(--shadow-modal),
+    0 0 0 1px var(--line);
+}
+[data-direction='d'] .modal header {
+  align-items: flex-start;
+  margin-bottom: 18px;
+}
+[data-direction='d'] .modal .dialog-icon {
+  display: none;
+}
+[data-direction='d'] .modal h2 {
+  font-size: 16px;
+  font-weight: 600;
+  letter-spacing: -0.015em;
+  line-height: 1.3;
+}
+[data-direction='d'] .modal .dialog-title {
+  flex: 1;
+  min-width: 0;
+}
+[data-direction='d'] .modal .dialog-title p {
+  margin-top: 3px;
+  font-size: 12.5px;
+  line-height: 1.45;
+  color: var(--muted);
+  overflow-wrap: anywhere;
+}
+[data-direction='d'] .modal .close {
+  flex: none;
+  width: 28px;
+  height: 28px;
+  margin: -3px -6px 0 auto;
+  border-radius: 50%;
+}
+[data-direction='d'] .modal footer {
+  align-items: center;
+  margin: 22px -24px -20px;
+  padding: 14px 24px;
+  border-top: 0;
+  border-radius: 0 0 16px 16px;
+}
+[data-direction='d'] :is(.modal, .xs-page) .btn:not(.small) {
+  min-height: 32px;
+  padding: 0 16px;
+  border: 0;
+  border-radius: var(--xd-pill);
+  font-size: 13px;
+  font-weight: 500;
+}
+[data-direction='d'] .modal .btn:not(.primary, .destructive) {
+  background: var(--hover);
+}
+[data-direction='d'] .modal .btn:not(.primary, .destructive):not(:disabled):hover {
+  background: var(--active);
+}
+[data-direction='d'] .modal .btn.small {
+  border: 0;
+  border-radius: var(--xd-pill);
+}
+[data-direction='d'] .modal :is(textarea, select, input:not([type='checkbox'], [type='radio'], [type='range'])) {
+  border-radius: 8px;
+}
+[data-direction='d'] .modal :is(textarea, select, input:not([type='checkbox'], [type='radio'], [type='range'])):focus {
+  border-color: var(--ink);
+  box-shadow: 0 0 0 3px var(--ink-soft);
+}
+[data-direction='d'] .modal .text-action {
+  color: var(--text);
+  text-decoration: underline;
+  text-decoration-color: var(--line-strong);
+  text-underline-offset: 3px;
+}
+[data-direction='d'] .modal input[type='range'] {
+  accent-color: var(--ink);
+}
+
+/* On and off in D is a switch: the same checkbox, drawn as a pill with a knob. */
+[data-direction='d'] :is(.modal, .xs-page) input[type='checkbox'] {
+  width: 32px;
+  height: 18px;
+  border: 1px solid var(--control-line);
+  border-radius: var(--xd-pill);
+  background: radial-gradient(circle closest-side, var(--text-2) 82%, transparent 92%) left 2px center / 12px 12px
+    no-repeat var(--hover);
+  transition:
+    background-color var(--m-change) var(--m-standard),
+    border-color var(--m-change) var(--m-standard);
+}
+[data-direction='d'] :is(.modal, .xs-page) input[type='checkbox']:checked {
+  border-color: var(--ink);
+  background: radial-gradient(circle closest-side, var(--bg) 82%, transparent 92%) right 2px center / 12px 12px
+    no-repeat var(--ink);
+}
+[data-direction='d'] :is(.modal, .xs-page) input[type='checkbox']:focus-visible {
+  outline: 2px solid var(--ink);
+  outline-offset: 2px;
+}
+[data-direction='d'] .modal .theme-choice,
+[data-direction='d'] .modal .theme-choice[aria-checked='true'] {
+  border: 0;
+  border-radius: var(--xd-radius);
+  background: var(--xn-surface);
+}
+[data-direction='d'] .modal .theme-choice:hover {
+  background: var(--xn-surface-hover);
+}
+[data-direction='d'] .modal .theme-choice[aria-checked='true'] {
+  box-shadow: inset 0 0 0 1.5px var(--ink);
+}
+/* Small uppercase labels, as in the sidebar and Flow's groups. */
+.xn-label,
+.xr-files legend,
+.xt-label,
+.xa-label,
+[data-direction='d'] .modal .connected h3 {
+  font-size: 11px;
+  font-weight: 500;
+  letter-spacing: 0.08em;
+  text-transform: uppercase;
+  color: var(--muted);
+}
+
+/* ── New download: three stages, a label column beside each. ── */
+[data-direction='d'] .xd-new {
+  width: min(600px, calc(100% - 30px));
+}
+.xn-stage {
+  display: grid;
+  grid-template-columns: 76px minmax(0, 1fr);
+  column-gap: 16px;
+  padding: 10px 0;
+}
+.xn-label {
+  padding-top: 10px;
+}
+.xn-body {
+  min-width: 0;
+}
+[data-direction='d'] .xd-new textarea.xn-field {
+  min-height: 78px;
+  padding: 10px 12px;
+  border-radius: var(--xd-radius);
+  line-height: 1.55;
+}
+[data-direction='d'] .xd-new textarea.xn-field.over,
+.xn-drop.over {
+  border-color: var(--ink);
+  box-shadow: 0 0 0 3px var(--ink-soft);
+}
+.xn-drop {
+  display: grid;
+  justify-items: center;
+  gap: 8px;
+  padding: 18px 16px 16px;
+  border: 1px dashed var(--control-line);
+  border-radius: var(--xd-radius);
+  color: var(--muted);
+  font-size: 12.5px;
+  text-align: center;
+}
+.xn-drop-actions {
+  display: flex;
+  align-items: center;
+  gap: 14px;
+  margin-top: 2px;
+}
+.xn-hint {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  margin-top: 7px;
+  font-size: 12px;
+  color: var(--muted);
+}
+.xn-text-btn {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  padding: 2px 0;
+  color: var(--text);
+  font-size: 12px;
+  font-weight: 500;
+  white-space: nowrap;
+  text-decoration: underline;
+  text-decoration-color: var(--line-strong);
+  text-underline-offset: 3px;
+}
+.xn-text-btn:hover {
+  text-decoration-color: currentColor;
+}
+.xn-text-btn svg {
+  color: var(--muted);
+}
+.xn-quiet {
+  padding-top: 9px;
+  font-size: 12.5px;
+  line-height: 1.5;
+  color: var(--muted);
+}
+/* What the engine found: the item about to be added carries D's lane. */
+.xn-found {
+  position: relative;
+  display: grid;
+  gap: 3px;
+  padding: 10px 14px 10px 16px;
+  border-radius: var(--xd-radius);
+  background: var(--xn-surface);
+  animation: x-fade-in var(--m-change) var(--m-enter);
+}
+.xn-found::before {
+  content: '';
+  position: absolute;
+  left: 0;
+  top: 10px;
+  bottom: 10px;
+  width: 2px;
+  border-radius: 0 2px 2px 0;
+  background: var(--ink);
+}
+.xn-found.reading::before {
+  background: var(--line-strong);
+}
+.xn-found strong {
+  font-size: 13.5px;
+  font-weight: 500;
+  line-height: 1.35;
+  overflow-wrap: anywhere;
+}
+.xn-found strong.xn-link {
+  overflow: hidden;
+  font-weight: 450;
+  color: var(--text-2);
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.xn-found small {
+  font-size: 12px;
+  color: var(--muted);
+}
+.xn-unread {
+  display: grid;
+  justify-items: start;
+  gap: 4px;
+  padding: 10px 14px;
+  border-radius: var(--xd-radius);
+  background: color-mix(in srgb, var(--xd-wait) 9%, transparent);
+  font-size: 12.5px;
+  line-height: 1.5;
+  color: var(--text-2);
+}
+.xn-unread strong {
+  color: var(--text);
+  font-weight: 600;
+}
+.xn-unread .xn-text-btn {
+  margin-top: 2px;
+}
+.xn-links-head {
+  display: flex;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: 12px;
+  padding-top: 8px;
+}
+.xn-links-head strong {
+  font-size: 13px;
+  font-weight: 500;
+}
+.xn-links ul {
+  display: grid;
+  gap: 2px;
+  margin: 8px 0 0;
+  padding: 0;
+  list-style: none;
+}
+.xn-links li {
+  display: flex;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: 12px;
+  padding: 7px 12px;
+  border-radius: 8px;
+  background: var(--xn-surface);
+  font-size: 12.5px;
+}
+.xn-links li span {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.xn-links li small {
+  flex: none;
+  font-size: 12px;
+  color: var(--muted);
+}
+.xn-links li.invalid small,
+.xn-note-error {
+  color: var(--xd-fail);
+}
+.xn-links li.more {
+  background: none;
+  color: var(--muted);
+}
+.xn-note-error {
+  margin-top: 8px;
+  font-size: 12px;
+}
+.xn-options {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 10px 14px;
+}
+[data-direction='d'] .modal label.xn-option {
+  display: grid;
+  gap: 5px;
+  margin: 0;
+  font-size: 12px;
+  font-weight: 450;
+  color: var(--muted);
+}
+.xn-switch {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  height: 36px;
+  font-size: 13px;
+  color: var(--text);
+}
+.xn-switch small {
+  margin-left: auto;
+  font-size: 12px;
+  color: var(--muted);
+}
+.xn-switch small.on {
+  color: var(--xd-done);
+}
+.xn-route-note {
+  align-self: end;
+  padding-bottom: 9px;
+  font-size: 12px;
+  line-height: 1.45;
+  color: var(--muted);
+}
+.xd-new .xn-stage .form-error {
+  margin: 10px 0 0;
+}
+.xn-keys {
+  margin-right: auto;
+  font-size: 12px;
+  color: var(--muted);
+}
+
+/* ── Remove: what it acts on, then the choice about files as two options. ── */
+[data-direction='d'] .xd-remove {
+  width: min(500px, calc(100% - 30px));
+}
+.xr-list {
+  display: grid;
+  gap: 2px;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+.xr-list li {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto;
+  align-items: baseline;
+  gap: 16px;
+  padding: 9px 12px;
+  border-radius: 8px;
+  background: var(--xn-surface);
+}
+.xr-name {
+  overflow: hidden;
+  font-size: 13px;
+  font-weight: 500;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.xr-note {
+  font-size: 12px;
+  font-variant-numeric: tabular-nums;
+  color: var(--muted);
+  white-space: nowrap;
+}
+.xr-list li.xr-more {
+  display: block;
+  background: none;
+  font-size: 12px;
+  color: var(--muted);
+}
+.xr-stop {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  margin-top: 12px;
+  font-size: 12.5px;
+  color: var(--text-2);
+}
+.xr-stop i {
+  width: 6px;
+  height: 6px;
+  border-radius: 50%;
+  background: var(--xd-wait);
+}
+.xr-files {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 8px;
+  margin: 18px 0 0;
+  padding: 0;
+  border: 0;
+  min-width: 0;
+}
+.xr-files legend {
+  padding: 0 0 8px;
+}
+[data-direction='d'] .modal .xr-files label {
+  display: flex;
+  flex-direction: row;
+  align-items: flex-start;
+  gap: 10px;
+  margin: 0;
+  padding: 12px;
+  border-radius: var(--xd-radius);
+  background: var(--xn-surface);
+  color: var(--text);
+  cursor: pointer;
+}
+[data-direction='d'] .modal .xr-files label:hover {
+  background: var(--xn-surface-hover);
+}
+[data-direction='d'] .modal .xr-files label.chosen {
+  box-shadow: inset 0 0 0 1.5px var(--ink);
+}
+[data-direction='d'] .modal .xr-files label.chosen.danger {
+  box-shadow: inset 0 0 0 1.5px var(--xd-fail);
+}
+.xr-files label > span {
+  display: grid;
+  gap: 3px;
+}
+.xr-files strong {
+  font-size: 13px;
+  font-weight: 500;
+}
+.xr-files small {
+  font-size: 12px;
+  font-weight: 400;
+  line-height: 1.45;
+  color: var(--muted);
+}
+[data-direction='d'] .modal .xr-files input[type='radio'] {
+  appearance: none;
+  flex: none;
+  width: 16px;
+  height: 16px;
+  margin: 1px 0 0;
+  border: 1.5px solid var(--control-line);
+  border-radius: 50%;
+  background: transparent;
+}
+[data-direction='d'] .modal .xr-files input[type='radio']:checked {
+  border: 5px solid var(--ink);
+}
+[data-direction='d'] .modal .xr-files .danger input[type='radio']:checked {
+  border-color: var(--xd-fail);
+}
+[data-direction='d'] .modal .xr-files input[type='radio']:focus-visible {
+  outline: 2px solid var(--ink);
+  outline-offset: 2px;
+}
+
+/* ── Torrent limits: each limit with its unit, quick choices and what it means. ── */
+[data-direction='d'] .xd-limits {
+  width: min(500px, calc(100% - 30px));
+}
+.xt-limit + .xt-limit {
+  margin-top: 18px;
+}
+[data-direction='d'] .modal label.xt-label {
+  display: block;
+  margin: 0 0 8px;
+  font-size: 11px;
+  font-weight: 500;
+  color: var(--muted);
+}
+.xt-field {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 10px;
+}
+.xt-input {
+  position: relative;
+  display: flex;
+  align-items: center;
+  flex: 1 1 170px;
+}
+[data-direction='d'] .modal .xt-input input {
+  padding-right: 56px;
+  font-variant-numeric: tabular-nums;
+}
+.xt-input > span {
+  position: absolute;
+  right: 12px;
+  font-size: 12px;
+  color: var(--muted);
+  pointer-events: none;
+}
+.xt-presets {
+  display: inline-flex;
+  padding: 2px;
+  border-radius: var(--xd-pill);
+  background: var(--hover);
+}
+.xt-presets button {
+  height: 28px;
+  padding: 0 12px;
+  border-radius: var(--xd-pill);
+  color: var(--muted);
+  font-size: 12.5px;
+  font-weight: 500;
+  white-space: nowrap;
+}
+.xt-presets button:hover {
+  color: var(--text);
+}
+.xt-presets button[aria-pressed='true'] {
+  background: var(--active);
+  color: var(--text);
+}
+[data-direction='d'][data-theme='light'] .xt-presets button[aria-pressed='true'] {
+  background: var(--bg);
+  box-shadow: 0 1px 2px rgb(0 0 0 / 0.08);
+}
+.xt-meaning {
+  margin-top: 6px;
+  font-size: 12px;
+  font-variant-numeric: tabular-nums;
+  color: var(--muted);
+}
+.xt-meaning.invalid {
+  color: var(--xd-fail);
+}
+.xt-when {
+  margin-top: 20px;
+  padding: 10px 14px;
+  border-radius: var(--xd-radius);
+  background: var(--xn-surface);
+  font-size: 12.5px;
+  line-height: 1.5;
+  color: var(--text-2);
+}
+
+/* ── About: the mark and version, then each component's reading from the engine. ── */
+[data-direction='d'] .xd-about {
+  width: min(460px, calc(100% - 30px));
+}
+.xa-lockup {
+  display: grid;
+  grid-template-columns: auto minmax(0, 1fr) auto;
+  align-items: center;
+  gap: 14px;
+  padding: 2px 0 22px;
+  color: var(--text);
+}
+.xa-lockup .flux-wordmark {
+  fill: var(--text);
+}
+.xa-lockup p {
+  margin-top: 4px;
+  font-size: 12.5px;
+  color: var(--muted);
+}
+.xa-version {
+  display: grid;
+  justify-items: end;
+  gap: 2px;
+  font-size: 15px;
+  font-weight: 500;
+  font-variant-numeric: tabular-nums;
+}
+.xa-version small {
+  font-size: 11px;
+  font-weight: 500;
+  letter-spacing: 0.08em;
+  text-transform: uppercase;
+  color: var(--muted);
+}
+.xa-label {
+  padding: 0 12px 6px;
+}
+.xa-components {
+  display: grid;
+  gap: 2px;
+  margin: 0;
+}
+.xa-components div {
+  display: flex;
+  justify-content: space-between;
+  gap: 16px;
+  padding: 8px 12px;
+  border-radius: 8px;
+}
+.xa-components div:nth-child(odd) {
+  background: var(--xn-surface);
+}
+.xa-components dt {
+  color: var(--muted);
+}
+.xa-components dd {
+  margin: 0;
+  min-width: 0;
+  color: var(--text);
+  font-variant-numeric: tabular-nums;
+  text-align: right;
+  overflow-wrap: anywhere;
+}
+.xa-components dd.missing {
+  color: var(--xd-wait);
+}
+.xa-unavailable {
+  padding: 0 12px;
+  font-size: 12.5px;
+  color: var(--muted);
+}
+.xa-links {
+  display: flex;
+  gap: 6px;
+  margin-right: auto;
+  font-size: 12px;
+  color: var(--muted);
+}
+.xa-links a {
+  color: var(--text);
+  text-decoration: underline;
+  text-decoration-color: var(--line-strong);
+  text-underline-offset: 3px;
+}
+.xa-copied {
+  font-size: 12px;
+  color: var(--xd-done);
+}
+
+/* ── Appearance and layout: the sections in a column beside the options, as in Settings. ── */
+[data-direction='d'] .xd-layout[open] {
+  display: grid;
+  grid-template-columns: 168px minmax(0, 1fr);
+  grid-template-rows: auto minmax(0, 1fr) auto;
+  column-gap: 22px;
+  width: min(720px, calc(100% - 30px));
+  height: min(560px, 88vh);
+  padding: 22px 24px 0;
+}
+[data-direction='d'] .xd-layout header {
+  grid-column: 1 / -1;
+}
+[data-direction='d'] .xd-layout .layout-tabs {
+  grid-column: 1;
+  grid-row: 2;
+  flex-direction: column;
+  flex-wrap: nowrap;
+  align-self: start;
+  gap: 2px;
+  padding: 0;
+  border-bottom: 0;
+}
+[data-direction='d'] .xd-layout .layout-tabs button {
+  position: relative;
+  height: 32px;
+  padding: 0 12px;
+  border-radius: 8px;
+  color: var(--text-2);
+  font-size: 13px;
+  text-align: left;
+}
+[data-direction='d'] .xd-layout .layout-tabs button:hover {
+  background: var(--hover);
+}
+[data-direction='d'] .xd-layout .layout-tabs button[aria-selected='true'] {
+  background: var(--xn-surface-hover);
+  color: var(--text);
+  font-weight: 500;
+}
+[data-direction='d'] .xd-layout .layout-tabs button[aria-selected='true']::before {
+  content: '';
+  position: absolute;
+  left: 0;
+  top: 8px;
+  bottom: 8px;
+  width: 2px;
+  border-radius: 0 2px 2px 0;
+  background: var(--ink);
+}
+[data-direction='d'] .xd-layout .layout-options {
+  grid-column: 2;
+  grid-row: 2;
+  align-content: start;
+  gap: 14px;
+  min-height: 0;
+  overflow: auto;
+  padding: 2px 4px 18px 0;
+  scrollbar-width: thin;
+}
+[data-direction='d'] .xd-layout .layout-options label {
+  font-size: 13px;
+}
+[data-direction='d'] .xd-layout .layout-order li {
+  min-height: 36px;
+  padding: 0 4px 0 10px;
+  border-bottom: 0;
+  border-radius: 8px;
+}
+[data-direction='d'] .xd-layout .layout-order li:hover {
+  background: var(--hover);
+}
+[data-direction='d'] .xd-layout .layout-order label,
+[data-direction='d'] .xd-layout .layout-check {
+  gap: 12px;
+}
+[data-direction='d'] .xd-layout .layout-slider output {
+  font-size: 12px;
+}
+[data-direction='d'] .xd-layout .layout-actions {
+  grid-column: 1 / -1;
+  margin: 0 -24px;
+  padding: 14px 24px;
+  border-top: 0;
+  border-radius: 0 0 16px 16px;
+  background: var(--chrome);
+}
+
+/* ── Browser extension: the steps as a numbered sequence joined by a lane. ── */
+[data-direction='d'] .install-steps {
+  margin: 16px 0 4px;
+  padding: 0;
+  list-style: none;
+  counter-reset: step;
+}
+[data-direction='d'] .install-steps li {
+  position: relative;
+  margin: 0;
+  padding: 1px 0 16px 36px;
+  counter-increment: step;
+}
+[data-direction='d'] .install-steps li::before {
+  content: counter(step);
+  position: absolute;
+  left: 0;
+  top: 0;
+  display: grid;
+  place-items: center;
+  width: 22px;
+  height: 22px;
+  border-radius: 50%;
+  background: var(--hover);
+  color: var(--text);
+  font-size: 12px;
+  font-weight: 600;
+  font-variant-numeric: tabular-nums;
+}
+[data-direction='d'] .install-steps li:not(:last-child)::after {
+  content: '';
+  position: absolute;
+  left: 10px;
+  top: 27px;
+  bottom: 3px;
+  width: 2px;
+  border-radius: 1px;
+  background: var(--line);
+}
+[data-direction='d'] .modal .connected {
+  margin-top: 8px;
+  padding-top: 0;
+  border-top: 0;
+}
+[data-direction='d'] .modal .connected h3 {
+  margin-bottom: 4px;
+}
+[data-direction='d'] .pair-code {
+  border: 0;
+  border-radius: 12px;
+  background: var(--xn-surface);
+}
+
+/* ── FLUX Command: the same list, in D's surface, with the lane on the current command. ── */
+[data-direction='d'] .palette {
+  border: 0;
+  border-radius: 16px;
+  box-shadow:
+    var(--shadow-modal),
+    0 0 0 1px var(--line);
+}
+[data-direction='d'] .palette-input {
+  margin: 10px 10px 2px;
+  padding: 0 14px;
+  border-bottom: 0;
+  border-radius: var(--xd-pill);
+  background: var(--hover);
+}
+[data-direction='d'] .palette-input input {
+  height: 40px;
+  font-size: 14px;
+}
+[data-direction='d'] .palette-list {
+  padding: 2px 10px 10px;
+}
+[data-direction='d'] .palette-group {
+  padding: 12px 12px 4px;
+  font-size: 11px;
+  font-weight: 500;
+  letter-spacing: 0.08em;
+  text-transform: uppercase;
+}
+[data-direction='d'] .palette-option {
+  position: relative;
+  height: 34px;
+  padding: 0 12px;
+  border-radius: 8px;
+}
+[data-direction='d'] .palette-option[aria-selected='true'] {
+  background: var(--xn-surface-hover);
+}
+[data-direction='d'] .palette-option[aria-selected='true']::before {
+  content: '';
+  position: absolute;
+  left: 0;
+  top: 9px;
+  bottom: 9px;
+  width: 2px;
+  border-radius: 0 2px 2px 0;
+  background: var(--ink);
+}
+[data-direction='d'] .palette-option[aria-selected='true'] .palette-icon,
+[data-direction='d'] .palette-check {
+  color: var(--text);
+}
+[data-direction='d'] .palette-hint {
+  font-size: 12px;
+}
+[data-direction='d'] .palette-footer {
+  border-top: 0;
+  padding: 10px 20px;
+}
+[data-direction='d'] .palette-footer kbd {
+  border: 0;
+  background: var(--hover);
+  color: var(--text-2);
+}
+
+@media (max-width: 560px) {
+  .xn-stage {
+    grid-template-columns: minmax(0, 1fr);
+    row-gap: 6px;
+  }
+  .xn-label {
+    padding-top: 0;
+  }
+  .xr-files {
+    grid-template-columns: minmax(0, 1fr);
+  }
+}

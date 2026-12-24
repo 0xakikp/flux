@@ -5,7 +5,7 @@
 ## State
 
 - Branch `feat/kelex-next`, pushed. `main` is untouched at `359679e`; only the owner merges.
-- 143 automated tests pass (`npm test`, which runs in a scratch home; counted on the Direction D Media Studio branch), 15 in the desktop shell (`cargo test --offline`, with and without `--features keychain`). Interface typecheck, lint and build are clean.
+- 185 automated tests pass (`npm test`, which runs in a scratch home), 15 in the desktop shell (`cargo test --offline`, with and without `--features keychain`). Interface typecheck, lint and build are clean.
 - Three design directions wait for the owner's choice. Nothing is released.
 
 ## What this session did (2026-12-24, second pass)
@@ -21,12 +21,16 @@
 
 ## Direction D · Media Studio (review only)
 
-Built on `3b45c5b` in its own branch (`worktree-agent-a9e50f9a0534120c3`), not yet merged into `feat/kelex-next`.
+Built in its own branch and merged into `feat/kelex-next` (`cb99993`).
 
 - **One state, two layouts.** `frontend/src/useStudio.ts` holds everything the Studio knew (source, tool, format, quality, crop, trim, scale, busy, errors); `frontend/src/studioModel.ts` holds the pure rules (crop maths matching the engine, export body, presets, labels), tested in `frontend/test/studio-model.test.ts`. `MediaStudio.tsx` renders the shipped layout or, when `direction === 'd'`, `explore/StudioD.tsx` (lazily, and only in review builds: the release bundle does not contain it). The shipped layout sends exactly the same export body as before (a test checks it).
 - **D's editor:** an adaptive preview (playable video, or engine frames), a timeline with a ruler, a filmstrip from the engine's frame route, the real waveform, trim handles that are the cutter's start and end, a playhead, Play selection, Start/End here. Crop box with move and corner drags, ratios, zoom and position. Inspector with the applicable tools, contextual presets (each a real format, quality and size), Output (format, quality, size), an export summary (encoder, CRF or bitrate, output size, length, folder) and the export queue from the engine's `convert` jobs with progress, Stop, Show in Downloads and Open as source. In D, the trim also applies to video exports and Size sends `resolution`; both are options the engine already had.
 - **Engine additions** (`backend/test/studio-media.test.mjs`): `GET /convert/source/:id/waveform?points=16–4000` (peak and rms per bucket from one FFmpeg decode per source to 8 kHz PCM, argument array, 120 s limit that says so when reached, aborted when the engine closes); `width` on the frame route (64–960); more metadata from ffprobe (size, container, bit rate, frame rate, sample rate, channels); the quality table in `GET /convert/formats`; and cancelling a conversion now stops FFmpeg and removes the partial output.
 - Captures (local, git-ignored): `design/review/kelex-next/d/studio/`.
+
+## Direction D: Settings and dialogs (2026-12-24)
+
+D, the Adaptive Flow review candidate, now has its own Settings and dialogs: Settings as section navigation beside the section, with groups, folding explanations, search and named environment variables; New download as three stages (links, what the engine found, options); Remove, Torrent limits, Layout and About rebuilt. They render only in D, in review builds; the release build's CSS is byte-identical to `7205ba1`, and the current design's Settings and dialogs render the same DOM as before (20 screens compared). [`design/DIRECTION_D.md`](design/DIRECTION_D.md#settings-and-dialogs) describes each screen. Shared logic moved out of the components so both designs use it: `settingRows.tsx` (rows and saving), `useAddDownload.ts` (New download's state), `Modal.tsx`, `TabList`'s `vertical`. Captures beside the current design: `design/review/kelex-next/d/settings/` (local, git-ignored, with `captions.json`).
 
 ## Earlier work on this branch
 

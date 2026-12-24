@@ -2,7 +2,7 @@
 // real engine data. Nothing here changes the shipped design. Review builds only (the dev server,
 // or a build with VITE_FLUX_REVIEW=1); everywhere else the current design is fixed.
 // The choice lives under its own storage key and never touches workspace layout preferences.
-import { useEffect, useState } from 'react';
+import { createContext, useContext, useEffect, useState } from 'react';
 import { densityOf, type Layout } from '../layout-model';
 
 export type Direction = 'baseline' | 'a' | 'b' | 'c' | 'd';
@@ -43,6 +43,14 @@ function initial(): Direction {
   }
   return isDirection(built) ? built : 'baseline';
 }
+
+/**
+ * The direction on screen, for components that App.tsx does not branch on itself (Settings and
+ * the dialogs). Provided once in App.tsx; outside it, and in every release build, 'baseline'.
+ */
+export const DirectionContext = createContext<Direction>('baseline');
+/** The direction on screen (see DirectionContext). */
+export const useShownDirection = () => useContext(DirectionContext);
 
 export function useDirection(): [Direction, (next: Direction) => void] {
   const [direction, setDirection] = useState<Direction>(initial);

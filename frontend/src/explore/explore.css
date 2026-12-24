@@ -8,6 +8,8 @@
 @import './c.css';
 @import './d.css';
 @import './studio-d.css';
+@import './d-settings.css';
+@import './d-dialogs.css';
 
 /* ── Motion (shared by every direction; values from the IGNIS/Glyph/ATLAS translation) ── */
 :root[data-direction] {
