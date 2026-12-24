@@ -149,7 +149,7 @@ The file is written back as version 5 on the next save. `launch.test.mjs` checks
 ## Recovery checked on the bytes
 
 `resume-integrity.test.mjs` uses random data, so a segment written at the wrong place cannot match by chance:
-- A 48 MiB transfer, which aria2 splits into segments, loses its source at 30 % and again at 65 %. It waits each time, continues every segment from where it was, and the saved file matches the source byte for byte. The source sends less than 1.25 times the file's size in all, so nothing started over.
+- An 8 MiB transfer, which aria2 splits into 1 MiB segments in high-throughput mode, loses its source at 30 % and again at 65 %. It waits each time, continues every segment from where it was, and the saved file matches the source byte for byte. The source sends less than 1.25 times the file's size in all, so nothing started over.
 - A 3 MiB transfer over a SOCKS route continues its partial file with a byte-range request once the route is back, and matches.
 
 ## Known limits
