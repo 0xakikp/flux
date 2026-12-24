@@ -269,6 +269,12 @@
 .flow-motion.selected::after {
   background: color-mix(in srgb, var(--ink) 9%, var(--surface));
 }
+/* On that ink tint --muted falls under 4.5:1 in Graphite and Light, so a chosen row's quieter text
+   steps up to --text-2. */
+.flow-motion.selected .flow-text small,
+.flow-motion.selected .flow-metrics span {
+  color: var(--text-2);
+}
 .flow-row.inspected:not(.flow-motion)::before,
 .job-row.inspected::before {
   content: '';

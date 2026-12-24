@@ -142,7 +142,7 @@
   font-weight: 500;
   letter-spacing: 0.08em;
   text-transform: uppercase;
-  color: var(--faint);
+  color: var(--muted);
 }
 .pulse-strip .pulse-rate {
   font-size: 19px;
