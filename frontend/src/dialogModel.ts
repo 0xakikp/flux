@@ -1,4 +1,4 @@
-// Direction D's dialogs (design review), apart from React. Pure, so the Node tests can load it.
+// The dialogs' wording, apart from React. Pure, so the Node tests can load it.
 
 /** What a torrent limit field means as typed, in KiB/s as the engine takes it; null if it is not a number. */
 export function limitMeaning(text: string): string | null {

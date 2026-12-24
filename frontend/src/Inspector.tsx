@@ -21,16 +21,16 @@ import {
   PanelBottom,
   PanelRight,
 } from 'lucide-react';
-import { isTauri, openFile, reveal } from '../api';
-import { canOpen } from '../openable';
-import { diagnosis, downloadAgain, host, isActive, isWaiting, kind, remaining, size, speed, statusLabel, waitingDetail, waitingNote, type Job } from '../downloads';
-import { useNow } from '../useNow';
-import FilePreview from '../FilePreview';
-import { EngineLog, SpeedHistory } from '../TransferActivity';
-import { useHistory } from '../useHistory';
-import { transferAction } from '../queueSelection';
-import { ResizeHandle } from '../ResizeHandle';
-import type { InspectorDock } from '../layout-model';
+import { isTauri, openFile, reveal } from './api';
+import { canOpen } from './openable';
+import { diagnosis, downloadAgain, host, isActive, isWaiting, kind, remaining, size, speed, statusLabel, waitingDetail, waitingNote, type Job } from './downloads';
+import { useNow } from './useNow';
+import FilePreview from './FilePreview';
+import { EngineLog, SpeedHistory } from './TransferActivity';
+import { useHistory } from './useHistory';
+import { transferAction } from './queueSelection';
+import { ResizeHandle } from './ResizeHandle';
+import type { InspectorDock } from './layout-model';
 
 export type Dock = InspectorDock;
 /** The inspector's two folded sections; the menu's Show activity and Show details open them. */

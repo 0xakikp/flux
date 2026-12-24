@@ -1,4 +1,4 @@
-// Direction D · Media Studio timeline (design review only). Every mark on it is real: the ruler
+// The Media Studio timeline. Every mark on it is real: the ruler
 // is the source's duration, the filmstrip is frames FFmpeg cuts through the engine, the
 // waveform is the engine's decode of the audio track, and the trim handles set the same start
 // and end the cutter sends.
@@ -15,9 +15,9 @@ import {
   type RefObject,
 } from 'react';
 import { ArrowLeftToLine, ArrowRightToLine, Pause, Play, Repeat, RotateCcw } from 'lucide-react';
-import { mediaUrl as ticketed, request } from '../api';
+import { mediaUrl as ticketed, request } from './api';
 import { follow } from './pointerDrag';
-import type { Studio } from '../useStudio';
+import type { Studio } from './useStudio';
 import {
   isTrimmed,
   resample,
@@ -27,7 +27,7 @@ import {
   timecode,
   trimValue,
   type Source,
-} from '../studioModel';
+} from './studioModel';
 
 /** Width of an element, kept current as the window changes. */
 function useWidth<T extends HTMLElement>(): [RefObject<T | null>, number] {

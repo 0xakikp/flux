@@ -1,16 +1,16 @@
-// Direction D (design review): New download as one flow in three stages. Links: paste them, drop
+// New download as one flow in three stages. Links: paste them, drop
 // links or a .torrent file on the field, or open a .torrent file. Source: what the engine read
 // from a single link (name, kind, size or length), every link when there are several, or the
 // torrent file. Options: the type, quality and output for a video, and the Tor route. Then the
-// primary action, named for what it adds. The state and the adding are useAddDownload's, the same
-// as the current dialog's; a drop here fills the dialog in and never starts anything (D-21).
+// primary action, named for what it adds. The state and the adding are useAddDownload's; a drop
+// here fills the dialog in and never starts anything (D-21).
 import { useId, useRef, useState, type DragEvent, type ReactNode } from 'react';
 import { ArrowDownToLine, FileUp, Link2, RotateCw } from 'lucide-react';
-import { droppedLinks, isTorrentFile, offersCapture } from '../capture';
-import { size } from '../downloads';
-import { Modal } from '../Modal';
-import { clockLength, readLinks } from '../newDownloadModel';
-import type { AddDownloadProps, AddDownloadState } from '../useAddDownload';
+import { droppedLinks, isTorrentFile, offersCapture } from './capture';
+import { size } from './downloads';
+import { Modal } from './Modal';
+import { clockLength, readLinks } from './newDownloadModel';
+import type { AddDownloadProps, AddDownloadState } from './useAddDownload';
 
 const mac = typeof navigator !== 'undefined' && /Mac|iPhone|iPad/.test(navigator.platform);
 
@@ -25,7 +25,7 @@ function Stage({ label, children, id }: { label: string; children: ReactNode; id
   );
 }
 
-export function NewDownloadD({
+export function NewDownload({
   tor,
   canImport,
   canInspect,

@@ -1,6 +1,5 @@
-// New download's state and actions, shared by the current dialog (Dialogs.tsx) and Direction D's
-// layout of it (explore/NewDownloadD.tsx, review builds only): the links, the engine's inspection
-// of a single link, the options, and adding. Both layouts read and change this one state.
+// New download's state and actions, apart from its layout (NewDownload.tsx): the links, the
+// engine's inspection of a single link, the options, and adding.
 import { useEffect, useState, type FormEvent } from 'react';
 import { importTorrent, request } from './api';
 import type { Job } from './downloads';
@@ -225,7 +224,7 @@ export function useAddDownload({ close, notify, tor, torDefault, shortLink, canI
       setTorrent(file);
       setDroppedFile(wasDropped);
     },
-    /** Direction D: a .torrent file chosen or dropped while links were showing. */
+    /** A .torrent file chosen or dropped while links were showing. */
     openTorrent(file: File, wasDropped: boolean) {
       setMode('local');
       setQuality('best');

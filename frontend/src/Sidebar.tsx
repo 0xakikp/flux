@@ -19,7 +19,7 @@ import {
   Activity as ActivityIcon,
   type LucideIcon,
 } from 'lucide-react';
-import { categoryNames } from '../downloads';
+import { categoryNames } from './downloads';
 
 const viewIcons: Record<string, LucideIcon> = {
   'All transfers': Layers,

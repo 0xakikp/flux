@@ -8,8 +8,8 @@
 // useEngineSettings), so nothing here holds a setting of its own.
 import { useId, useRef, useState, type KeyboardEvent } from 'react';
 import { ArrowDownUp, Check, Gauge, Info, Lock, Palette, Puzzle, Search, Shield, X, type LucideIcon } from 'lucide-react';
-import { ConnectedBrowsers } from '../Pairing';
-import { settingRows, useEngineSettings, type EngineSettings, type SettingRow, type SettingsProps } from '../settingRows';
+import { ConnectedBrowsers } from './Pairing';
+import { settingRows, useEngineSettings, type EngineSettings, type SettingRow, type SettingsProps } from './settingRows';
 import {
   engineSections,
   groupRows,
@@ -19,9 +19,9 @@ import {
   settingsSections,
   splitNote,
   type SettingsSection,
-} from '../settingsModel';
-import { TabList } from '../Tabs';
-import { tabPanel } from '../tabModel';
+} from './settingsModel';
+import { TabList } from './Tabs';
+import { tabPanel } from './tabModel';
 
 const icons: Record<SettingsSection, LucideIcon> = {
   Transfers: ArrowDownUp,
@@ -114,7 +114,7 @@ function Groups({ rows, engine, query = '' }: { rows: SettingRow[]; engine: Engi
   ));
 }
 
-export function SettingsD(props: SettingsProps) {
+export function SettingsPage(props: SettingsProps) {
   const { section, setSection, config, open } = props;
   const engine = useEngineSettings(config, props.setConfig);
   const rows = settingRows(props, engine);

@@ -1,7 +1,7 @@
 // The dialog frame every modal uses: native <dialog> with showModal(), focus on [data-autofocus],
 // Escape through onCancel, and an outside click that closes only dialogs with nothing to lose
-// (decision D-13). Direction D (review builds only) passes a class and a subtitle for its layouts;
-// the frame and its behaviour are the same in every design.
+// (decision D-13). A dialog can pass a class and a subtitle for its layout;
+// the frame and its behaviour are the same for every dialog.
 import { useEffect, useId, useRef, type ReactNode } from 'react';
 import { X } from 'lucide-react';
 
@@ -19,9 +19,9 @@ export function Modal({
   onClose: () => void;
   /** Close on a click outside the dialog. Only for dialogs with nothing to lose. */
   dismissable?: boolean;
-  /** Direction D: a class for its layout of this dialog. */
+  /** A class for this dialog's layout. */
   className?: string;
-  /** Direction D: a line under the title (what the dialog acts on). */
+  /** A line under the title (what the dialog acts on). */
   subtitle?: ReactNode;
   children: ReactNode;
 }) {

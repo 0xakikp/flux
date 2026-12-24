@@ -1,5 +1,5 @@
-// Flow (direction C) groups the queue by what each transfer needs from the person.
-import { isWaiting, type Job } from '../downloads';
+// Flow groups the queue by what each transfer needs from the person.
+import { isWaiting, type Job } from './downloads';
 
 export type Group = 'motion' | 'attention' | 'next' | 'finished';
 export const groupNames: Record<Group, string> = {

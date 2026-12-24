@@ -69,8 +69,7 @@
   color: var(--muted);
 }
 
-/* Direction D · Settings (explore/SettingsD.tsx). Review builds only: loaded through explore.css,
-   and every rule is scoped to [data-direction='d'] or to D-only classes (xs-). The page is two
+/* Settings (SettingsPage.tsx). The page is two
    regions on two surfaces, like the Downloads workspace: the sections on the chrome, the canvas on
    the page background with a rounded corner where they meet. No rules between rows; groups are
    told apart by spacing and a small uppercase label, and the row you are working in carries the

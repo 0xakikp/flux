@@ -1,7 +1,5 @@
-// Settings rows and their saving, shared by the current Settings page (SettingsPage.tsx) and
-// Direction D's (explore/SettingsD.tsx, review builds only): every row is defined once here, with
-// its explanation and its control, and saved through one hook, so both layouts show the same
-// controls with the same state. Engine rows appear only once the engine reports them, so an older
+// Settings rows and their saving, for the Settings page (SettingsPage.tsx) and its search: every
+// row is defined once here, with its explanation and its control, and saved through one hook. Engine rows appear only once the engine reports them, so an older
 // engine still works.
 import { useState, type ReactNode } from 'react';
 import { FolderOpen, Puzzle, RefreshCw, PanelsTopLeft } from 'lucide-react';
@@ -41,7 +39,7 @@ export interface SettingRow extends SettingText {
 export function useEngineSettings(config: Config | null, setConfig: (config: Config) => void) {
   const [status, setStatus] = useState('');
   const [error, setError] = useState('');
-  // The row the message is about; Direction D shows the message there.
+  // The row the message is about; the page shows the message there.
   const [about, setAbout] = useState('');
   const [updating, setUpdating] = useState(false);
   // Engines from before /system/settings report no concurrency; they take limits on the old route.

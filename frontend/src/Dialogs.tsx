@@ -2,8 +2,8 @@ import { useState } from 'react';
 import { FolderOpen, Puzzle, SlidersHorizontal, Trash2 } from 'lucide-react';
 import { isTauri, jobPath, request } from './api';
 import { size, statusLabel, type Job } from './downloads';
-import { limitMeaning, limitTiming } from './explore/dialogModel';
-import { NewDownloadD } from './explore/NewDownloadD';
+import { limitMeaning, limitTiming } from './dialogModel';
+import { NewDownload } from './NewDownload';
 import { Modal } from './Modal';
 import { ConnectedBrowsers } from './Pairing';
 import { useAddDownload, type AddDownloadProps } from './useAddDownload';
@@ -11,10 +11,10 @@ import { useAddDownload, type AddDownloadProps } from './useAddDownload';
 export { Modal };
 
 type DialogProps = { close: () => void; notify: (message: string) => void };
-/** New download: links, what the engine found, then the options (NewDownloadD.tsx), on useAddDownload's state. */
+/** New download: links, what the engine found, then the options (NewDownload.tsx), on useAddDownload's state. */
 export function AddDownload(props: AddDownloadProps) {
   const state = useAddDownload(props);
-  return <NewDownloadD {...props} state={state} />;
+  return <NewDownload {...props} state={state} />;
 }
 
 /** A transfer as Remove lists it: its state, and its size or how far it got. */
