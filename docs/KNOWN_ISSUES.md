@@ -17,6 +17,7 @@ Open problems in FLUX 3.0 development builds, newest first. Each links to the au
 | The download folder can be changed only at startup, with `FLUX_DOWNLOAD_DIR` | Settings shows the folder but cannot move it | Planned (the queue's state lives in that folder and would have to move with it) |
 | Media Studio preview paths assume `/` | Preview fails on Windows | Planned |
 | Not yet tried with VoiceOver | The semantics are checked in the DOM only | Planned |
+| The Content Security Policy and the narrower window permissions have not been tried in the packaged app | Checked against the production build in Chrome only; a missed source or permission would show as a blank image, a failed request or a title bar that does not drag | Planned (release candidate) |
 | The macOS menu bar and Open have not been used in the running app | They compile, and their rules are unit-tested; clicking through them waits for a scratch build that does not touch the installed app | Planned (release candidate) |
 | "Download again" for a signed-in source cannot reuse the browser session | The repeat may be refused by the site | Planned |
 | The hidden Media Studio and the Graphs panel still re-render on progress updates | Extra work while downloading | Planned |

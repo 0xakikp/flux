@@ -45,6 +45,7 @@ What FLUX does today, on which surface, and how it is verified. Updated 2026-12-
 | macOS quarantine attribute on downloaded files | ◐ | Code only (`utils/quarantine.ts`); not covered by a test |
 | Existing KELEX folders, variables and preferences keep working | ✅ | `brand-migration.test.mjs`, `layout-model.test.ts` |
 | Tools stop with a cancelled transfer and with the engine, even when it is killed | ✅ macOS; Linux runs the same code, untested; ◐ Windows (aria2 only) | `processes.test.mjs` (SIGKILL with aria2c, curl and yt-dlp running), `security.test.mjs` (aria2) |
+| Desktop window: Content Security Policy; only the Tauri APIs the window uses | ◐ built, not yet tried in the packaged app | Production build checked in Chrome with the same policy (no violations; injected script and styles blocked); `cargo build` checks the permission names |
 | Site passwords in the macOS Keychain | ○ (owner-only file today) | |
 
 ## Interface

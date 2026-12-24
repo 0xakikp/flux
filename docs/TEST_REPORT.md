@@ -41,6 +41,7 @@ Every run used a temporary `HOME`, temporary download folders, random loopback p
 | Check | Result |
 |---|---|
 | `cargo test --offline` (desktop shell) | 2 passed: the engine proof matches the engine's HMAC; programs are refused by name and by executable bit |
+| `cargo build --offline` (desktop shell) | Clean; it also checks that every permission in `capabilities/default.json` exists |
 | Engine `tsc --noEmit` | Clean |
 | Interface `tsc -b --noEmit`, `oxlint src`, `vite build` | Clean |
 | `npm audit` (engine production dependencies, interface, root) | 0 vulnerabilities (as of `362b9f4`) |
@@ -61,6 +62,7 @@ Done against an isolated dev engine on port 3101 with a scratch download folder,
 - Settings, against the dev engine: ⌘, opens the page and the gear shows it as current. Changing Transfers at once to 2, Automatic retries to 6 and turning on Tor for new downloads each announced the save, and `/system/config` then read `2 6 true`. A typed 750K limit saved on Enter, "fast" showed the alert, Escape put the old value back without saving. With `FLUX_MAX_CONCURRENT=4` the row showed 4, disabled, naming the variable. Against an engine from before this change, only the speed settings were offered and saving went through `/system/speed-limit`. Every control has an accessible name; at 900 × 600 nothing overflows. In demo, New download's Tor box starts checked once the default is on, and "settings privacy" in FLUX Command opens the Privacy tab.
 - Speed history after the list change, against the dev engine: the list carries no histories; opening a finished transfer drew its 60-reading graph ("Peak 871.2 KB/s · Last 60 readings") from one read of its record (two in development, where React runs effects twice).
 - Drops on Downloads, against the dev engine (synthetic drag events with a real `DataTransfer`): the hint shows while dragging; dropped text opened New download with its two links; a dropped trackerless `.torrent` opened it in torrent mode showing "Dropped: sample.torrent", and Add download imported it ("Torrent added to the queue."); a dropped `.mp4` showed the Media Studio sentence; a drop on the search field was left to the field. Real drags from Finder and a browser into the desktop app are not yet tried.
+- Content Security Policy, against a production build served with the shipped policy and the hashes Tauri adds for inline blocks: the queue (13 rows), inspector, Details, Graphs (11 charts), Settings and Media Studio, with an engine-streamed video at ready state 4, raised no violation. Injected inline script, `<style>` element and `style` attribute, and an image from another host, were blocked. The packaged app is not yet tried.
 - Shift+arrows on the demo queue: three Shift+↓ from the second row selected rows 2–4 with selection mode on ("3 selected"); Shift+↑ shrank the range one row at a time back to the anchor; a plain ↓ moved the current row and kept the selection.
 
 ## Not run, and why
