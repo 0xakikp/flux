@@ -79,7 +79,7 @@ The biggest gaps, by the owner's own priorities:
 | Column order, visibility and widths saved and migrated | Verified | `layout-model.test.ts` (customised columns and widths kept). |
 | Resize columns by dragging; reorder in Appearance and layout | Not verified | `ResizeHandle.tsx`, `OrderList` in `LayoutDialog.tsx`. There is no drag-reorder in the header. |
 | Optional thumbnails | Not verified | The setting persists (`layout-model.test.ts`). Rendering is not in the review shots, because thumbnails are off by default. |
-| Sort by newest, oldest, name, size | Not verified | `App.tsx:369`. There is no sorting by column header. |
+| Sort by newest, oldest, name, size, and by column header | Verified | `sortModel.ts`, `sort-model.test.ts`; header clicks with `aria-sort`, a second click reverses, column drag and Alt+arrow moves (`layout-model.test.ts`). Browser: headless-Chrome probe against a scratch engine. |
 | Clear active, paused, queued, failed and completed states | Verified | `transfers.test.mjs` statuses; review shots. |
 | Batch operations on a selection | Verified | `transfers.test.mjs` ("batch actions respect selected IDs…"); browser selection check. |
 | Keyboard and mouse multi-selection | Verified | `rangeSelection.test.ts`; browser (Shift+arrows, ⌘A). |
@@ -193,14 +193,15 @@ The biggest gaps, by the owner's own priorities:
 | Parallel connections and range requests | Verified | `transfers.test.mjs` ("bandwidth profile uses parallel byte ranges…"). |
 | Falls back to one connection when ranges are refused | Verified | `transfers.test.mjs` test 5. |
 | Resume a paused transfer from its partial file | Verified | `transfers.test.mjs` test 3. |
-| Recovery of transfers that were active at a crash | Partial | They come back paused (`torrents.test.mjs` restart). There is no test for HTTP transfers active at a crash. |
+| Recovery of transfers that were active at a crash | Verified | `launch.test.mjs`: a version 4 state file keeps every preference and comes back paused by default; with `resumeOnLaunch` on, transfers resume in saved order within the concurrency limit; a crash-left file resumes oldest first. |
 | Duplicate detection | Verified | `transfers.test.mjs` test 1. |
 | Redirects | Verified | `transfers.test.mjs` (`/redirect` 302). |
 | Filenames: signed URLs, attachments, duplicate names | Verified | `transfers.test.mjs` tests 1, 9, 10. |
 | Large files (over 4 GB) | Not verified | No test. |
 | Queue: concurrency, order, Download next | Verified | `queue.test.mjs`, `settings.test.mjs`. |
 | Automatic retry with bounded backoff (2 s doubling, at most 30 s) | Verified | `transfers.test.mjs` ("retry a failed link after the source recovers"). |
-| Network timeouts | Not verified | aria2 `--connect-timeout=12 --timeout=25`; curl timeouts. No test. |
+| Network timeouts | Verified | `network.test.mjs`: the failure classifier (timeouts, refused, reset, DNS, unreachable, proxy), and an outage with recovery. |
+| Waiting for network with bounded retry | Verified | `network.test.mjs`: after its retries a transfer waits without holding a slot, keeps its place, resumes from the partial file when the source returns, never bypasses its proxy or Tor, and fails at the `networkWait` limit. Interface: `transferStatus.test.ts`; seen against a scratch engine (a refused port). |
 | Persistent, durable, owner-only state | Verified | `security.test.mjs`, `state.test.mjs`. |
 | Engine restart recovery | Verified | `queue.test.mjs`, `torrents.test.mjs`. |
 | Disk space | Partial | Free space is reported. There is no check before a transfer starts, and no full-disk message. |
@@ -415,7 +416,7 @@ Status per finding in [`SECURITY_REVIEW.md`](SECURITY_REVIEW.md).
 | Accessibility checks | Partial | Manual DOM checks (grid roles, tab stops, live region). No automated check, and no VoiceOver run. |
 | Performance tests | Partial | `scripts/perf/*` run by hand; not part of `npm test`. |
 | Failures: server error and recovery, invalid URL, redirects, damaged state, invalid settings, engine restart | Verified | `transfers.test.mjs`, `security.test.mjs`, `settings.test.mjs`, `queue.test.mjs`. |
-| Failures: network drop mid-transfer, disk full, invalid torrent, missing tools, damaged partial file, WebSocket disconnect, failed conversion, permission errors | Missing | No tests. |
+| Failures: disk full, invalid torrent, missing tools, damaged partial file, WebSocket disconnect, failed conversion, permission errors | Missing | No tests. |
 | Simulated, browser, native and real-engine results kept apart | Verified | TEST_REPORT sections. |
 | No Windows or Linux claims | Verified | Never built there, and recorded as such. |
 
