@@ -327,11 +327,18 @@ function closingHead(head: string) {
 function answer(socket: net.Socket, status: string, extra = '') {
   if (!socket.writable) return void socket.destroy();
   socket.end('HTTP/1.1 ' + status + '\r\n' + extra + 'Connection: close\r\nContent-Length: 0\r\n\r\n');
+  // A peer that never closes its side must not hold the connection (or stop()) open.
+  socket.setTimeout(ANSWER_LINGER_MS, () => socket.destroy());
 }
+
+/** How long a refused connection may stay open after its answer. */
+const ANSWER_LINGER_MS = 5000;
 
 export class BandwidthGate {
   private readonly handshakeMs: number;
   private server?: net.Server;
+  /** Every accepted connection, so stop() can close them: server.close() waits for each one. */
+  private readonly clients = new Set<net.Socket>();
   private starting?: Promise<number>;
   private port = 0;
   private limit = 0;
@@ -349,7 +356,11 @@ export class BandwidthGate {
     if (this.port) return Promise.resolve(this.port);
     if (this.starting) return this.starting;
     this.starting = new Promise<number>((resolve, reject) => {
-      const server = net.createServer((client) => void this.accept(client));
+      const server = net.createServer((client) => {
+        this.clients.add(client);
+        client.once('close', () => this.clients.delete(client));
+        void this.accept(client);
+      });
       server.once('error', (err) => {
         this.starting = undefined;
         reject(err);
@@ -377,7 +388,10 @@ export class BandwidthGate {
     this.server = undefined;
     this.starting = undefined;
     this.port = 0;
-    if (server) await new Promise<void>((resolve) => server.close(() => resolve()));
+    const closed = server && new Promise<void>((resolve) => server.close(() => resolve()));
+    for (const client of this.clients) client.destroy();
+    this.clients.clear();
+    await closed;
   }
 
   /** The total in bytes per second; 0 removes the limit. Running transfers follow it at once. */

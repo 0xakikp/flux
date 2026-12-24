@@ -56,6 +56,28 @@ test('the isolation rules accept scratch folders and refuse real FLUX data', asy
   assert.equal(check({ home: join(account, 'Library/FLUX Dev/home'), downloadDir: join(account, 'Library/FLUX Dev/downloads') }), undefined);
 });
 
+test('the isolation rules see through links and letter case, and refuse a download folder around real data', async () => {
+  const { isolationProblem } = await import(dist + 'utils/isolation.js');
+  // A decoy account made here: the real home is never used.
+  const root = await scratchDir('flux-isolation-case-');
+  const account = join(root, 'owner');
+  await mkdir(join(account, 'kelex-downloads'), { recursive: true });
+  const scratch = join(root, 'scratch');
+  const check = (s) => isolationProblem({ isolated: '1', accountHome: account, home: join(scratch, 'home'), downloadDir: join(scratch, 'downloads'), ...s });
+  assert.equal(check({}), undefined);
+  assert.match(check({ downloadDir: account }), /DOWNLOAD_DIR is your real home/);
+  assert.match(check({ downloadDir: root }), /contains your real FLUX data/);
+  const { symlink } = await import('node:fs/promises');
+  await symlink(account, join(root, 'link-to-owner'));
+  assert.match(check({ home: join(root, 'link-to-owner') }), /HOME is your real home/);
+  assert.match(check({ downloadDir: join(root, 'link-to-owner', 'kelex-downloads') }), /inside your real FLUX data/);
+  if (process.platform === 'darwin' || process.platform === 'win32') {
+    // These volumes ignore case: another spelling is the same folder.
+    assert.match(check({ home: account.toUpperCase() }), /HOME is your real home/);
+    assert.match(check({ downloadDir: join(account, 'Kelex-Downloads') }), /inside your real FLUX data/);
+  }
+});
+
 test('an isolated engine without a scratch download folder stops before touching its home', async () => {
   const home = join(await scratchDir('flux-isolated-'), 'home');
   await mkdir(home);

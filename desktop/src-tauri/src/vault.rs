@@ -25,8 +25,14 @@ use serde_json::{json, Value};
 /// Protocol version; the engine refuses a vault that answers hello with another.
 pub const PROTOCOL: u64 = 1;
 /// Keychain service name of every FLUX site login. One item per domain (the account name).
+#[cfg(not(debug_assertions))]
 #[cfg_attr(not(feature = "keychain"), allow(dead_code))]
 pub const SERVICE: &str = "FLUX site login";
+/// Debug builds keep their logins apart: the login keychain does not follow HOME, so with the
+/// release name a debug build would load, overwrite and delete the owner's real site logins.
+#[cfg(debug_assertions)]
+#[cfg_attr(not(feature = "keychain"), allow(dead_code))]
+pub const SERVICE: &str = "FLUX site login (development build)";
 
 /// Where the secrets live. `KeychainSecrets` in the app, `MemorySecrets` in tests.
 pub trait Secrets: Send + Sync {
@@ -280,6 +286,13 @@ mod tests {
     use super::*;
     use std::io::{BufRead, BufReader, Write};
     use std::time::Duration;
+
+    #[test]
+    fn debug_builds_never_share_the_release_keychain_items() {
+        // Tests are debug builds: their service name must not be the installed app's.
+        assert_ne!(SERVICE, "FLUX site login");
+        assert!(SERVICE.starts_with("FLUX site login"));
+    }
 
     fn ask(secrets: &MemorySecrets, request: Value) -> Value {
         answer(secrets, &request.to_string())

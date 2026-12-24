@@ -74,10 +74,16 @@ class ToolError extends Error {
   }
 }
 
-async function run(t: Transfer, bin: string, args: string[], onLine?: (line: string) => void) {
+// aria2 lets these variables override its configuration file, so a gated aria2 started from a
+// shell that sets a proxy would go to that proxy (with the gate's login) or straight out.
+const PROXY_VARIABLES = /^(all|http|https|ftp|no)_proxy$/i;
+const withoutProxyVariables = (env: NodeJS.ProcessEnv) =>
+  Object.fromEntries(Object.entries(env).filter(([name]) => !PROXY_VARIABLES.test(name)));
+
+async function run(t: Transfer, bin: string, args: string[], onLine?: (line: string) => void, env?: NodeJS.ProcessEnv) {
   t.signal.throwIfAborted();
   await new Promise<void>((resolve, reject) => {
-    const child = spawnTool(bin, args);
+    const child = spawnTool(bin, args, env ? { env } : {});
     const stop = () => stopTool(child);
     t.signal.addEventListener('abort', stop, { once: true });
     let lastError = '';
@@ -323,11 +329,17 @@ async function aria(t: Transfer, torrent: boolean) {
   let result = t.path;
   const source = t.torrentPath ? ['--torrent-file=' + t.torrentPath] : ['--', job.url];
   try {
-    await run(t, await resolveBinary('aria2c'), [...args, ...source], (line) => {
-      readAriaProgress(t, line);
-      const saved = line.match(/Download complete:\s*(.+)$/);
-      if (torrent && saved) result = saved[1].trim();
-    });
+    await run(
+      t,
+      await resolveBinary('aria2c'),
+      [...args, ...source],
+      (line) => {
+        readAriaProgress(t, line);
+        const saved = line.match(/Download complete:\s*(.+)$/);
+        if (torrent && saved) result = saved[1].trim();
+      },
+      gated ? withoutProxyVariables(process.env) : undefined,
+    );
   } catch (err) {
     // aria2 ends with 7 (unfinished downloads) when the stop timeout passes.
     if (stall && err instanceof ToolError && err.code === 7 && !t.signal.aborted)
