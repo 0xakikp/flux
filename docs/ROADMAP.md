@@ -9,17 +9,17 @@ Ordered by what most improves FLUX for the person using it, then by risk. Status
 - Local-only engine, token authentication, engine proof, extension pairing, safe file routes, durable state.
 - Queue performance: memoized rows, windowing, batched updates, request deadlines.
 - Interface fixes from the audit: dialogs, selection, "Download again", inspector, limits, contrast.
+- FLUX Command (⌘K palette) and the missing shortcuts: ⌘F, ⌘,, ⌘1/⌘2, Space, ⌘⌫.
 
 ## Next
 
-1. **FLUX Command (⌘K palette).** One searchable list of actions and transfers: add, pause, resume, open, reveal, switch workspace, change theme, open settings. Replaces the search-focus shortcut; search stays one keystroke away.
-2. **Keyboard and native menus.** ⌘, settings, ⌘1/⌘2 workspaces, Space to pause or resume, Enter to open, ⌘⌫ to remove, Shift+arrows to extend a selection, and a macOS menu bar that lists them.
-3. **Accessible queue.** Grid roles, roving focus (one tab stop for the list), live announcements for completions and failures, focus returned to the row after the inspector closes.
-4. **Settings workspace.** Replace the Engine settings dialog with a full page: transfers, bandwidth, Tor and proxy, browser extension, appearance, advanced (concurrency, retries and the download folder, which are environment-only today).
-5. **Engine control through aria2 RPC.** A real global speed limit that applies to running transfers, ordered restart, and seeding or dead magnets that no longer hold queue slots.
-6. **Process groups** so yt-dlp, curl and FFmpeg stop with the engine.
-7. **Site passwords in the Keychain** (with migration from the current owner-only file).
-8. **Lighter engine traffic.** Leave the speed history out of list responses and socket messages (56 % of the bytes at 10,000 records) and send it only for the inspected transfer; save only changed records instead of the whole state file each second ([`PERFORMANCE_REPORT.md`](PERFORMANCE_REPORT.md)).
+1. **Native menus and the rest of the keyboard.** A macOS menu bar that lists every shortcut, Shift+arrows to extend a selection, and Enter or ⌘O to open a finished file.
+2. **Accessible queue.** Grid roles, roving focus (one tab stop for the list), live announcements for completions and failures, focus returned to the row after the inspector closes.
+3. **Settings workspace.** Replace the Engine settings dialog with a full page: transfers, bandwidth, Tor and proxy, browser extension, appearance, advanced (concurrency, retries and the download folder, which are environment-only today).
+4. **Engine control through aria2 RPC.** A real global speed limit that applies to running transfers, ordered restart, and seeding or dead magnets that no longer hold queue slots.
+5. **Process groups** so yt-dlp, curl and FFmpeg stop with the engine.
+6. **Site passwords in the Keychain** (with migration from the current owner-only file).
+7. **Lighter engine traffic.** Leave the speed history out of list responses and socket messages (56 % of the bytes at 10,000 records) and send it only for the inspected transfer; save only changed records instead of the whole state file each second ([`PERFORMANCE_REPORT.md`](PERFORMANCE_REPORT.md)).
 
 ## Later
 

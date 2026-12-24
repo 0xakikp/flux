@@ -53,8 +53,8 @@ What FLUX does today, on which surface, and how it is verified. Updated 2026-12-
 | Inspector: activity graph, details, log | ✅ | |
 | Graphs panel | ✅ | Off by default |
 | Media Studio: convert, cut audio, reframe video | ✅ | `media-studio.test.mjs` |
-| Keyboard: ⌘N new, ⌘K search, arrows, ⌘A select all, Esc, Delete in selection | ✅ | |
-| Keyboard: ⌘, settings, ⌘1/⌘2 workspaces, Space pause/resume, Enter open | ○ | |
+| Keyboard: ⌘K palette, ⌘N, ⌘F search, ⌘, settings, ⌘1/⌘2, arrows, Space pause/resume, ⌘⌫ remove, ⌘A, Esc | ✅ | Checked in the browser, 2026-12-24 |
+| Keyboard: Shift+arrows to extend a selection, native menu bar | ○ | |
 | Screen reader grid semantics, roving focus | ○ | `FRONTEND_AUDIT.md` A1, A2 |
 
 ## Programme features
@@ -66,7 +66,7 @@ Names from [`BRAND_IDENTITY.md`](BRAND_IDENTITY.md). Each is listed only for wha
 | FLUX Engine | The local engine | ✅ |
 | FLUX Capture | Browser extension and every other intake | ◐ extension, paste and `.torrent` import work; drop onto the window and opt-in clipboard detection are not built |
 | FLUX Pulse | Live transfer readings | ◐ status bar readings, inspector graph and Graphs panel; no connections or disk-throughput readings yet |
-| FLUX Command | ⌘K command palette | ○ (⌘K focuses search today) |
+| FLUX Command | ⌘K command palette | ✅ actions, workspaces, views, themes, densities and transfers by name (`match.test.ts`; checked in the browser) |
 | FLUX Flow | Local rules and automation | ◐ RSS feeds and rules in the CLI only; no desktop UI |
 | FLUX Lens | Source inspection before download | ◐ the New download preview (name, size, qualities); nothing deeper yet |
 | Media Studio | Local media tools | ✅ |

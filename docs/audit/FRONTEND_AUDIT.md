@@ -36,7 +36,8 @@ The findings below describe the code at `7e922ae` and are kept as written. This 
 | A9: `--faint` text and control borders | Fixed: text uses `--muted` (≥ 4.5:1); form fields use `--control-line` (≥ 3:1) | `index.css`, `App.css` |
 | A10: text below 11 px | Fixed: 10.5 px rules raised to 11 px | `App.css`, `Activity.css` |
 | A12: fixed `modal-heading` id | Fixed: `useId()` | `Dialogs.tsx` |
-| A1–A8, A13 | Open | |
+| A13: missing keyboard paths | Mostly fixed: ⌘K palette, ⌘F, ⌘,, ⌘1/⌘2, Space, ⌘⌫ on the focused row. Shift+arrow ranges and Enter or ⌘O to open are still missing | `App.tsx`, `commands.tsx` |
+| A1–A8 | Open | |
 
 ---
 

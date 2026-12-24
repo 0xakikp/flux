@@ -19,6 +19,7 @@ import {
   ChevronDown,
   Copy,
   ChevronUp,
+  Command,
   PanelBottom,
   PanelsTopLeft,
   FolderDown,
@@ -68,6 +69,8 @@ import { FluxMark, FluxWordmark } from './brand';
 import { MediaStudio } from './MediaStudio';
 import { QueueRow, type RowEvents } from './QueueRow';
 import { useVirtualRows } from './virtualRows';
+import { CommandPalette } from './CommandPalette';
+import { buildCommands, findTransfers, type CommandContext } from './commands';
 import './App.css';
 
 const mac = /Mac|iPhone|iPad/.test(navigator.platform);
@@ -130,6 +133,9 @@ function App() {
   const [fileType, setFileType] = useState('all');
   const [reviewSource, setReviewSource] = useState<Job | null>(null);
   const [modal, setModal] = useState<'add' | 'settings' | 'extension' | 'layout' | 'about' | null>(null);
+  const [palette, setPalette] = useState(false);
+  // A transfer picked in the palette: scrolled into view and focused once the list shows it.
+  const [revealId, setRevealId] = useState('');
   const [limitJob,setLimitJob]=useState<Job|null>(null);
   const [deletion, setDeletion] = useState<Job[] | null>(null);
   // Requests in flight, by transfer id ('batch' for bulk actions). Only the transfer being changed
@@ -200,14 +206,27 @@ function App() {
   useEffect(() => {
     function shortcut(e: KeyboardEvent) {
       if (document.querySelector('dialog[open]')) return;
-      if ((e.metaKey || e.ctrlKey) && e.key.toLowerCase() === 'k') {
+      const command = (e.metaKey || e.ctrlKey) && !e.altKey && !e.shiftKey;
+      const key = e.key.toLowerCase();
+      if (command && key === 'k') {
+        e.preventDefault();
+        setPalette(true);
+      } else if (command && key === 'f') {
         e.preventDefault();
         setWorkspace('Downloads');
-        requestAnimationFrame(()=>search.current?.focus());
-      }
-      if ((e.metaKey || e.ctrlKey) && e.key.toLowerCase() === 'n') {
+        requestAnimationFrame(() => search.current?.focus());
+      } else if (command && key === 'n') {
         e.preventDefault();
         setModal('add');
+      } else if (command && key === ',') {
+        e.preventDefault();
+        setModal('settings');
+      } else if (command && key === '1') {
+        e.preventDefault();
+        setWorkspace('Downloads');
+      } else if (command && key === '2') {
+        e.preventDefault();
+        openStudio();
       }
       if (e.key === 'Escape') {
         setFilters(false);
@@ -486,6 +505,24 @@ function App() {
     } else if ((event.key === 'Delete' || event.key === 'Backspace') && removable.length) {
       event.preventDefault();
       setDeletion(removable);
+    } else if (event.target instanceof Element && event.target.closest('[data-job]')) {
+      // Keys on a focused row: Space pauses, resumes or retries it; ⌘⌫ asks to remove it.
+      const id = event.target.closest<HTMLElement>('[data-job]')!.dataset.job;
+      const job = jobs.find((j) => j.id === id);
+      if (!job) return;
+      const plain = !event.metaKey && !event.ctrlKey && !event.altKey && !event.shiftKey;
+      if (event.key === ' ' && plain && !selection.selecting && event.target.closest('.file-cell')) {
+        const verb = transferAction(job);
+        event.preventDefault();
+        if (verb) void action(job.id, verb);
+      } else if (
+        (event.metaKey || event.ctrlKey) &&
+        (event.key === 'Backspace' || event.key === 'Delete') &&
+        job.status !== 'converting'
+      ) {
+        event.preventDefault();
+        setDeletion([job]);
+      }
     }
   });
   useEffect(() => {
@@ -556,6 +593,20 @@ function App() {
     [],
   );
   const rows = useVirtualRows(queueViewport, items.length, layout.rowHeight);
+  useEffect(() => {
+    if (!revealId) return;
+    const index = items.findIndex((job) => job.id === revealId);
+    setRevealId('');
+    if (index < 0) return;
+    rows.reveal(index);
+    requestAnimationFrame(() =>
+      requestAnimationFrame(() =>
+        document
+          .querySelector<HTMLButtonElement>('[data-job="' + CSS.escape(revealId) + '"] .file-cell')
+          ?.focus({ preventScroll: true }),
+      ),
+    );
+  }, [revealId, items, rows]);
 
   return (
     <div
@@ -628,7 +679,7 @@ function App() {
                   <X size={13} />
                 </button>
               ) : (
-                <kbd>{mac ? '⌘K' : 'Ctrl K'}</kbd>
+                <kbd>{mac ? '⌘F' : 'Ctrl F'}</kbd>
               )}
             </div>
           )}
@@ -642,6 +693,13 @@ function App() {
             <span>New download</span>
           </button>
           <div className="top-tools">
+            <button
+              aria-label="Command palette"
+              title={'Command palette (' + (mac ? '⌘K' : 'Ctrl+K') + ')'}
+              onClick={() => setPalette(true)}
+            >
+              <Command size={16} />
+            </button>
             <button
               aria-label="Appearance and layout"
               title="Appearance and layout"
@@ -1070,6 +1128,53 @@ function App() {
       )}
       {modal === 'extension' && <Integration close={() => setModal(null)} />}
       {modal === 'about' && <AboutDialog close={() => setModal(null)} />}
+      {palette && (() => {
+        const context: CommandContext = {
+          jobs,
+          workspace,
+          theme,
+          layout,
+          views: navigation,
+          viewCounts: Object.fromEntries(
+            navigation.map((name) => [name, jobs.filter((j) => matchesView(j, name)).length]),
+          ),
+          canReveal: isTauri,
+          newDownload: () => setModal('add'),
+          open: (dialog) => setModal(dialog),
+          goDownloads: () => setWorkspace('Downloads'),
+          goStudio: () => openStudio(),
+          focusSearch: () => {
+            setWorkspace('Downloads');
+            requestAnimationFrame(() => search.current?.focus());
+          },
+          showView: (target) => {
+            setWorkspace('Downloads');
+            showView(target);
+          },
+          setTheme,
+          change,
+          pauseAll: () => void action(null, 'pause-all', 'POST', 'Queue paused.'),
+          resumeAll: () => void action(null, 'resume-all', 'POST', 'Paused downloads resumed.'),
+          retry: (targets) => void batch('retry', targets),
+          selectTransfers: () => {
+            setWorkspace('Downloads');
+            selection.setSelecting(true);
+          },
+          showTransfer: (job) => {
+            showAdded(job.id);
+            setRevealId(job.id);
+          },
+          act: (job, verb) => void action(job.id, verb),
+          reveal: (job) => void reveal(job.outputPath).catch((err) => notify(String(err))),
+        };
+        return (
+          <CommandPalette
+            commands={buildCommands(context)}
+            find={(query) => findTransfers(context, query)}
+            close={() => setPalette(false)}
+          />
+        );
+      })()}
       <PairingPrompt notify={notify} />
       <footer className="statusbar" aria-label="Status bar">
         <span className="engine-state">

@@ -46,6 +46,22 @@ The bundle is named **FLUX Desktop**. A bare `FLUX.app` would collide with f.lux
 - **Status bar:** engine and Tor state, download folder, total throughput and free disk space. **Graphs** opens resizable charts.
 - **Appearance and layout:** theme, density, columns, charts and pane sizes. Saved on this device.
 - **Engine settings:** speed and upload limits, bandwidth mode, and the video extractor. **About FLUX** shows the version of every installed component.
+- **FLUX Command (⌘K):** type to run any action, switch workspace, view or theme, or find a transfer by name. ↵ shows the transfer; ⌘↵ pauses, resumes or retries it.
+
+| Keys | Action |
+|---|---|
+| ⌘K | Command palette |
+| ⌘N | New download |
+| ⌘F | Search transfers |
+| ⌘, | Engine settings |
+| ⌘1 / ⌘2 | Downloads / Media Studio |
+| ↑ ↓ | Move through the queue |
+| Space | Pause, resume or retry the focused transfer |
+| ⌘⌫ | Remove the focused transfer (asks first) |
+| ⌘A | Select all shown |
+| Esc | Close the inspector or leave selection |
+
+On Windows and Linux, use Ctrl instead of ⌘.
 
 Engine logs are written to `~/Library/Logs/com.kelex.downloadengine/engine.log` on macOS. The identifier is unchanged from Kelex on purpose; see the migration notes.
 
