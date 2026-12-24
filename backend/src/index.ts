@@ -1,3 +1,4 @@
+import './utils/isolation-check.js';
 import Fastify, { type FastifyRequest } from 'fastify';
 import { engineVersion } from './version.js';
 import cors from '@fastify/cors';
@@ -16,7 +17,9 @@ import { stopExports } from './services/media-studio.js';
 import { broadcast, wsHandler } from './websocket/progress.js';
 import { clientRoutes } from './routes/clients.js';
 import { allowed, identify, initAuth, onPairingRequest, proof, ticketRoute, validTicket } from './utils/auth.js';
-import { env } from './utils/brand.js';
+import { downloadRoot, env, stateDir, toolsHome } from './utils/brand.js';
+import { credentialStore } from './services/credentials.js';
+import { rssManager } from './services/rss.js';
 import { extraOrigins, isLoopbackAddress, loopbackHost, trustedOrigin } from './utils/access.js';
 import { logDestination } from './utils/logger.js';
 
@@ -34,6 +37,10 @@ if (REMOTE && env('ALLOW_REMOTE') !== '1') {
 }
 
 async function main() {
+// Services do nothing until started, so importing one elsewhere never touches anyone's data.
+void downloadManager.start();
+credentialStore.start();
+rssManager.start();
 await initAuth();
 onPairingRequest((request) => broadcast('pair.request', request));
 const app = Fastify({
@@ -119,6 +126,11 @@ app.get('/api/v1/health', answerHealth);
 try {
   await app.listen({ port: PORT, host: HOST });
   console.log(`FLUX Engine running on http://${HOST}:${PORT}`);
+  // Which folders this engine uses, so a development or test run can be checked from its own log.
+  app.log.info(
+    { downloads: downloadRoot(), state: stateDir(), tools: toolsHome(), isolated: env('ISOLATED') === '1' },
+    'Data folders',
+  );
 } catch (err: any) {
   if (env('DESKTOP_PIPE') !== '1' && (err.code === 'EPERM' || err.code === 'EADDRINUSE')) {
     try {

@@ -1,6 +1,7 @@
 // Run after building the Mac app, or pass the path to a packaged desktop
 // executable as FLUX_DESKTOP_EXECUTABLE (KELEX_DESKTOP_EXECUTABLE still works).
 // Uses an isolated loopback queue.
+import '../../backend/test/isolation-guard.mjs';
 import assert from 'node:assert/strict';
 import { spawn } from 'node:child_process';
 import { once } from 'node:events';

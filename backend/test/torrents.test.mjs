@@ -1,4 +1,5 @@
 // Exercises aria2 against one local tracker and one local seed, including magnet metadata exchange.
+import './isolation-guard.mjs';
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { createHash } from 'node:crypto';

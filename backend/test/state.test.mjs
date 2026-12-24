@@ -1,6 +1,7 @@
 // Run after npm run build. How often the engine rewrites its state file: progress alone is saved
 // rarely (a resumed transfer measures its partial file again), and any other change within about
 // a second. A loopback server that sends data slowly; temporary HOME and download folder.
+import './isolation-guard.mjs';
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import http from 'node:http';

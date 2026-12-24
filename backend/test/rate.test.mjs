@@ -1,4 +1,5 @@
 // Run after npm run build. The engine's rate parser must accept exactly what the app's does.
+import './isolation-guard.mjs';
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { aria2Rate, parseRate } from '../dist/utils/rate.js';

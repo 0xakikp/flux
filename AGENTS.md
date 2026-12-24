@@ -6,7 +6,9 @@ Rules for coding agents and contributors. Read [`docs/SESSION_HANDOFF.md`](docs/
 
 The owner runs FLUX on this machine. Their queue, files and settings live in `~/kelex-downloads/.kelex` and `~/.kelex` (or `~/flux-downloads/.flux` and `~/.flux`).
 
-- Run every engine, test, CLI command and one-off `import` of engine code with a **scratch `HOME` and `DOWNLOAD_DIR`**. Merely loading some engine modules creates files under `HOME`.
+- Run every engine, test, CLI command and one-off `import` of engine code with a **scratch `HOME` and `DOWNLOAD_DIR`**, and set `FLUX_ISOLATED=1`: the engine then refuses to start if a folder it would use is real FLUX data.
+- Never open the owner's folders, not even to list or `stat` them to check a run. Prove isolation from the scratch side: decoy homes, and the `"Data folders"` line the engine logs at startup. See [`docs/INCIDENT_2026-12-24.md`](docs/INCIDENT_2026-12-24.md).
+- Engine services start only from `backend/src/index.ts` (`start()`). Keep file and network work out of constructors and module scope, so importing a module never touches anyone's data.
 - Use ports other than 3001 and 3002 (the app's), set with `FLUX_PORT` and `PORT` together. The CLI reads only `FLUX_PORT`.
 - Do not stop processes you did not start, do not replace the installed app, and do not register login items or file associations.
 - Use only local fixtures or clearly public test content as download sources. Never use the owner's browser profiles, cookies or accounts.
@@ -14,7 +16,7 @@ The owner runs FLUX on this machine. Their queue, files and settings live in `~/
 ```bash
 S=$(mktemp -d)
 export FLUX_TOKEN=$(openssl rand -hex 32)
-(cd backend && HOME=$S/home DOWNLOAD_DIR=$S/downloads FLUX_PORT=3101 PORT=3101 \
+(cd backend && HOME=$S/home DOWNLOAD_DIR=$S/downloads FLUX_ISOLATED=1 FLUX_PORT=3101 PORT=3101 \
   FLUX_ALLOWED_ORIGINS=http://localhost:5199 npx tsx src/index.ts) &
 (cd frontend && VITE_FLUX_TOKEN=$FLUX_TOKEN VITE_KELEX_API=http://127.0.0.1:3101 npx vite --port 5199)
 ```
@@ -25,13 +27,13 @@ For interface work without an engine, open the dev server with `?demo`, `?demo=1
 
 | Task | Command |
 |---|---|
-| All tests (builds the engine first) | `HOME=$(mktemp -d) npm test` |
+| All tests (builds the engine first; runs in a scratch home) | `npm test` |
 | Desktop lifecycle test (needs a built app) | `npm run test:desktop` |
 | Engine typecheck and build | `cd backend && npx tsc --noEmit && npm run build` |
 | Interface typecheck, lint, build | `cd frontend && npx tsc -b --noEmit && npx oxlint src && npx vite build` |
 | Rust shell | `cd desktop/src-tauri && cargo fmt --check && cargo test --offline` |
 
-Node 22.18 or later is needed for the TypeScript tests (`node --test` strips types).
+Node 22.18 or later is needed for the TypeScript tests (`node --test` strips types). Every engine and desktop test file starts with `import './isolation-guard.mjs'` (the guard refuses the real home), and a test checks that.
 
 ## Rules of the codebase
 

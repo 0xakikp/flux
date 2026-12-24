@@ -1,6 +1,7 @@
 // Run after npm run build. Engine settings: saved with the queue, upgraded from version 1 state
 // files, fixed by environment variables, and applied while the engine runs. Synthetic fixtures
 // only: every engine gets a temporary HOME and download folder and talks to loopback servers.
+import './isolation-guard.mjs';
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import http from 'node:http';

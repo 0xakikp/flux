@@ -26,7 +26,7 @@
     "app:dev": "cd desktop && npm run dev",
     "app:build": "cd desktop && npm run build",
     "tauri": "cd desktop && npx tauri",
-    "test": "npm --prefix backend run build && node --test backend/test/*.test.mjs desktop/test/extension-handoff.test.mjs frontend/test/*.test.ts",
+    "test": "npm --prefix backend run build && node scripts/run-tests.mjs",
     "test:desktop": "node --test desktop/test/engine-lifecycle.test.mjs"
   },
   "engines": {

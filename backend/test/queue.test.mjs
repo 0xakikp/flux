@@ -2,6 +2,7 @@
 // files resume oldest first), a seeding torrent does not hold a slot, and a torrent that receives
 // nothing stops with a clear message instead of waiting forever. Local fixtures only: a loopback
 // server that sends data slowly, a torrent without trackers, a magnet without trackers.
+import './isolation-guard.mjs';
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import http from 'node:http';

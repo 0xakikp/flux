@@ -1,4 +1,5 @@
 // Run after npm run build. The CLI lists only qualities the source reported.
+import './isolation-guard.mjs';
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { offeredQualities, qualityPattern } from '../dist/cli/qualities.js';

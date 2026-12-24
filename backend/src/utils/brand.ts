@@ -4,6 +4,7 @@
 import { existsSync } from 'fs';
 import os from 'os';
 import { join } from 'path';
+import { assertIsolated } from './isolation.js';
 
 export const product = 'FLUX';
 
@@ -16,6 +17,7 @@ let root: string | undefined;
 /** The download folder: FLUX_DOWNLOAD_DIR, DOWNLOAD_DIR, an existing ~/kelex-downloads, else ~/flux-downloads. */
 export function downloadRoot(): string {
   if (root) return root;
+  assertIsolated();
   const configured = process.env.FLUX_DOWNLOAD_DIR || process.env.DOWNLOAD_DIR;
   if (configured) return (root = configured);
   const home = os.homedir();
@@ -45,6 +47,7 @@ export function stateDir(base = downloadRoot()): string {
 
 /** ~/.flux, or an existing ~/.kelex when ~/.flux does not exist. Holds updated helper tools. */
 export function toolsHome(): string {
+  assertIsolated();
   const home = os.homedir();
   const current = join(home, '.flux');
   const legacy = join(home, '.kelex');

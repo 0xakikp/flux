@@ -14,8 +14,13 @@ interface StoredCredential {
 class CredentialStore {
   private credentials: Map<string, StoredCredential> = new Map();
 
-  constructor() {
-    this.loadState();
+  private started = false;
+
+  /** Load saved logins. Called once, by the engine at startup, never on import (see download-manager.ts). */
+  start() {
+    if (this.started) return;
+    this.started = true;
+    void this.loadState();
   }
 
   private async loadState() {

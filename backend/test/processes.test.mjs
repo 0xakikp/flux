@@ -1,6 +1,7 @@
 // Run after npm run build. Tool processes (aria2c, curl, yt-dlp and whatever they start) must end
 // when their transfer is cancelled and when the engine itself is killed. Local fixtures only:
 // a loopback server that sends data slowly, a temporary HOME and download folder per engine.
+import './isolation-guard.mjs';
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import http from 'node:http';
