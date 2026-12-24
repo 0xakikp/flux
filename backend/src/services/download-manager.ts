@@ -31,7 +31,7 @@ const execFileAsync = promisify(execFile);
 const logClock = new Intl.DateTimeFormat('en-GB', { timeStyle: 'medium', hour12: false });
 const timeout = /timed?\s*out|timeout|network is unreachable|connection reset|curl:\s*\(28\)/i;
 const permanent =
-  /certificate|certificat|self.signed|unsupported url|not installed|ENOENT|HTTP(?: Error)? (?:400|401|404|410)|error: 404|requested format is not available|DRM protected|No peers sent data/i;
+  /certificate|certificat|self.signed|unsupported url|not installed|ENOENT|HTTP(?: Error)? (?:400|401|404|410)|error: 404|requested format is not available|DRM protected|No peers sent data|unsupported proxy/i;
 
 function legacyCookies(raw: string, url: URL): BrowserCookie[] {
   return raw.split(';').flatMap((pair) => {
@@ -685,6 +685,8 @@ class DownloadManager {
     this.broadcast(download);
     let cookieDir: string | undefined;
     let lease: GateLease | undefined;
+    /** The lease shares the total limit (rather than only carrying the route). */
+    let shared = false;
     let settled = '';
     try {
       const cookieFile = await sessionJar(download.url, this.sessions.get(download.id));
@@ -739,7 +741,12 @@ class DownloadManager {
             return undefined;
           });
         controller.signal.throwIfAborted();
+        shared = !!lease;
         if (!lease && this.speedLimitBps) this.appendLog(download.id, why + ', so this transfer is limited on its own.');
+      }
+      if (!lease && download.type === 'youtube') {
+        lease = await this.carryRoute(download);
+        controller.signal.throwIfAborted();
       }
       const context = {
         job: download,
@@ -747,7 +754,7 @@ class DownloadManager {
         torrentPath: download.importedTorrent ? torrentFile(download.id) : undefined,
         signal: controller.signal,
         cookieFile,
-        limit: lease ? 0 : (download.torrentDownloadLimit ?? this.speedLimitBps),
+        limit: shared ? 0 : (download.torrentDownloadLimit ?? this.speedLimitBps),
         gate: lease,
         uploadLimit: download.torrentUploadLimit?.toString() ?? this.uploadLimit,
         highThroughput: this.highThroughput,
@@ -799,7 +806,11 @@ class DownloadManager {
         );
         download.progress = download.downloaded = download.size = 0;
         this.appendLog(download.id, 'Found a media page or manifest. Starting the video extractor.');
-        saved = await transfer({ ...context, path: download.outputPath });
+        if (!lease) {
+          lease = await this.carryRoute(download);
+          controller.signal.throwIfAborted();
+        }
+        saved = await transfer({ ...context, path: download.outputPath, gate: lease });
       }
       const stagedVideo = download.type === 'youtube' && download.mediaTemplate === 3;
       if (stagedVideo || (download.type === 'http' && download.discoverFilename)) {
@@ -894,6 +905,23 @@ class DownloadManager {
       if (download.uploadSpeed !== undefined) download.uploadSpeed = 0;
       if (this.downloads.has(download.id)) this.broadcast(download);
     }
+  }
+
+  /**
+   * yt-dlp hands some streams to FFmpeg, which takes only an http:// proxy and connects straight
+   * out otherwise. A media transfer with any other route (Tor, a SOCKS or HTTPS proxy) therefore
+   * goes through the engine's loopback gate, which chains to that route and is an http:// proxy
+   * every tool can use. It does not hold the transfer back. A route the gate cannot chain stops the
+   * transfer rather than letting part of it go around the route.
+   */
+  private async carryRoute(download: Download): Promise<GateLease | undefined> {
+    if (!download.proxy || /^http:\/\//i.test(download.proxy)) return undefined;
+    const lease = await bandwidthGate.open(download.id, { upstream: download.proxy, metered: false }).catch(() => undefined);
+    if (lease) return lease;
+    throw new Error(
+      'This proxy is not supported for media downloads: FLUX cannot pass it to every tool a media source may need, ' +
+        'so it did not start the download rather than let part of it go around the proxy. Use Tor, an HTTP proxy or a SOCKS5 proxy. (unsupported proxy)',
+    );
   }
 
   private scheduleRetry(download: Download, reason: string, delay: number) {
