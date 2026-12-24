@@ -36,8 +36,10 @@ const finishedAt = (iso?: string) => {
     : date.toLocaleDateString(undefined, { month: 'short', day: 'numeric' });
 };
 /** Design review (contextual rows): the quieter second line under the file name. */
-function rowSubline(job: Job) {
+function rowSubline(job: Job, now: number) {
   if (job.status === 'error') return diagnosis(job.error).split('. ')[0];
+  // Waiting for the network, with data or without: when the next check runs.
+  if (isWaiting(job)) return waitingNote(job, now);
   // A torrent or Metalink file saved instead of started (a route it must not bypass): say so.
   if (job.note) return job.note.split('. ')[0];
   const source = job.importedTorrent ? 'Imported torrent' : host(job.url);
@@ -153,7 +155,7 @@ export const QueueRow = memo(function QueueRow({
             </span>
             {contextual && (
               <small className={'file-sub' + (job.status === 'error' ? ' note-error' : '')} title={job.error ? diagnosis(job.error) : undefined}>
-                {rowSubline(job)}
+                {rowSubline(job, now)}
               </small>
             )}
             <span className="row-compact-stats">

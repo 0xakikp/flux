@@ -65,6 +65,28 @@ test('status sorts in lifecycle order, not alphabetically', () => {
   assert.deepEqual(names(list, { key: 'status', descending: false }), ['downloading', 'queued', 'paused', 'error', 'completed']);
 });
 
+test('a transfer waiting for its network keeps its place while the engine checks', () => {
+  const list = [
+    job({ filename: 'moving', status: 'downloading', speed: 2, eta: '30s', createdAt: '2026-12-01T00:00:01.000Z' }),
+    job({ filename: 'queued', status: 'queued', createdAt: '2026-12-01T00:00:02.000Z' }),
+    job({ filename: 'paused', status: 'paused', createdAt: '2026-12-01T00:00:03.000Z' }),
+  ];
+  // Between checks the engine reports it queued; during a check, downloading at 0 B/s.
+  const between = job({ filename: 'waiting', status: 'queued', waiting: 'network', createdAt: '2026-12-01T00:00:04.000Z' });
+  const checking = { ...between, status: 'downloading', speed: 0, eta: '—' };
+  for (const sort of [
+    { key: 'status', descending: false },
+    { key: 'status', descending: true },
+    { key: 'speed', descending: false },
+    { key: 'speed', descending: true },
+    { key: 'eta', descending: false },
+  ] as Sort[]) {
+    assert.deepEqual(names([...list, checking], sort), names([...list, between], sort), JSON.stringify(sort));
+  }
+  assert.deepEqual(names([...list, between], { key: 'status', descending: false }), ['moving', 'queued', 'waiting', 'paused']);
+  assert.equal(etaSeconds({ ...checking, eta: '20s' }), null);
+});
+
 test('ties keep newest first, so equal rows never trade places', () => {
   const list = [
     job({ filename: 'older', progress: 50, createdAt: '2026-12-01T00:00:00.000Z' }),
