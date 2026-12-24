@@ -1,11 +1,13 @@
 // FLUX Pulse (design review): the live state of the queue in a small space. Every number is the
 // engine's own reading (the sum of the speeds aria2, curl and yt-dlp report), sampled once a
 // second while the window is visible. Nothing is drawn when nothing moves.
+import { useId } from 'react';
 import { speed, type Job } from '../downloads';
 import { SAMPLES, usePulse, type PulseReading } from './pulse-store';
 
 /** An area chart of the readings; the newest is at the right edge. */
 export function PulseLine({ history, width, height, label }: { history: number[]; width: number; height: number; label: string }) {
+  const fade = useId();
   const values = history.length ? history : [0];
   // A floor keeps a trickle from filling the chart; the scale follows the visible peak.
   // Headroom above the peak keeps a steady rate a line, not a filled block.
@@ -17,7 +19,14 @@ export function PulseLine({ history, width, height, label }: { history: number[]
   const area = line + ` L${width} ${height} L${offset.toFixed(1)} ${height} Z`;
   return (
     <svg className="pulse-line" width={width} height={height} viewBox={`0 0 ${width} ${height}`} role="img" aria-label={label}>
-      <path className="pulse-area" d={area} />
+      <defs>
+        {/* The fill fades toward the baseline, so a steady rate reads as a line, not a block. */}
+        <linearGradient id={fade} x1="0" y1="0" x2="0" y2="1">
+          <stop offset="0" className="pulse-fade-top" />
+          <stop offset="1" className="pulse-fade-bottom" />
+        </linearGradient>
+      </defs>
+      <path className="pulse-area" d={area} fill={`url(#${fade})`} />
       <path className="pulse-stroke" d={line} />
       <circle className="pulse-now" cx={width - 1.5} cy={y(values[values.length - 1])} r="2" />
     </svg>
