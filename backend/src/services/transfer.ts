@@ -259,7 +259,7 @@ async function video(t: Transfer) {
       throw err;
     // The update comes from GitHub over a direct connection, which would not use the route.
     if (hasRoute(job)) {
-      t.log('FLUX did not update yt-dlp for this transfer: the update would not go through its ' + (job.useTor ? 'Tor route' : 'proxy') + '. A transfer without a route updates it, or update yt-dlp yourself.');
+      t.log('FLUX did not update yt-dlp for this transfer: the update would not go through its ' + (job.useTor ? 'Tor route' : 'proxy') + '. Check for updates in Settings › Transfers updates it over a direct connection.');
       throw err;
     }
     t.log('Checking for a YouTube extractor update.');
