@@ -1,11 +1,8 @@
 /* Design review layer. Everything here is scoped to [data-direction], which only review builds
    set (explore/direction.ts); the shipped design never matches these selectors. */
-@import '@fontsource-variable/inter/index.css';
 @import '@fontsource-variable/geist/index.css';
 @import '@fontsource-variable/geist-mono/index.css';
-@import './a.css';
-@import './b.css';
-@import './c.css';
+@import './shared.css';
 @import './d.css';
 @import './studio-d.css';
 @import './d-settings.css';
@@ -88,43 +85,6 @@
   transform: translateX(4px);
 }
 
-/* ── Review switcher (review builds only) ── */
-.review-switch {
-  position: fixed;
-  left: 50%;
-  bottom: 40px;
-  z-index: 60;
-  transform: translateX(-50%);
-  display: flex;
-  align-items: center;
-  gap: 2px;
-  padding: 3px;
-  border-radius: 999px;
-  background: color-mix(in srgb, var(--raised) 92%, transparent);
-  box-shadow: var(--shadow-pop), 0 0 0 1px var(--line);
-  backdrop-filter: blur(12px);
-  font-size: 12px;
-}
-.review-switch span {
-  padding: 0 8px 0 10px;
-  color: var(--muted);
-}
-.review-switch button {
-  height: 24px;
-  min-width: 30px;
-  padding: 0 9px;
-  border-radius: 999px;
-  color: var(--text-2);
-  font-weight: 500;
-}
-.review-switch button:hover {
-  background: var(--hover);
-}
-.review-switch button[aria-pressed='true'] {
-  background: var(--text);
-  color: var(--bg);
-}
-
 /* ── Layout of Downloads with an inspector ── */
 /* :not([hidden]) so the grid never overrides the hidden attribute (Media Studio, Settings). */
 [data-direction] .shell > main.downloads:not([hidden]) {
@@ -177,12 +137,20 @@
   animation: x-slide-left var(--m-panel) var(--m-enter);
 }
 .xi-bottom {
-  height: min(300px, 38vh);
+  position: relative;
+  /* Layout › Inspector: the height at the bottom, which a drag on the top edge also sets. */
+  height: var(--pane-height, min(300px, 38vh));
   border-top: 1px solid var(--line);
   animation: x-rise var(--m-panel) var(--m-enter);
 }
 .xi-collapsed {
   border-top: 1px solid var(--line);
+}
+.xi-resize {
+  top: -4px;
+  left: 0;
+  right: 0;
+  height: 8px;
 }
 .xi-head {
   flex: none;

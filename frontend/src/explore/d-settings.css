@@ -1,3 +1,74 @@
+/* Settings: the page is a container, so its rows can stack in a narrow window. */
+.settings-page {
+  container-type: inline-size;
+}
+
+/* The controls the rows use (settingRows.tsx). */
+.setting-input,
+.setting-select {
+  height: 30px;
+  padding: 0 10px;
+  border: 1px solid var(--control-line);
+  border-radius: 6px;
+  background: var(--bg);
+  color: var(--text);
+  font-size: var(--text-md);
+}
+.setting-input {
+  width: 120px;
+  font-variant-numeric: tabular-nums;
+}
+.setting-select {
+  min-width: 72px;
+}
+.setting-input:focus,
+.setting-select:focus {
+  outline: 0;
+  border-color: var(--accent);
+  box-shadow: 0 0 0 3px var(--accent-soft);
+}
+.setting-select:disabled {
+  opacity: 0.55;
+}
+.setting-folder {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  min-width: 0;
+}
+.setting-path {
+  max-width: 300px;
+  font-size: var(--text-sm);
+  line-height: 1.5;
+  color: var(--text-2);
+  overflow-wrap: anywhere;
+}
+.setting-state {
+  display: inline-flex;
+  align-items: center;
+  gap: 7px;
+  font-size: var(--text-sm);
+  color: var(--text-2);
+}
+.setting-state i {
+  width: 7px;
+  height: 7px;
+  border-radius: 50%;
+  background: var(--faint);
+}
+.setting-state.on i {
+  background: var(--green);
+}
+.setting-density {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+}
+.setting-density small {
+  font-size: var(--text-xs);
+  color: var(--muted);
+}
+
 /* Direction D · Settings (explore/SettingsD.tsx). Review builds only: loaded through explore.css,
    and every rule is scoped to [data-direction='d'] or to D-only classes (xs-). The page is two
    regions on two surfaces, like the Downloads workspace: the sections on the chrome, the canvas on

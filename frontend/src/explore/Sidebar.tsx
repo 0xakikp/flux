@@ -1,7 +1,7 @@
-// Directions B and D (design review): an optional sidebar for views and file types. It collapses
-// to an icon rail. In B the Pulse meter sits at its foot; in D, where the Pulse strip carries the
-// rate, the foot shows the engine's state and a control that hides the sidebar. Collections are
-// not offered because the engine has no collections to show.
+// The sidebar: the transfer views, then the file types in the queue. It collapses to an icon rail
+// and can be hidden. Its foot shows the engine's state (the Pulse strip carries the rate) and a
+// control that hides the sidebar. Collections are not offered because the engine has no
+// collections to show.
 import {
   AlertCircle,
   Archive,
@@ -20,8 +20,6 @@ import {
   type LucideIcon,
 } from 'lucide-react';
 import { categoryNames } from '../downloads';
-import type { Job } from '../downloads';
-import { PulseMeter } from './Pulse';
 
 const viewIcons: Record<string, LucideIcon> = {
   'All transfers': Layers,
@@ -51,11 +49,7 @@ export function Sidebar({
   typeCounts,
   fileType,
   setFileType,
-  jobs,
   online,
-  expanded,
-  expand,
-  variant = 'b',
   hide,
 }: {
   collapsed: boolean;
@@ -67,17 +61,13 @@ export function Sidebar({
   typeCounts: Map<string, number>;
   fileType: string;
   setFileType: (type: string) => void;
-  jobs: Job[];
   online: boolean;
-  expanded: boolean;
-  expand: () => void;
-  variant?: 'b' | 'd';
-  /** D: hides the sidebar; the title bar's sidebar button brings it back. */
-  hide?: () => void;
+  /** Hides the sidebar; the title bar's sidebar button brings it back. */
+  hide: () => void;
 }) {
   const present = types.filter((name) => typeCounts.get(name));
   return (
-    <nav className={'xb-side' + (collapsed ? ' collapsed' : '') + (variant === 'd' ? ' xd-side' : '')} aria-label="Transfers and file types">
+    <nav className={'xb-side xd-side' + (collapsed ? ' collapsed' : '')} aria-label="Transfers and file types">
       <div className="xb-side-scroll">
         <h2 className="xb-group">Transfers</h2>
         {views.map((name) => {
@@ -96,7 +86,7 @@ export function Sidebar({
             </button>
           );
         })}
-        {present.length > 0 && <h2 className="xb-group">{variant === 'd' ? 'Library' : 'File types'}</h2>}
+        {present.length > 0 && <h2 className="xb-group">Library</h2>}
         {present.map((name) => {
             const Icon = typeIcons[name] ?? File;
             const label = categoryNames[name] || name;
@@ -115,20 +105,15 @@ export function Sidebar({
             );
           })}
       </div>
-      {variant === 'b' && !collapsed && <PulseMeter jobs={jobs} online={online} expanded={expanded} expand={expand} />}
-      {variant === 'd' && (
-        <div className="xd-side-foot">
-          <span className="xd-engine" role="status" title={online ? 'Engine online' : 'Engine offline'}>
-            <i className={'engine-dot' + (online ? ' on' : '')} aria-hidden="true" />
-            <span className="xb-label">{online ? 'Engine online' : 'Engine offline'}</span>
-          </span>
-          {hide && (
-            <button className="xd-side-hide" onClick={hide} aria-label="Hide sidebar" title="Hide sidebar">
-              <PanelLeftClose size={15} strokeWidth={1.7} aria-hidden="true" />
-            </button>
-          )}
-        </div>
-      )}
+      <div className="xd-side-foot">
+        <span className="xd-engine" role="status" title={online ? 'Engine online' : 'Engine offline'}>
+          <i className={'engine-dot' + (online ? ' on' : '')} aria-hidden="true" />
+          <span className="xb-label">{online ? 'Engine online' : 'Engine offline'}</span>
+        </span>
+        <button className="xd-side-hide" onClick={hide} aria-label="Hide sidebar" title="Hide sidebar">
+          <PanelLeftClose size={15} strokeWidth={1.7} aria-hidden="true" />
+        </button>
+      </div>
     </nav>
   );
 }

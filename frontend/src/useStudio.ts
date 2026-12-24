@@ -1,6 +1,5 @@
-// Media Studio's state and actions. The shipped layout (MediaStudio.tsx) and the Direction D
-// review layout (explore/StudioD.tsx) both render this one state, so switching layouts keeps
-// the source, the settings and the export in progress.
+// Media Studio's state and actions. MediaStudio.tsx renders them; the state lives here so the
+// Studio keeps the source, the settings and the export in progress while it is hidden.
 import { useEffect, useRef, useState } from 'react';
 import { apiUrl, authHeaders, mediaUrl as ticketedUrl, request } from './api';
 import { kind, type Job } from './downloads';
@@ -19,7 +18,6 @@ import {
   type Quality,
   type QualityTable,
   type Source,
-  type StudioLayout,
   type Tool,
 } from './studioModel';
 
@@ -33,13 +31,11 @@ export function useStudio({
   folder,
   seed,
   active,
-  layout,
 }: {
   jobs: Job[];
   folder?: string;
   seed?: Job;
   active: boolean;
-  layout: StudioLayout;
 }) {
   const [tool, setTool] = useState<Tool>('Convert');
   const [source, setSource] = useState<Source>();
@@ -161,8 +157,8 @@ export function useStudio({
       setY(0.5);
       setScale(null);
       setLast('');
-      // D offers only the tools a source can use, so it moves off one that no longer fits.
-      if (layout === 'd' && !toolFits(tool, data)) setTool('Convert');
+      // Only the tools a source can use are offered, so the Studio moves off one that no longer fits.
+      if (!toolFits(tool, data)) setTool('Convert');
     } catch (e) {
       if (seq === ticket.current) setError((e as Error).message);
     } finally {
@@ -183,14 +179,14 @@ export function useStudio({
   const box = cropBox(source, crop);
   const plan: Plan = { tool, format: selected, quality, start, end, crop, scale };
   const clipOk = clipValid(start, end, source?.duration || 0);
-  const valid = canExport(source, plan, selected, layout);
+  const valid = canExport(source, plan, selected);
 
   async function exportFile() {
     if (!source || !valid || busy) return;
     setBusy('Starting export…');
     setError('');
     try {
-      const job = await request<Job>('/convert', 'POST', exportBody(source, plan, formats, selected, layout));
+      const job = await request<Job>('/convert', 'POST', exportBody(source, plan, formats, selected));
       setLast(job.id);
     } catch (e) {
       setError((e as Error).message);

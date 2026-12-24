@@ -1,7 +1,8 @@
-// Adaptive inspector (design review). What it shows follows the transfer: a finished file leads
-// with the file and what to do with it, a moving transfer with its progress, a failed one with
-// the reason and how to recover. The engine log stays one click away. It docks on the right, at
-// the bottom, or collapses to a single line.
+// The inspector. What it shows follows the transfer: a finished file leads with the file and what
+// to do with it, a moving transfer with its progress, a failed one with the reason and how to
+// recover. Its activity (speed readings and the engine log) and every detail of the transfer
+// (route, stream, limits, the full source and save paths) are one click away. It docks on the
+// right or at the bottom, where it can be resized, or collapses to a single line.
 import { useState, type ReactNode } from 'react';
 import {
   ArrowDownToLine,
@@ -25,11 +26,15 @@ import { canOpen } from '../openable';
 import { diagnosis, downloadAgain, host, isActive, isWaiting, kind, remaining, size, speed, statusLabel, waitingDetail, waitingNote, type Job } from '../downloads';
 import { useNow } from '../useNow';
 import FilePreview from '../FilePreview';
-import { EngineLog, SpeedHistory } from '../TransferPane';
+import { EngineLog, SpeedHistory } from '../TransferActivity';
 import { useHistory } from '../useHistory';
 import { transferAction } from '../queueSelection';
+import { ResizeHandle } from '../ResizeHandle';
+import type { InspectorDock } from '../layout-model';
 
-export type Dock = 'right' | 'bottom' | 'collapsed';
+export type Dock = InspectorDock;
+/** The inspector's two folded sections; the menu's Show activity and Show details open them. */
+export type InspectorSection = 'Activity' | 'Details';
 
 const isTorrent = (job: Job) => job.type === 'torrent' || job.type === 'magnet';
 const when = (iso?: string) => {
@@ -51,6 +56,55 @@ function Fact({ label, children, mono }: { label: string; children: ReactNode; m
   );
 }
 
+const limit = (bytes?: number) => (bytes === undefined ? 'Engine default' : bytes ? size(bytes) + '/s' : 'Unlimited');
+
+/** Everything the engine reports about a transfer, including what the state-led body leaves out. */
+function Details({ job }: { job: Job }) {
+  const torrent = isTorrent(job);
+  const live = job.status === 'downloading' || job.status === 'seeding';
+  const facts: [string, ReactNode][] = [
+    ['Type', kind(job)],
+    ...(job.sourceFormat ? [['Selected stream', job.sourceFormat] as [string, ReactNode]] : []),
+    ...(job.format ? [['Output format', job.format.toUpperCase()] as [string, ReactNode]] : []),
+    ['Transferred', size(job.downloaded) + (job.size ? ' of ' + size(job.size) : '')],
+    ['Speed', speed(job.speed)],
+    ['Time left', job.eta || '—'],
+    ['Connections', job.connections],
+    ['Route', job.useTor ? 'Tor proxy' : job.proxy ? 'Proxy' : 'Direct'],
+  ];
+  if (torrent) {
+    if (live && job.seeds !== undefined) facts.push(['Connected seeds', job.seeds]);
+    if (live)
+      facts.push(
+        ['Peers and servers', job.peers ?? '—'],
+        ['Estimated leechers', job.leechers ?? '—'],
+        ['Upload speed', job.uploadSpeed === undefined ? '—' : speed(job.uploadSpeed)],
+      );
+    facts.push(['Download limit', limit(job.torrentDownloadLimit)], ['Upload limit', limit(job.torrentUploadLimit)]);
+  }
+  return (
+    <div className="xi-details">
+      <dl className="xi-facts">
+        {facts.map(([label, value]) => (
+          <Fact key={label} label={label}>
+            {value ?? '—'}
+          </Fact>
+        ))}
+      </dl>
+      <label className="xi-path">
+        <span>{job.importedTorrent ? 'Magnet link' : 'Source URL'}</span>
+        <input readOnly value={job.url} />
+      </label>
+      {job.outputPath && (
+        <label className="xi-path">
+          <span>Save location</span>
+          <input readOnly value={job.outputPath} />
+        </label>
+      )}
+    </div>
+  );
+}
+
 export function Inspector({
   job,
   online,
@@ -63,6 +117,9 @@ export function Inspector({
   added,
   notify,
   narrow = false,
+  section,
+  setSection,
+  height,
 }: {
   job: Job;
   online: boolean;
@@ -70,6 +127,11 @@ export function Inspector({
   /** Too narrow for a panel beside the list: the right dock is shown below instead. */
   narrow?: boolean;
   setDock: (dock: Dock) => void;
+  /** The folded section that is open, if any. */
+  section: InspectorSection | null;
+  setSection: (section: InspectorSection | null) => void;
+  /** Docked at the bottom: its height, and how a drag on its top edge changes it. */
+  height: { value: number; max: number; change: (px: number) => void; reset: () => void };
   close: () => void;
   act: (verb: 'pause' | 'resume' | 'retry') => void;
   remove: () => void;
@@ -78,7 +140,6 @@ export function Inspector({
   notify: (message: string) => void;
 }) {
   const charted = useHistory(job, online);
-  const [log, setLog] = useState(false);
   const [busy, setBusy] = useState(false);
   const waiting = isWaiting(job);
   const now = useNow(waiting);
@@ -307,8 +368,30 @@ export function Inspector({
 
   // Only a finished video or picture earns the large preview; anything else keeps the compact tile.
   const visual = job.status === 'completed' && (kind(job) === 'Videos' || kind(job) === 'Images');
+  // A moving transfer draws its speed in the body; any other keeps its readings under Activity.
+  const movingNow = !waiting && (job.status === 'downloading' || job.status === 'converting' || job.status === 'seeding');
+  const readings = !movingNow && (!!charted.speedHistory?.length || !!charted.uploadHistory?.length);
+  const fold = (name: InspectorSection) => (
+    <button aria-expanded={section === name} aria-controls={'inspector-' + name.toLowerCase()} onClick={() => setSection(section === name ? null : name)}>
+      {section === name ? <ChevronDown size={13} /> : <ChevronRight size={13} />}
+      {name}
+    </button>
+  );
   return (
     <aside className={'xi xi-' + dock} id="transfer-inspector" tabIndex={-1} aria-label={'Inspector: ' + job.filename}>
+      {dock === 'bottom' && (
+        <ResizeHandle
+          className="xi-resize"
+          axis="horizontal"
+          reverse
+          label="Resize inspector"
+          min={108}
+          max={height.max}
+          value={height.value}
+          change={height.change}
+          reset={height.reset}
+        />
+      )}
       {head}
       {dock !== 'collapsed' && (
         <div className="xi-body">
@@ -329,11 +412,21 @@ export function Inspector({
           )}
           {body}
           <div className="xi-log">
-            <button aria-expanded={log} onClick={() => setLog(!log)}>
-              {log ? <ChevronDown size={13} /> : <ChevronRight size={13} />}
-              Engine log
-            </button>
-            {log && <EngineLog job={job} online={online} />}
+            <div className="xi-folds">
+              {fold('Activity')}
+              {fold('Details')}
+            </div>
+            {section === 'Activity' && (
+              <div id="inspector-activity" className="xi-activity">
+                {readings && <SpeedHistory job={charted} />}
+                <EngineLog job={job} online={online} />
+              </div>
+            )}
+            {section === 'Details' && (
+              <div id="inspector-details">
+                <Details job={job} />
+              </div>
+            )}
           </div>
         </div>
       )}
