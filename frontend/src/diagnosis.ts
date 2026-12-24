@@ -1,6 +1,11 @@
 // What a failed transfer's engine message means, in a sentence a person can act on. The first
 // sentence is short enough for a row; the whole text goes in the inspector.
 export function diagnosis(error = '') {
+  // Write failures come first: their messages carry byte counts that other rules could misread.
+  if (/ENOSPC|No space left|Errno 28|not enough disk space/i.test(error))
+    return 'The disk is full. Free some space, then retry.';
+  if (/curl:\s*\(23\)|Failure writing output|Failed to write into|EACCES|EROFS|read-only file system/i.test(error))
+    return 'The file could not be written: the disk may be full or the folder may be read-only. Free some space or choose another folder, then retry.';
   if (/timed?\s*out|timeout|curl:\s*\(28\)/i.test(error))
     return 'Connection timed out. Check whether the source opens in your browser, then retry.';
   if (/certificate|SSL|TLS/i.test(error))

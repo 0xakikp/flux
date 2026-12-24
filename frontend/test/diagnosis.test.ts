@@ -11,6 +11,11 @@ test('engine messages map to a sentence a person can act on', () => {
     ['curl: (28) Operation timed out after 30000 milliseconds', /timed out/],
     ['curl: (6) Could not resolve host: example.invalid', /could not be resolved/],
     ['HTTP Error 403: Forbidden', /denied access/],
+    // Seen when the disk filled during a review run: curl and aria2 report it as a write failure.
+    ['curl: (23) Failure writing output to destination, passed 16384 returned 4294967295', /could not be written/],
+    ['Exception: [DefaultBtProgressInfoFile.cc:213] errorCode=1 Failed to write into the segment', /could not be written/],
+    ['ERROR: unable to write data: [Errno 28] No space left on device', /disk is full/],
+    ['errorCode=9 Not enough disk space', /disk is full/],
   ];
   for (const [message, expected] of cases) assert.match(diagnosis(message), expected, message);
   assert.equal(diagnosis('something unusual'), 'something unusual');
