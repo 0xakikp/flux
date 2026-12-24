@@ -59,6 +59,11 @@ The explore inspector, docked right, docked at the bottom, collapsed to one line
 - **Movable columns** (all designs): see D-23. `moveColumn` in `frontend/src/layout-model.ts`.
 - The status bar's Tor label no longer shrinks under the folder path in a narrow window.
 
+## Trying D
+
+- In a development build: the switcher at the foot of the window, `?direction=d` in the address, or the stored `flux.review.direction`.
+- A packaged review app opens on D when it is built with `VITE_FLUX_REVIEW=1 VITE_FLUX_REVIEW_DIRECTION=d` (add `VITE_FLUX_REVIEW_PRESENTATION=table` to start in Table). A stored choice still wins. Release builds ignore these variables.
+
 ## Not covered yet
 
 - Media Studio, the browser extension, Settings and the dialogs get D layouts in separate changes; until then they only take D's colours and type.

@@ -21,17 +21,27 @@ const params = new URLSearchParams(location.search);
 /** `?shots`: screenshots and recordings hide the review switcher. */
 export const shooting = params.has('shots');
 
+const isDirection = (value: unknown): value is Direction => (directions as unknown[]).includes(value);
+
+/**
+ * A review build's starting direction and D presentation, for a packaged review app that has to
+ * open on a direction without anyone pressing the switcher. Ignored in release builds.
+ */
+const built = import.meta.env.VITE_FLUX_REVIEW_DIRECTION;
+export const builtPresentation: 'flow' | 'table' =
+  import.meta.env.VITE_FLUX_REVIEW_PRESENTATION === 'table' ? 'table' : 'flow';
+
 function initial(): Direction {
   if (!reviewEnabled) return 'baseline';
   const asked = params.get('direction');
-  if (asked && (directions as string[]).includes(asked)) return asked as Direction;
+  if (isDirection(asked)) return asked;
   try {
     const saved = localStorage.getItem(storageKey);
-    if (saved && (directions as string[]).includes(saved)) return saved as Direction;
+    if (isDirection(saved)) return saved;
   } catch {
     /* private window */
   }
-  return 'baseline';
+  return isDirection(built) ? built : 'baseline';
 }
 
 export function useDirection(): [Direction, (next: Direction) => void] {
