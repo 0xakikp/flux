@@ -24,6 +24,8 @@ use std::time::{Duration, Instant};
 use sha2::{Digest, Sha256};
 use tauri::{Manager, RunEvent};
 
+#[cfg(debug_assertions)]
+mod dev_profile;
 mod menu;
 // Site logins in the Keychain (docs/design/CREDENTIAL_STORE.md). Off unless built with
 // `--features keychain`; compiled for tests either way.
@@ -556,6 +558,20 @@ fn set_dock_icon() {
 }
 
 fn main() {
+    // Debug builds run on a development profile of their own (dev_profile.rs), never on the
+    // owner's data, token, engine or WebView storage.
+    #[cfg(debug_assertions)]
+    let dev = dev_profile::isolate().unwrap_or_else(|err| {
+        eprintln!("FLUX debug build: {err}");
+        std::process::exit(1);
+    });
+    #[allow(unused_mut)]
+    let mut context = tauri::generate_context!();
+    #[cfg(debug_assertions)]
+    for window in &mut context.config_mut().app.windows {
+        window.profile_identifier = Some(dev.webview_profile);
+    }
+
     let builder = tauri::Builder::default().manage(Backend::default());
     #[cfg(target_os = "macos")]
     let builder = builder.menu(|handle| {
@@ -574,7 +590,7 @@ fn main() {
             show_extension,
             menu::menu_state
         ])
-        .build(tauri::generate_context!())
+        .build(context)
         .expect("error while building FLUX");
 
     app.run(|app, event| {

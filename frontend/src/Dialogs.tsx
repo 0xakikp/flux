@@ -32,6 +32,9 @@ export function Modal({
   useEffect(() => {
     const el = ref.current!;
     el.showModal();
+    // React runs autoFocus while the dialog is still closed, when nothing in it can take focus,
+    // and showModal() then focuses the first control (Close). Focus the intended one instead.
+    el.querySelector<HTMLElement>('[data-autofocus]')?.focus();
     return () => el.close();
   }, []);
   const outside = (e: { target: EventTarget; clientX: number; clientY: number }) => {
@@ -278,6 +281,7 @@ export function AddDownload({
             Download links
             <textarea
               autoFocus
+              data-autofocus
               rows={3}
               placeholder={shortLink?'Paste a YouTube Short or Instagram Reel link':'Paste a file, video or magnet link'}
               value={url}
@@ -501,7 +505,7 @@ export function RemoveTransfers({
         </p>
       )}
       <footer>
-        <button className="btn" autoFocus disabled={busy} onClick={close}>
+        <button className="btn" autoFocus data-autofocus disabled={busy} onClick={close}>
           Cancel
         </button>
         <button
