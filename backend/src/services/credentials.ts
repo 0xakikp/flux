@@ -1,5 +1,10 @@
-// Site logins for video sites, handed to yt-dlp through an owner-only options file
-// (source-info.ts). Passwords are never returned by the API.
+// Site logins for video sites, handed to yt-dlp on its standard input (source-info.ts), and the
+// logins of proxies that transfers use (docs/NETWORK_PRIVACY.md). Passwords are never returned by
+// the API.
+//
+// Proxy logins share the store under keys of their own, `flux-proxy:<uuid>`, which a transfer names
+// in its `proxyCredential` field; the transfer itself keeps only the proxy's address. They are
+// never listed as site logins and never matched against a site.
 //
 // Where they are kept (docs/design/CREDENTIAL_STORE.md):
 // - By default, the owner-only credentials.json in the engine's state folder, as before.
@@ -10,9 +15,11 @@
 //   Keychain into the file.
 //
 // Nothing happens on import. The engine calls start() once at startup.
+import { randomUUID } from 'node:crypto';
 import { join } from 'node:path';
 import { logger } from '../utils/logger.js';
 import { env, stateDir } from '../utils/brand.js';
+import { rememberLogin } from '../utils/redact.js';
 import { readJsonState } from '../utils/durable.js';
 import {
   FileCredentialBackend,
@@ -26,6 +33,15 @@ import { migrateToSecureStore, readJournal, rollbackToFile, type MigrationPaths 
 export type { Credential } from './credential-backends.js';
 
 const warn = (details: Record<string, unknown>, message: string) => logger.warn(details, message);
+
+const PROXY_KEY = 'flux-proxy:';
+/** Whether a store key holds a proxy login rather than a site login. */
+export const isProxyKey = (key: string) => key.startsWith(PROXY_KEY);
+/** A new key for a proxy login. */
+export const newProxyKey = () => PROXY_KEY + randomUUID();
+/** A key a transfer may name in `proxyCredential`. */
+export const validProxyKey = (key: unknown): key is string =>
+  typeof key === 'string' && /^flux-proxy:[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/.test(key);
 
 export function credentialPaths(dir = stateDir()): MigrationPaths {
   return { file: join(dir, 'credentials.json'), journal: join(dir, 'credentials-migration.json') };
@@ -86,19 +102,33 @@ class CredentialStore {
   private credentials = new Map<string, Credential>();
   private backend?: CredentialBackend;
   private starting?: Promise<void>;
+  /** Releases of the redaction registrations for each stored login (utils/redact.ts). */
+  private hidden = new Map<string, () => void>();
+
+  private keep(key: string, credential: Credential) {
+    this.hidden.get(key)?.();
+    this.credentials.set(key, credential);
+    // Any log line or message that would echo the password has it removed.
+    this.hidden.set(key, rememberLogin(credential.username, credential.password));
+  }
+
+  private drop(key: string) {
+    this.hidden.get(key)?.();
+    this.hidden.delete(key);
+    return this.credentials.delete(key);
+  }
 
   /** Load saved logins. Called once, by the engine at startup, never on import. Never rejects. */
   start(paths = credentialPaths()): Promise<void> {
     this.starting ??= (async () => {
       try {
         this.backend = await openCredentialBackend(paths);
-        const loaded = new Map<string, Credential>();
         for (const domain of await this.backend.list()) {
           const credential = await this.backend.get(domain);
-          if (credential) loaded.set(normalizeDomain(domain), credential);
+          if (credential) this.keep(normalizeDomain(domain), credential);
         }
-        this.credentials = loaded;
-        logger.info({ count: loaded.size, store: this.backend.kind }, 'Loaded stored site credentials');
+        const proxies = [...this.credentials.keys()].filter(isProxyKey).length;
+        logger.info({ count: this.credentials.size - proxies, proxies, store: this.backend.kind }, 'Loaded stored site credentials');
       } catch (err) {
         logger.error({ err }, 'Failed to load credentials');
       }
@@ -119,23 +149,54 @@ class CredentialStore {
 
   async set(domain: string, username: string, password: string) {
     const key = normalizeDomain(domain);
+    if (isProxyKey(key)) throw new Error('That name is reserved for proxy logins.');
     await (await this.ready()).set(key, { username, password });
-    this.credentials.set(key, { username, password });
+    this.keep(key, { username, password });
   }
 
   async remove(domain: string): Promise<boolean> {
     const key = normalizeDomain(domain);
-    if (!this.credentials.has(key)) return false;
+    if (isProxyKey(key) || !this.credentials.has(key)) return false;
     await (await this.ready()).delete(key);
-    return this.credentials.delete(key);
+    return this.drop(key);
   }
 
-  // Never exposes passwords
+  // Never exposes passwords, and never lists proxy logins.
   list(): { domain: string; username: string }[] {
-    return [...this.credentials.entries()].map(([domain, cred]) => ({
-      domain,
-      username: cred.username,
-    }));
+    return [...this.credentials.entries()]
+      .filter(([domain]) => !isProxyKey(domain))
+      .map(([domain, cred]) => ({ domain, username: cred.username }));
+  }
+
+  /** A proxy login, by its key. */
+  proxyLogin(key: string): Credential | undefined {
+    return isProxyKey(key) ? this.credentials.get(key) : undefined;
+  }
+
+  /** Keys of the proxy logins in the store. */
+  proxyKeys(): string[] {
+    return [...this.credentials.keys()].filter(isProxyKey);
+  }
+
+  /**
+   * Keeps a proxy login under `key`. It can be used at once; the returned promise settles when the
+   * store has saved it (and rejects if it could not, in which case it lasts until the engine stops).
+   */
+  setProxyLogin(key: string, credential: Credential): Promise<void> {
+    if (!isProxyKey(key)) return Promise.reject(new Error('Not a proxy login key'));
+    this.keep(key, { username: credential.username, password: credential.password });
+    return this.ready().then((backend) => backend.set(key, { username: credential.username, password: credential.password }));
+  }
+
+  /** Forgets a proxy login in memory only, after the store could not save it. */
+  forgetProxyLogin(key: string) {
+    if (isProxyKey(key)) this.drop(key);
+  }
+
+  async removeProxyLogin(key: string): Promise<void> {
+    if (!isProxyKey(key) || !this.credentials.has(key)) return;
+    await (await this.ready()).delete(key);
+    this.drop(key);
   }
 
   // Matches exact hostname or a stored parent domain (example.com matches www.example.com)
@@ -147,9 +208,9 @@ class CredentialStore {
       return undefined;
     }
     const exact = this.credentials.get(hostname);
-    if (exact) return exact;
+    if (exact && !isProxyKey(hostname)) return exact;
     for (const [domain, cred] of this.credentials.entries()) {
-      if (hostname.endsWith(`.${domain}`)) return cred;
+      if (!isProxyKey(domain) && hostname.endsWith(`.${domain}`)) return cred;
     }
     return undefined;
   }

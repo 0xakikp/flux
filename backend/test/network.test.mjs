@@ -306,7 +306,7 @@ test('a transfer that loses its network waits without its slot, keeps its place,
     (s) => s.downloads.find((d) => d.id === a.id)?.waiting === 'network',
     'The wait was not saved',
   );
-  assert.equal(saved.version, 5);
+  assert.equal(saved.version, 6);
   assert.deepEqual(saved.queue, [a.id, e.id], 'the waiting transfer stays ahead of one that never started');
   assert.deepEqual(saved.active, [g.id, a.id]);
 

@@ -141,8 +141,8 @@ test('a version 1 state file keeps its queue and limits and gains default settin
   assert.equal(saved.body.limitBps, 1572864);
   const written = await until(
     async () => JSON.parse(await readFile(state, 'utf8')),
-    (s) => s.version === 5,
-    'State was not saved as version 5',
+    (s) => s.version === 6,
+    'State was not saved as version 6',
   );
   assert.deepEqual(written.settings, { maxConcurrent: 2, maxRetries: 0, torDefault: true, totalLimit: false, networkWait: 30, resumeOnLaunch: false });
   assert.equal(written.downloads[0].id, paused.id);
@@ -221,13 +221,31 @@ test('concurrency and the Tor default apply while the engine runs', async (t) =>
   const declined = await add('/d.bin', { useTor: false });
   assert.notEqual(declined.useTor, true, 'an explicit choice wins over the default');
   assert.equal(declined.proxy, undefined);
-  // Torrents never take the default; only an explicit Tor request is refused.
+  // Torrents cannot go through Tor, and under the Tor default they are not added directly either
+  // unless the person chose direct for that torrent: never a silent direct connection.
   const magnet = 'magnet:?xt=urn:btih:' + 'c'.repeat(40) + '&dn=fixture';
-  const torrent = await call('/downloads', 'POST', { url: magnet });
-  assert.equal(torrent.status < 300, true, JSON.stringify(torrent.body));
-  assert.notEqual((torrent.body.download ?? torrent.body).useTor, true);
-  assert.equal((await call('/downloads', 'POST', { url: magnet.replace('c'.repeat(40), 'd'.repeat(40)), useTor: true })).status, 400);
-  // The queued magnet goes first, so it can never take a freed slot and reach out to peers.
-  for (const job of [torrent.body.download ?? torrent.body, unsaid, declined, a, b])
+  const unsaidTorrent = await call('/downloads', 'POST', { url: magnet });
+  assert.equal(unsaidTorrent.status, 400, JSON.stringify(unsaidTorrent.body));
+  assert.match(unsaidTorrent.body.error, /Use Tor for new downloads/);
+  assert.match(unsaidTorrent.body.error, /direct connection/);
+  const viaTor = await call('/downloads', 'POST', { url: magnet.replace('c'.repeat(40), 'd'.repeat(40)), useTor: true });
+  assert.equal(viaTor.status, 400);
+  assert.match(viaTor.body.error, /cannot go through Tor/);
+  const viaProxy = await call('/downloads', 'POST', { url: magnet.replace('c'.repeat(40), 'e'.repeat(40)), useTor: false, proxy: 'http://127.0.0.1:9' });
+  assert.equal(viaProxy.status, 400);
+  assert.match(viaProxy.body.error, /cannot use a proxy/);
+  const torrentAdd = await call('/torrents/add', 'POST', { magnet: magnet.replace('c'.repeat(40), 'f'.repeat(40)) });
+  assert.equal(torrentAdd.status, 400, 'the torrent route applies the same rule');
+  assert.equal((await call('/downloads')).body.downloads.filter((j) => j.type === 'magnet').length, 0, 'nothing refused was added');
+  // An explicit direct choice is the one way to add a torrent while Tor is the default.
+  const direct = await call('/downloads', 'POST', { url: magnet, useTor: false });
+  assert.equal(direct.status < 300, true, JSON.stringify(direct.body));
+  const directJob = direct.body.download ?? direct.body;
+  assert.equal(directJob.useTor, false, 'the direct choice is stored with the torrent');
+  assert.equal(directJob.proxy, undefined);
+  const directAdd = await call('/torrents/add', 'POST', { magnet: magnet.replace('c'.repeat(40), 'f'.repeat(40)), useTor: false });
+  assert.equal(directAdd.status, 201, JSON.stringify(directAdd.body));
+  // The queued magnets go first, so they can never take a freed slot and reach out to peers.
+  for (const job of [directJob, directAdd.body, unsaid, declined, a, b])
     assert.equal((await call('/downloads/' + job.id, 'DELETE')).status, 200);
 });

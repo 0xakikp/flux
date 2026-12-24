@@ -1,19 +1,52 @@
-import { execFile } from 'node:child_process';
-import { createHash } from 'node:crypto';
-import { existsSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs';
-import { mkdtemp, rm, writeFile } from 'node:fs/promises';
-import { tmpdir } from 'node:os';
+import { rm, writeFile } from 'node:fs/promises';
 import { basename, join } from 'node:path';
-import { promisify } from 'node:util';
 import type { BrowserCookie, DownloadCreateInput } from '../models/download.js';
 import { findSystemBinary, resolveBinary } from '../utils/dependencies.js';
+import { spawnTool, stopTool } from '../utils/children.js';
+import { privateTemp } from '../utils/private-temp.js';
+import { redactText } from '../utils/redact.js';
 import { credentialStore } from './credentials.js';
+import { curlProxyOptions, curlQuote, shellQuote, ytdlpLoginOptions, ytdlpProxyOptions, type ToolProxy } from './tool-options.js';
 
-const exec = promisify(execFile);
-type Context = Pick<
-  DownloadCreateInput,
-  'filename' | 'url' | 'referer' | 'userAgent' | 'proxy' | 'cookiesFromBrowser'
->;
+// The job's own `proxy` field is only its address; the route a tool uses, login included, is
+// passed separately as a ToolProxy and goes to the tool on standard input.
+type Context = Pick<DownloadCreateInput, 'filename' | 'url' | 'referer' | 'userAgent' | 'cookiesFromBrowser'>;
+
+/** A short lookup (curl -I, yt-dlp -J): output collected, options on standard input, a time limit. */
+export function lookup(
+  bin: string,
+  args: string[],
+  o: { input?: string; timeout: number; maxBuffer: number; signal?: AbortSignal },
+): Promise<string> {
+  return new Promise((resolve, reject) => {
+    const child = spawnTool(bin, args, { input: o.input });
+    let stdout = '';
+    let stderr = '';
+    let failure: Error | undefined;
+    const stop = (err: Error) => {
+      failure ??= err;
+      stopTool(child, 'SIGKILL');
+    };
+    const timer = setTimeout(() => stop(new Error('Command failed: timed out')), o.timeout);
+    const onAbort = () => stop(new Error('Cancelled'));
+    o.signal?.addEventListener('abort', onAbort, { once: true });
+    child.stdout.on('data', (chunk: Buffer) => {
+      stdout += chunk.toString('utf8');
+      if (stdout.length > o.maxBuffer) stop(new Error('Command failed: too much output'));
+    });
+    child.stderr.on('data', (chunk: Buffer) => {
+      if (stderr.length < 65536) stderr += chunk.toString('utf8');
+    });
+    child.on('error', (err) => (failure ??= err));
+    child.on('close', (code) => {
+      clearTimeout(timer);
+      o.signal?.removeEventListener('abort', onAbort);
+      if (failure) return reject(failure);
+      if (code !== 0) return reject(Object.assign(new Error('Command failed: ' + basename(bin) + ' exited with code ' + code), { stderr: redactText(stderr) }));
+      resolve(stdout);
+    });
+  });
+}
 export const browserName = /^(chrome|chromium|brave|firefox|edge|opera|safari|vivaldi)(?::[^\r\n=]+)?$/i;
 
 export function safeName(raw: string) {
@@ -37,7 +70,8 @@ export async function sessionJar(url: string, cookies: BrowserCookie[] | undefin
     .map((c) =>
       [host, 'FALSE', c.path || '/', c.secure ? 'TRUE' : 'FALSE', '0', c.name, c.value].join('\t'),
     );
-  const dir = await mkdtemp(join(tmpdir(), 'flux-session-'));
+  // In this engine's private temporary folder, which the next engine removes if this one is killed.
+  const dir = await privateTemp('session-');
   const file = join(dir, 'cookies.txt');
   try {
     await writeFile(file, ['# Netscape HTTP Cookie File', ...lines, ''].join('\n'), { mode: 0o600 });
@@ -48,38 +82,45 @@ export async function sessionJar(url: string, cookies: BrowserCookie[] | undefin
   }
 }
 
-// Site logins go to yt-dlp in an owner-only options file, never on the command line, where any
-// account on the machine could read them with `ps`. yt-dlp parses the file like a POSIX shell.
-let loginDir: string | undefined;
-const shellQuote = (value: string) => "'" + value.replace(/'/g, `'"'"'`) + "'";
-export function loginOptionsFile(username: string, password: string): string {
-  if (!loginDir) {
-    loginDir = mkdtempSync(join(tmpdir(), 'flux-login-')); // 0700
-    process.once('exit', () => rmSync(loginDir!, { recursive: true, force: true }));
-  }
-  const name = createHash('sha256').update(username + '\0' + password).digest('hex').slice(0, 24);
-  const file = join(loginDir, name + '.conf');
-  if (!existsSync(file))
-    writeFileSync(file, `--username ${shellQuote(username)}\n--password ${shellQuote(password)}\n`, { mode: 0o600 });
-  return file;
-}
-
-export function extractorContext(job: Context, jar?: string) {
+/**
+ * yt-dlp's options for a source: its arguments, and the text for its standard input. The source
+ * address (which can carry a login, a passkey or a signed token), the proxy (login included), the
+ * referrer and any stored site login go on standard input (`--config-locations -`), never on the
+ * command line, where any account on the Mac can read them with `ps`, and never in a file. The
+ * arguments then hold options only; callers must not add the address to them.
+ */
+export function extractorContext(
+  job: Context,
+  jar?: string,
+  proxy?: ToolProxy,
+  target: string = job.url,
+): { args: string[]; input: string } {
   const args = ['--ignore-config', '--no-playlist'];
-  if (job.proxy) args.push('--proxy', job.proxy);
-  if (job.referer) args.push('--referer', job.referer);
+  const config: string[] = [];
+  if (proxy) config.push(...ytdlpProxyOptions(proxy));
+  if (/[\x00-\x1f\x7f]/.test(target + (job.referer ?? '') + (job.userAgent ?? '')))
+    throw new Error('The link contains control characters the video extractor cannot read.');
+  if (job.referer) config.push('--referer ' + shellQuote(job.referer));
   if (job.userAgent) args.push('--user-agent', job.userAgent);
   if (jar) args.push('--cookies', jar);
   else if (job.cookiesFromBrowser && browserName.test(job.cookiesFromBrowser))
     args.push('--cookies-from-browser', job.cookiesFromBrowser);
   const credentials = credentialStore.getForUrl(job.url);
-  if (credentials) args.push('--config-locations', loginOptionsFile(credentials.username, credentials.password));
-  if (/(^|\.)(youtube\.com|youtu\.be|youtube-nocookie\.com)$/i.test(new URL(job.url).hostname)) {
+  if (credentials) config.push(...ytdlpLoginOptions(credentials.username, credentials.password));
+  // A config file's arguments that are not options are addresses, as on a command line. "--"
+  // cannot mark the address here: yt-dlp would read the command line's own options after it as
+  // addresses. So nothing that starts with "-" goes in (every address FLUX passes starts with a
+  // scheme or "ytsearch").
+  if (target.startsWith('-')) throw new Error('The link is not an address the video extractor can read.');
+  config.push(shellQuote(target));
+  // --ignore-config still reads the locations given here; "-" is standard input.
+  args.push('--config-locations', '-');
+  if (/^https?:/i.test(job.url) && /(^|\.)(youtube\.com|youtu\.be|youtube-nocookie\.com)$/i.test(new URL(job.url).hostname)) {
     const deno = findSystemBinary('deno');
     const node = deno ? null : findSystemBinary('node');
     if (deno || node) args.push('--js-runtimes', deno ? 'deno:' + deno : 'node:' + node);
   }
-  return args;
+  return { args, input: config.join('\n') + '\n' };
 }
 
 function fromPath(url: string) {
@@ -107,7 +148,20 @@ export function responseFilename(url: string, disposition: string, suggested?: s
   return name || suggested ? safeName(name || suggested!) : fromPath(url);
 }
 
-export async function fileInfo(job: Context, jar?: string, signal?: AbortSignal) {
+/** `curl --config -` lines for a source: its address, its referrer and the route. */
+export function curlSource(url: string, referer?: string, proxy?: ToolProxy) {
+  if (/[\x00-\x1f\x7f]/.test(url + (referer ?? ''))) throw new Error('The link contains control characters curl cannot read.');
+  return [
+    'url = ' + curlQuote(url),
+    // Brackets and braces in an address are characters, not curl's URL patterns.
+    'globoff',
+    ...(referer ? ['referer = ' + curlQuote(referer)] : []),
+    ...(proxy ? curlProxyOptions(proxy) : []),
+    '',
+  ].join('\n');
+}
+
+export async function fileInfo(job: Context, jar?: string, signal?: AbortSignal, proxy?: ToolProxy) {
   const args = [
     '--head',
     '--silent',
@@ -125,11 +179,18 @@ export async function fileInfo(job: Context, jar?: string, signal?: AbortSignal)
     '--write-out',
     '\nFLUX_URL %{url_effective}',
   ];
-  if (job.proxy) args.push('--noproxy', '', '--proxy', job.proxy);
-  if (job.referer) args.push('--referer', job.referer);
   if (job.userAgent) args.push('--user-agent', job.userAgent);
   if (jar) args.push('--cookie', jar);
-  const { stdout } = await exec('curl', [...args, '--', job.url], { signal, maxBuffer: 128 * 1024 });
+  // The address, the referrer and the route with its login go on standard input
+  // (services/tool-options.ts), never on the command line.
+  const input = curlSource(job.url, job.referer, proxy);
+  args.push('--config', '-');
+  const stdout = await lookup(findSystemBinary('curl') || 'curl', ['-q', ...args], {
+    input,
+    signal,
+    timeout: 12000,
+    maxBuffer: 128 * 1024,
+  });
   const last = stdout.slice(stdout.lastIndexOf('\nHTTP/') + 1);
   const finalUrl = /\nFLUX_URL (https?:\/\/[^\r\n]+)/i.exec(last)?.[1] || job.url;
   const disposition = /^content-disposition:\s*(.*)$/im.exec(last)?.[1] || '';
@@ -154,10 +215,11 @@ interface SourceFormat {
   ext?: string;
   has_drm?: boolean;
 }
-export async function videoInfo(job: Context, jar?: string, signal?: AbortSignal) {
+export async function videoInfo(job: Context, jar?: string, signal?: AbortSignal, proxy?: ToolProxy) {
   const binary = await resolveBinary('yt-dlp');
+  const context = extractorContext(job, jar, proxy);
   const args = [
-    ...extractorContext(job, jar),
+    ...context.args,
     '--skip-download',
     '--dump-single-json',
     '--no-warnings',
@@ -168,12 +230,10 @@ export async function videoInfo(job: Context, jar?: string, signal?: AbortSignal
     '10',
     '--retries',
     '1',
-    '--',
-    job.url,
   ];
   let output: string;
   try {
-    output = (await exec(binary, args, { maxBuffer: 24 * 1024 * 1024, timeout: 50000, signal })).stdout;
+    output = await lookup(binary, args, { input: context.input, maxBuffer: 24 * 1024 * 1024, timeout: 50000, signal });
   } catch (err) {
     const stderr = (err as { stderr?: string }).stderr || '';
     const reason =

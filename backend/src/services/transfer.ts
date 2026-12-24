@@ -1,16 +1,16 @@
 import { createInterface } from 'node:readline';
 import { basename, dirname, extname, join } from 'node:path';
 import { createWriteStream } from 'node:fs';
-import { mkdtemp, open, readdir, rename, rm, stat, unlink, writeFile } from 'node:fs/promises';
-import { tmpdir } from 'node:os';
+import { open, readdir, rename, stat, unlink } from 'node:fs/promises';
 import { Readable, Transform } from 'node:stream';
 import { pipeline } from 'node:stream/promises';
 import { findSystemBinary, resolveBinary, updateExtractor } from '../utils/dependencies.js';
-import { extractorContext, responseFilename, safeName } from './source-info.js';
+import { curlSource, extractorContext, responseFilename, safeName } from './source-info.js';
 import type { Download } from '../models/download.js';
 import { env, partialPrefix } from '../utils/brand.js';
 import { spawnTool, stopTool } from '../utils/children.js';
-import type { GateLease } from './bandwidth.js';
+import { aria2ProxyOptions, type ToolProxy } from './tool-options.js';
+import { toolRoute } from './routed-fetch.js';
 
 // Markers the engine asks yt-dlp and curl to print, so their output can be told apart from tool logs.
 const mark = {
@@ -51,10 +51,12 @@ interface Transfer {
   torrentPath?: string;
   signal: AbortSignal;
   limit: number;
-  /** Set when the transfer shares the total limit: route its web traffic through the gate. */
-  gate?: GateLease;
-  /** Owner-only option files that hand the gate's login to each tool (made by transfer()). */
-  gateFiles?: { aria2: string; curl: string; ytdlp: string };
+  /**
+   * The proxy every tool of this transfer uses, login included: the transfer's own route, or the
+   * engine's loopback gate (for the total limit, or for media with a route FFmpeg could not use).
+   * The tools get it on standard input (services/tool-options.ts), never on the command line.
+   */
+  proxy?: ToolProxy;
   uploadLimit?: string;
   highThroughput: boolean;
   cookieFile?: string;
@@ -80,10 +82,17 @@ const PROXY_VARIABLES = /^(all|http|https|ftp|no)_proxy$/i;
 const withoutProxyVariables = (env: NodeJS.ProcessEnv) =>
   Object.fromEntries(Object.entries(env).filter(([name]) => !PROXY_VARIABLES.test(name)));
 
-async function run(t: Transfer, bin: string, args: string[], onLine?: (line: string) => void, env?: NodeJS.ProcessEnv) {
+async function run(
+  t: Transfer,
+  bin: string,
+  args: string[],
+  onLine?: (line: string) => void,
+  env?: NodeJS.ProcessEnv,
+  input?: string,
+) {
   t.signal.throwIfAborted();
   await new Promise<void>((resolve, reject) => {
-    const child = spawnTool(bin, args, env ? { env } : {});
+    const child = spawnTool(bin, args, { ...(env ? { env } : {}), input });
     const stop = () => stopTool(child);
     t.signal.addEventListener('abort', stop, { once: true });
     let lastError = '';
@@ -166,10 +175,11 @@ function videoOptions(quality = 'best', format?: string, sourceFormat?: string, 
 
 async function video(t: Transfer) {
   const { job } = t;
+  // The address, the proxy (the gate, or the route itself when it is a plain http:// proxy without a
+  // login) and any site login go to yt-dlp on standard input.
+  const context = extractorContext(job, t.cookieFile, t.proxy);
   const args = [
-    // Through the gate, the transfer's own proxy is reached by the gate, not by yt-dlp.
-    ...extractorContext(t.gateFiles ? { ...job, proxy: undefined } : job, t.cookieFile),
-    ...(t.gateFiles ? ['--config-locations', t.gateFiles.ytdlp] : []),
+    ...context.args,
     '--no-simulate',
     '--newline',
     '--progress',
@@ -244,9 +254,9 @@ async function video(t: Transfer) {
     t.update();
   };
   const binary = await resolveBinary('yt-dlp');
-  const command = [...args, '--', job.url];
+  const command = args;
   try {
-    await run(t, binary, command, consume);
+    await run(t, binary, command, consume, undefined, context.input);
   } catch (err) {
     t.signal.throwIfAborted();
     if (hasRoute(job) && err instanceof Error && /requested format is not available/i.test(err.message))
@@ -257,20 +267,19 @@ async function video(t: Transfer) {
     if (!youtube || !(err instanceof Error) ||
         !/page needs to be reloaded|signature|challenge|unable to extract|requested format|no video formats|no such option/i.test(err.message))
       throw err;
-    // The update comes from GitHub over a direct connection, which would not use the route.
-    if (hasRoute(job)) {
-      t.log('FLUX did not update yt-dlp for this transfer: the update would not go through its ' + (job.useTor ? 'Tor route' : 'proxy') + '. Check for updates in Settings › Transfers updates it over a direct connection.');
-      throw err;
-    }
-    t.log('Checking for a YouTube extractor update.');
-    const next = await updateExtractor(binary).catch((updateError: Error) => {
+    // The update (GitHub's API, then the release file) goes through this transfer's own route:
+    // its proxy, Tor, or the gate chained to them. curl takes it on standard input.
+    const route = t.proxy ? toolRoute(t.proxy, job.useTor ? 'Tor' : 'the proxy', "this transfer's route") : undefined;
+    if (hasRoute(job) && !route) throw err;
+    t.log('Checking for a YouTube extractor update' + (route ? ' through ' + (job.useTor ? 'Tor' : 'its proxy') : '') + '.');
+    const next = await updateExtractor(binary, false, route).catch((updateError: Error) => {
       t.log('Extractor update unavailable: ' + updateError.message);
       return undefined;
     });
     t.signal.throwIfAborted();
     if (!next || (!next.installed && next.path === binary)) throw err;
     t.log('Retrying with the updated extractor.');
-    await run(t, next.path, command, consume);
+    await run(t, next.path, command, consume, undefined, context.input);
   }
   if (!finalPath || dirname(finalPath) !== dirname(t.path))
     throw new Error('The video extractor did not report a saved file.');
@@ -309,11 +318,11 @@ function readAriaProgress(t: Transfer, line: string) {
 async function aria(t: Transfer, torrent: boolean) {
   const { job } = t;
   const stall = torrent ? Math.round(torrentTimeout() * 60) : 0;
-  const gated = !!t.gateFiles && !torrent;
+  // Torrents never have a route (the engine refuses one): peer traffic cannot use a proxy.
+  const proxy = torrent ? undefined : t.proxy;
   const args = [
-    // Ignore a personal ~/.aria2/aria2.conf (an explicit conf-path replaces it too), and exit if the
-    // engine dies so no orphan keeps transferring.
-    gated ? '--conf-path=' + t.gateFiles!.aria2 : '--no-conf=true',
+    // Ignore a personal ~/.aria2/aria2.conf, and exit if the engine dies so no orphan keeps transferring.
+    '--no-conf=true',
     '--stop-with-process=' + process.pid,
     '--continue=true',
     '--auto-file-renaming=false',
@@ -341,21 +350,32 @@ async function aria(t: Transfer, torrent: boolean) {
   } else {
     const fast = t.highThroughput && !job.proxy && !job.retries;
     const connections = fast ? '16' : '4';
-    args.push('-x', connections, '-s', connections, '--min-split-size=' + (fast ? '1M' : '20M'), '-o', basename(t.path));
-    // A web download with a route (its own proxy, or Tor) stays one download: a torrent or Metalink
-    // file it fetches is saved, not followed. BitTorrent peers and other mirrors would not use the
-    // route, and nothing would tell the person. The engine says so when the file arrives.
-    if (hasRoute(job)) args.push('--follow-torrent=false', '--follow-metalink=false');
+    args.push('-x', connections, '-s', connections, '--min-split-size=' + (fast ? '1M' : '20M'));
+    // A web download with a route (its own proxy, Tor or the gate) stays one download: a torrent or
+    // Metalink file it fetches is saved, not followed. BitTorrent peers and other mirrors would not
+    // use the route, and nothing would tell the person. The engine says so when the file arrives.
+    if (hasRoute(job) || proxy) args.push('--follow-torrent=false', '--follow-metalink=false');
     t.log('Requesting up to ' + connections + ' file connections.');
   }
   if (t.ipv4 && !torrent) args.push('--disable-ipv6=true');
   if (t.limit) args.push('--max-download-limit=' + t.limit);
-  if (job.proxy && !gated) args.push('--all-proxy=' + job.proxy);
   if (t.cookieFile) args.push('--load-cookies=' + t.cookieFile);
-  if (job.referer) args.push('--referer=' + job.referer);
   if (job.userAgent) args.push('--user-agent=' + job.userAgent);
   let result = t.path;
-  const source = t.torrentPath ? ['--torrent-file=' + t.torrentPath] : ['--', job.url];
+  // The address (which can carry a login, a passkey or a signed token), its file name, the
+  // referrer and the proxy with its login go on standard input (aria2c --input-file=-), so none of
+  // them is on the command line. A torrent file from the device is named by its path.
+  let input: string | undefined;
+  if (!t.torrentPath) {
+    if (/[\x00-\x1f\x7f]/.test(job.url + (job.referer ?? ''))) throw new Error('The link contains characters aria2 cannot read.');
+    const options = [
+      ...(torrent ? [] : ['out=' + basename(t.path)]),
+      ...(job.referer ? ['referer=' + job.referer] : []),
+      ...(proxy ? aria2ProxyOptions(proxy) : []),
+    ];
+    input = [job.url, ...options.map((o) => ' ' + o), ''].join('\n');
+  } else if (job.referer) args.push('--referer=' + job.referer);
+  const source = t.torrentPath ? ['--torrent-file=' + t.torrentPath] : ['--input-file=-'];
   try {
     await run(
       t,
@@ -366,7 +386,9 @@ async function aria(t: Transfer, torrent: boolean) {
         const saved = line.match(/Download complete:\s*(.+)$/);
         if (torrent && saved) result = saved[1].trim();
       },
-      gated ? withoutProxyVariables(process.env) : undefined,
+      // Proxy variables would override the route given to aria2 (and NO_PROXY could bypass it).
+      proxy ? withoutProxyVariables(process.env) : undefined,
+      input,
     );
   } catch (err) {
     // aria2 ends with 7 (unfinished downloads) when the stop timeout passes.
@@ -378,7 +400,7 @@ async function aria(t: Transfer, torrent: boolean) {
 }
 
 async function nativeFile(t: Transfer, partial: string) {
-  if (t.job.proxy || t.cookieFile || t.limit || t.gate)
+  if (t.job.proxy || t.cookieFile || t.limit || t.proxy)
     throw new Error(
       'Install curl or aria2 to use a proxy, browser session or speed limit for file downloads.',
     );
@@ -405,6 +427,7 @@ async function nativeFile(t: Transfer, partial: string) {
 
 async function singleConnection(t: Transfer) {
   const partial = t.path + '.part';
+  const curl = findSystemBinary('curl') || 'curl';
   // aria2 may write segments out of order. Only resume curl's own contiguous partial.
   const args = [
     '-q', // must come first: ignore a personal ~/.curlrc
@@ -426,11 +449,11 @@ async function singleConnection(t: Transfer) {
     partial,
   ];
   if (t.ipv4) args.push('--ipv4');
-  if (t.gateFiles) args.push('--config', t.gateFiles.curl);
-  else if (t.job.proxy) args.push('--noproxy', '', '--proxy', t.job.proxy);
+  // The address, the referrer and the route (or the gate) with its login go on standard input.
+  const input = curlSource(t.job.url, t.job.referer, t.proxy);
+  args.push('--config', '-');
   if (t.limit) args.push('--limit-rate', String(t.limit));
   if (t.cookieFile) args.push('--cookie', t.cookieFile);
-  if (t.job.referer) args.push('--referer', t.job.referer);
   if (t.job.userAgent) args.push('--user-agent', t.job.userAgent);
   let finalUrl = t.job.url;
   let disposition = '';
@@ -457,10 +480,11 @@ async function singleConnection(t: Transfer) {
     t.update();
   }, 1000);
   try {
-    await run(t, 'curl', [...args, '--continue-at', '-', '--', t.job.url], readName);
+    await run(t, curl, [...args, '--continue-at', '-'], readName, undefined, input);
   } catch (err: any) {
     t.signal.throwIfAborted();
-    if (err instanceof ToolError && (err.code === 33 || (err.code === 22 && /\b416\b/.test(err.message)))) await run(t, 'curl', [...args, '--', t.job.url], readName);
+    if (err instanceof ToolError && (err.code === 33 || (err.code === 22 && /\b416\b/.test(err.message))))
+      await run(t, curl, args, readName, undefined, input);
     else if (err.code === 'ENOENT') await nativeFile(t, partial);
     else throw err;
   } finally {
@@ -472,66 +496,18 @@ async function singleConnection(t: Transfer) {
   return t.path;
 }
 
-/**
- * Writes the gate's address and login for each tool into a private folder. Passwords stay off the
- * command line, where any account could read them with `ps`. The folder goes when the call ends.
- */
-async function writeGateFiles(gate: GateLease) {
-  const dir = await mkdtemp(join(tmpdir(), 'flux-gate-')); // 0700
-  const files = { aria2: join(dir, 'aria2.conf'), curl: join(dir, 'curl.conf'), ytdlp: join(dir, 'yt-dlp.conf') };
-  try {
-    await writeFile(
-      files.aria2,
-      [
-        // all-proxy covers ftp:// too, where a source can redirect a transfer.
-        'all-proxy=' + gate.proxy,
-        'all-proxy-user=' + gate.user,
-        'all-proxy-passwd=' + gate.pass,
-        // CONNECT for plain HTTP too, unless the transfer's own proxy is an HTTP proxy: those often
-        // allow CONNECT only to port 443, so plain HTTP goes to it as a proxy request, as before.
-        'proxy-method=' + (gate.tunnel ? 'tunnel' : 'get'),
-        // A web download stays one download: a torrent or Metalink file it fetches is saved, not
-        // followed into transfers (BitTorrent peers, other mirrors) that would not share the total.
-        'follow-torrent=false',
-        'follow-metalink=false',
-        '',
-      ].join('\n'),
-      { mode: 0o600 },
-    );
-    await writeFile(
-      files.curl,
-      [
-        'proxy = "' + gate.proxy + '"',
-        'proxy-user = "' + gate.user + ':' + gate.pass + '"',
-        ...(gate.tunnel ? ['proxytunnel'] : []),
-        'noproxy = ""',
-        '',
-      ].join('\n'),
-      { mode: 0o600 },
-    );
-    // The login is hexadecimal, so the URL needs no quoting.
-    await writeFile(files.ytdlp, '--proxy ' + gate.url + '\n', { mode: 0o600 });
-    return { dir, files };
-  } catch (err) {
-    await rm(dir, { recursive: true, force: true });
-    throw err;
-  }
-}
-
-export async function transfer(t: Transfer) {
-  if (!t.gate) return runTransfer(t);
-  const { dir, files } = await writeGateFiles(t.gate);
-  try {
-    return await runTransfer({ ...t, gateFiles: files });
-  } finally {
-    await rm(dir, { recursive: true, force: true }).catch(() => undefined);
-  }
+/** Runs a transfer with the tool its kind needs. */
+export function transfer(t: Transfer) {
+  return runTransfer(t);
 }
 
 async function runTransfer(t: Transfer) {
   if (t.job.type === 'youtube') return video(t);
   if (t.job.type === 'magnet' || t.job.type === 'torrent') return aria(t, true);
-  if (!t.job.discoverFilename && !t.job.proxy?.startsWith('socks') && !(await stat(t.path + '.part').catch(() => null))) {
+  // aria2 speaks only to plain HTTP proxies: it takes socks and https:// proxy addresses as http://,
+  // which would send the login unencrypted to a TLS port. Those routes go to curl.
+  const ariaRoute = !t.proxy || t.proxy.gate || /^http:\/\//i.test(t.proxy.url);
+  if (!t.job.discoverFilename && ariaRoute && !t.job.proxy?.startsWith('socks') && !(await stat(t.path + '.part').catch(() => null))) {
     try {
       return await aria(t, false);
     } catch (err: any) {
