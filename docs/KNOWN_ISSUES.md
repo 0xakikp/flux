@@ -20,7 +20,6 @@ Open problems in FLUX 3.0 development builds, newest first. Each links to the au
 | The Content Security Policy and the narrower window permissions are only partly tried in the packaged app | A scratch build loaded its page and reached its engine (requests and the progress socket). Media, thumbnails, the title bar and menu events were checked only in Chrome; a missed source or permission would show as a blank image or video, or a title bar that does not drag | Planned (release candidate, by hand) |
 | The macOS menu bar and Open have not been used in the running app | They compile, and their rules are unit-tested; clicking through them waits for a scratch build that does not touch the installed app | Planned (release candidate) |
 | "Download again" for a signed-in source cannot reuse the browser session | The repeat may be refused by the site | Planned |
-| The hidden Media Studio and the Graphs panel still re-render on progress updates | Extra work while downloading | Planned |
 
 ## Platforms
 

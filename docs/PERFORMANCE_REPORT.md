@@ -62,6 +62,18 @@ At 10,000 transfers the old queue kept the main thread busy for about 43 % of ev
 - Below 120 rows nothing is windowed, so the 115-row case shows only the effect of memoized rows.
 - Searching still filters the whole list on each keystroke (32–33 ms at 1,000 and 10,000 rows). A precomputed search index is not done.
 
+### Hidden Media Studio (2026-12-24, no change made)
+
+While Downloads is shown, Media Studio is hidden but still re-renders on every progress update. Skipping those renders (a `memo` that holds the studio while it stays hidden) was measured with `scripts/perf/queue.mjs`, 3 runs of each build at 1280 × 800:
+
+| Transfers | Script time per second, current | With the studio held while hidden |
+|---|---|---|
+| 115 | 2.6–2.9 ms | 2.7–3.3 ms |
+| 1,015 | 3.4–3.9 ms | 3.3–4.1 ms |
+| 10,015 | 15.0–15.7 ms | 15.4–16.2 ms |
+
+The ranges overlap at every size, with no long tasks either way, so the change was not kept. The hidden studio's cost is below what this method can show. The Graphs panel renders nothing while closed; while open it redraws because it shows live speeds.
+
 ## Engine
 
 **Method.** Synthetic `state.json` files with 0 to 10,000 completed records, each with a 120-sample speed history as real records have. Each run uses a fresh temporary HOME and download folder.

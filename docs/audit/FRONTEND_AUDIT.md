@@ -16,7 +16,9 @@ The findings below describe the code at `7e922ae` and are kept as written. This 
 | §0 perf 2: no event batching | Fixed: socket messages merged per animation frame (250 ms while hidden) | `downloads.ts` |
 | §0 perf 3: 5 s snapshot while the socket is healthy | Fixed: 30 s while the socket is open, 5 s otherwise | `downloads.ts` |
 | §1 memoized rows (step 2) | Done: `QueueRow` with `memo` and stable handlers | `QueueRow.tsx` |
-| §0 perf 4, §1 steps 4–6, job store (§3.3-2), summary pass (§3.3-4) | Open | |
+| §0 perf 4: hidden Media Studio and Graphs panel re-render | Measured, no change: holding the hidden studio made no measurable difference up to 10,000 transfers; the Graphs panel renders nothing while closed | [`PERFORMANCE_REPORT.md`](../PERFORMANCE_REPORT.md#hidden-media-studio-2026-12-24-no-change-made) |
+| §0 perf 5: state file rewritten every second | Fixed: progress alone is saved every 15 s | `download-manager.ts` |
+| §1 steps 4–6, job store (§3.3-2), summary pass (§3.3-4) | Open | |
 | Bug 1 / A11: backdrop closes every dialog | Fixed: only read-only dialogs close on the backdrop, and only when the press also started outside | `Dialogs.tsx` |
 | Bug 2: two "Download again" actions | Fixed: one shared function that adds a new record | `downloads.ts` |
 | Bug 3: "Download again" cannot reuse a browser session | Open | |
