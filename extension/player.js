@@ -4,6 +4,7 @@
   let current;
   let host;
   let button;
+  let label;
   let frame;
   let point;
   let pending = false;
@@ -29,11 +30,26 @@
       'all:initial!important;position:fixed!important;z-index:2147483646!important;display:none!important;';
     const root = host.attachShadow({ mode: 'closed' });
     const style = document.createElement('style');
+    // Drawn over video, so the same in every theme (the app's --on-media): a dark pill, white text.
     style.textContent =
-      'button{background:#111015;color:#fff;border:1px solid #79717f;border-radius:6px;padding:6px 10px;font:600 12px/16px system-ui;cursor:pointer;box-shadow:0 2px 8px #0006}button:focus-visible{outline:2px solid #7aa5ff}button:disabled{cursor:wait}';
+      ':host{--pill-bg:rgb(10 10 12 / 0.84);--pill-hover:rgb(28 28 32 / 0.92);--pill-edge:rgb(255 255 255 / 0.16);--on-media:#ffffff}' +
+      'button{display:inline-flex;align-items:center;gap:6px;height:30px;padding:0 13px 0 10px;border:0;border-radius:999px;' +
+      'background:var(--pill-bg);color:var(--on-media);box-shadow:inset 0 0 0 1px var(--pill-edge),0 4px 14px rgb(0 0 0 / 0.35);' +
+      'font:500 12.5px/1 -apple-system,BlinkMacSystemFont,"Segoe UI",system-ui,sans-serif;letter-spacing:-0.005em;cursor:pointer;' +
+      '-webkit-backdrop-filter:blur(8px);backdrop-filter:blur(8px)}' +
+      'button:hover{background:var(--pill-hover)}button:focus-visible{outline:2px solid var(--on-media);outline-offset:2px}' +
+      'button:disabled{cursor:wait}svg{width:15px;height:15px;flex:none;fill:none;stroke:currentColor;stroke-width:1.7;stroke-linecap:round;stroke-linejoin:round}';
     button = document.createElement('button');
     button.type = 'button';
-    button.textContent = '↓ Download with FLUX';
+    label = document.createElement('span');
+    const glyph = document.createElementNS('http://www.w3.org/2000/svg', 'svg');
+    glyph.setAttribute('viewBox', '0 0 20 20');
+    glyph.setAttribute('aria-hidden', 'true');
+    const arrow = document.createElementNS('http://www.w3.org/2000/svg', 'path');
+    arrow.setAttribute('d', 'M10 3.5v9m-4-3.5 4 4 4-4M4 16.5h12');
+    glyph.append(arrow);
+    button.append(glyph, label);
+    label.textContent = 'Download with FLUX';
     root.append(style, button);
     document.documentElement.append(host);
     button.addEventListener('click', async (e) => {
@@ -41,21 +57,21 @@
       e.stopPropagation();
       pending = button.disabled = true;
       clearTimeout(reset);
-      button.textContent = 'Adding…';
+      label.textContent = 'Adding…';
       try {
         const response = await chrome.runtime.sendMessage({
           action: 'playerDownload',
           url: current.currentSrc || current.src,
         });
         if (!response?.success) throw new Error(response?.error || 'Open FLUX and try again.');
-        button.textContent = response.review ? 'Choose quality in FLUX' : response.duplicate ? 'Already queued' : 'Queued in FLUX';
+        label.textContent = response.review ? 'Choose a version in FLUX' : response.duplicate ? 'Already in FLUX' : 'Added to FLUX';
       } catch (err) {
-        button.textContent = 'Could not add · Retry';
+        label.textContent = 'Could not add · Retry';
         button.title = err.message;
       } finally {
         pending = button.disabled = false;
         reset = setTimeout(() => {
-          button.textContent = '↓ Download with FLUX';
+          label.textContent = 'Download with FLUX';
           button.title = '';
         }, 3000);
       }
