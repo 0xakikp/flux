@@ -278,9 +278,41 @@ export function SettingsPage({
           {section === 'Speed' &&
             (engine ?? (
               <>
+                {config!.totalLimit !== undefined && (
+                  <Setting
+                    label="Download limit applies to"
+                    note="Together: file and video downloads share one limit and follow a change at once. Torrents count toward it but are each limited on their own. The choice applies when a transfer starts or resumes."
+                    fixedBy={fixed('totalLimit')}
+                  >
+                    {(ids) => (
+                      <div className="segmented" role="radiogroup" {...ids}>
+                        {(
+                          [
+                            [false, 'Each transfer'],
+                            [true, 'All web downloads together'],
+                          ] as const
+                        ).map(([total, name]) => (
+                          <button
+                            key={name}
+                            role="radio"
+                            aria-checked={config!.totalLimit === total}
+                            disabled={!!fixed('totalLimit')}
+                            onClick={() => config!.totalLimit !== total && void save({ totalLimit: total }, 'Limit choice')}
+                          >
+                            {name}
+                          </button>
+                        ))}
+                      </div>
+                    )}
+                  </Setting>
+                )}
                 <Setting
-                  label="Download limit per transfer"
-                  note="For example 500K, 1.5M or off; a number alone means MB/s. Applies when a transfer starts or resumes."
+                  label={config!.totalLimit ? 'Total download limit' : 'Download limit per transfer'}
+                  note={
+                    config!.totalLimit
+                      ? 'For example 500K, 1.5M or off; a number alone means MB/s. Web downloads share it and follow a change at once; torrents count toward it, and each is limited to it on its own.'
+                      : 'For example 500K, 1.5M or off; a number alone means MB/s. Applies when a transfer starts or resumes.'
+                  }
                 >
                   {(ids) => (
                     <RateField
