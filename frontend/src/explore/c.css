@@ -277,7 +277,7 @@
   align-items: flex-end;
   padding: 0 10px 7px;
 }
-.xf-head > button[role='rowheader'] {
+.xf-head-title > button {
   display: inline-flex;
   align-items: center;
   gap: 6px;
@@ -288,14 +288,14 @@
   font-weight: 600;
   color: var(--text-2);
 }
-.xf-head > button[role='rowheader'] svg {
+.xf-head-title > button svg {
   color: var(--muted);
   transition: transform var(--m-change) var(--m-standard);
 }
-.xf-head > button[aria-expanded='false'] svg {
+.xf-head-title > button[aria-expanded='false'] svg {
   transform: rotate(-90deg);
 }
-.xf-head > button[role='rowheader']:hover {
+.xf-head-title > button:hover {
   color: var(--text);
 }
 .xf-count {
@@ -307,11 +307,13 @@
 .xf-head-attention .xf-count {
   color: var(--coral);
 }
+.xf-head-cell {
+  margin-left: auto;
+}
 .xf-head-action {
   display: inline-flex;
   align-items: center;
   gap: 5px;
-  margin-left: auto;
   height: 24px;
   padding: 0 9px;
   border-radius: 999px;
