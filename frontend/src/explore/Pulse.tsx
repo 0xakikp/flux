@@ -2,6 +2,7 @@
 // engine's own reading (the sum of the speeds aria2, curl and yt-dlp report), sampled once a
 // second while the window is visible. Nothing is drawn when nothing moves.
 import { useId } from 'react';
+import { Activity } from 'lucide-react';
 import { speed, type Job } from '../downloads';
 import { SAMPLES, usePulse, type PulseReading } from './pulse-store';
 
@@ -82,24 +83,34 @@ export function PulseMeter({
   );
 }
 
-/** Direction C: a strip under the title bar while anything moves; gone when the queue is idle. */
+/**
+ * Directions C and D: a strip under the title bar while anything moves; gone when the queue is
+ * idle. In D its button opens the monitoring view (the activity charts).
+ */
 export function PulseStrip({
   jobs,
   online,
   expanded,
   expand,
+  variant = 'c',
 }: {
   jobs: Job[];
   online: boolean;
   expanded: boolean;
   expand: () => void;
+  variant?: 'c' | 'd';
 }) {
   const pulse = usePulse(jobs, online);
+  const d = variant === 'd';
   return (
-    <section className={'pulse-strip' + (pulse.live ? ' live' : '')} aria-label="FLUX Pulse" aria-hidden={!pulse.live}>
+    <section
+      className={'pulse-strip' + (pulse.live ? ' live' : '') + (d ? ' xd-pulse' : '')}
+      aria-label="FLUX Pulse"
+      aria-hidden={!pulse.live}
+    >
       <div className="pulse-strip-inner">
         <div className="pulse-figure">
-          <span className="pulse-label">Moving</span>
+          <span className="pulse-label">{d ? 'Live transfer' : 'Moving'}</span>
           <strong className="pulse-rate">{speed(pulse.down)}</strong>
           {pulse.up !== null && pulse.up > 0 && <span className="pulse-up">↑ {speed(pulse.up)}</span>}
         </div>
@@ -118,7 +129,14 @@ export function PulseStrip({
           )}
         </div>
         <button className="pulse-expand" aria-expanded={expanded} onClick={expand} tabIndex={pulse.live ? 0 : -1}>
-          {expanded ? 'Hide graphs' : 'Graphs'}
+          {d && <Activity size={13} strokeWidth={1.8} aria-hidden="true" />}
+          {d ? (
+            <span className="pulse-expand-label">{expanded ? 'Hide monitor' : 'Monitor'}</span>
+          ) : expanded ? (
+            'Hide graphs'
+          ) : (
+            'Graphs'
+          )}
         </button>
       </div>
     </section>

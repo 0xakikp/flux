@@ -23,6 +23,8 @@ import {
   PanelBottom,
   PanelsTopLeft,
   PanelLeft,
+  ListTree,
+  Rows3,
   FolderDown,
   FolderOpen,
   HardDrive,
@@ -44,7 +46,8 @@ import type { SettingsSection } from './settingsModel';
 import { TransferMenu, type MenuAction } from './TransferMenu';
 import { TransferPane } from './TransferPane';
 import ActivityCards from './Activity';
-import QueueTable from './QueueTable';
+import QueueTable, { SortButton } from './QueueTable';
+import { comparator, defaultSort, menuSorts, parseSort, sameSort, sortName, sortValue, type Sort } from './sortModel';
 import {
   categories,
   categoryNames,
@@ -120,6 +123,13 @@ function App() {
   const [dock, setDock] = useReviewSetting<Dock>(direction, 'dock', 'right');
   const [sideCollapsed, setSideCollapsed] = useReviewSetting(direction, 'sidebar', false);
   const [folded, setFolded] = useReviewSetting<Group[]>(direction, 'folded', []);
+  // D shows one queue two ways, as a flow of groups or as a table: the same list, selection and
+  // filters, so switching changes only the presentation.
+  const [presentation, setPresentation] = useReviewSetting<'flow' | 'table'>(direction, 'presentation', 'flow');
+  const flowMode = direction === 'c' || (direction === 'd' && presentation === 'flow');
+  const sided = direction === 'b' || direction === 'd';
+  const [sideHidden, setSideHidden] = useReviewSetting(direction, 'sideHidden', false);
+  const sideToggle = useRef<HTMLButtonElement>(null);
   const flowReveal = useRef<((index: number) => void) | null>(null);
   const [theme, setTheme] = useTheme();
   const viewport = useViewport();
@@ -161,7 +171,7 @@ function App() {
   const [view, setView] = useState('All transfers');
   const [query, setQuery] = useState('');
   const [status, setStatus] = useState('any');
-  const [sort, setSort] = useState('newest');
+  const [sort, setSort] = useState<Sort>(defaultSort);
   const [filters, setFilters] = useState(false);
   const [fileType, setFileType] = useState('all');
   const [reviewSource, setReviewSource] = useState<Job | null>(null);
@@ -390,16 +400,8 @@ function App() {
             (status === 'any' || j.status === status) &&
             (j.filename + ' ' + j.url).toLowerCase().includes(query.toLowerCase()),
         )
-        .sort((direction === 'c' ? byGroup : (order: (a: Job, b: Job) => number) => order)((a: Job, b: Job) =>
-          sort === 'name'
-            ? a.filename.localeCompare(b.filename)
-            : sort === 'size'
-              ? b.size - a.size
-              : sort === 'oldest'
-                ? a.createdAt.localeCompare(b.createdAt)
-                : b.createdAt.localeCompare(a.createdAt),
-        )),
-    [jobs, view, fileType, status, query, sort, direction],
+        .sort((flowMode ? byGroup : (order: (a: Job, b: Job) => number) => order)(comparator<Job>(sort))),
+    [jobs, view, fileType, status, query, sort, flowMode],
   );
   // With nothing picked, the inspector shows the first active transfer, and then stays
   // on it when it finishes instead of jumping to whichever transfer is active next.
@@ -414,17 +416,42 @@ function App() {
     if (fallbackId) setFollowed(fallbackId);
   }, [fallbackId]);
   const inspecting = paneOpen && !!detailJob;
-  // Direction B adapts: in a window under 1360 px the inspector borrows the sidebar's room (it becomes
-  // a rail) until the person opens the sidebar again or closes the inspector.
+  // Directions B and D adapt: in a window under 1360 px the inspector borrows the sidebar's room (it
+  // becomes a rail) until the person opens the sidebar again or closes the inspector. D also rails
+  // the sidebar under 1100 px and steps it aside under 720 px, so file names keep their room.
+  const crowded = (inspecting && viewport.width < 1360) || (direction === 'd' && viewport.width < 1100);
+  const tight = direction === 'd' && viewport.width < 720;
   const [sidePinned, setSidePinned] = useState(false);
-  if (sidePinned && !inspecting) setSidePinned(false);
-  const sideAuto = direction === 'b' && inspecting && viewport.width < 1360 && !sidePinned && !sideCollapsed;
-  const railed = sideCollapsed || sideAuto;
-  const toggleSide = () => (sideAuto ? setSidePinned(true) : setSideCollapsed(!sideCollapsed));
+  if (sidePinned && !crowded && !tight) setSidePinned(false);
+  const sideMode: 'open' | 'rail' | 'hidden' | undefined = !sided
+    ? undefined
+    : direction === 'd' && (sideHidden || (tight && !sidePinned))
+      ? 'hidden'
+      : sideCollapsed || (crowded && !sidePinned)
+        ? 'rail'
+        : 'open';
+  const sideAuto = !sidePinned && ((sideMode === 'rail' && !sideCollapsed) || (sideMode === 'hidden' && !sideHidden));
+  const railed = sideMode === 'rail';
+  const toggleSide = () => {
+    if (sideMode === 'hidden') {
+      setSideHidden(false);
+      if (tight) setSidePinned(true);
+    } else if (sideAuto) setSidePinned(true);
+    else setSideCollapsed(!sideCollapsed);
+  };
   // A right-docked inspector would leave a window under 1000 px too little room for the list, so
   // there it sits at the bottom; the person's choice comes back when the window widens.
   const sideless = viewport.width < 1000;
   const placed: Dock = dock === 'right' && sideless ? 'bottom' : dock;
+  // D protects file names: in a narrow list (an inspector beside it, or a small window) the table
+  // sets aside Time left, then Speed. The inspector and Flow still show both, and the person's
+  // column choices are not changed.
+  const listWidth =
+    viewport.width - (sideMode === 'open' ? 232 : sideMode === 'rail' ? 56 : 0) - (inspecting && placed === 'right' ? 352 : 0);
+  const tableColumns =
+    direction === 'd'
+      ? visibleColumns.filter((k) => !((k === 'eta' && listWidth < 1000) || (k === 'speed' && listWidth < 820)))
+      : visibleColumns;
   const selection = useQueueSelection(items, jobs);
   const { selected } = selection;
   const removable = selected.filter((j) => j.status !== 'converting');
@@ -615,7 +642,7 @@ function App() {
       const at = detailJob ? items.indexOf(detailJob) : -1;
       const step = event.key === 'ArrowDown' ? 1 : -1;
       // In C, rows in a folded group are skipped: the keys move only through what is on screen.
-      const listed = (job: Job) => direction !== 'c' || !folded.includes(groupOf(job));
+      const listed = (job: Job) => !flowMode || !folded.includes(groupOf(job));
       let index = clamp(at + step, 0, items.length - 1);
       while (index >= 0 && index < items.length && !listed(items[index])) index += step;
       if (index < 0 || index >= items.length) return;
@@ -624,7 +651,7 @@ function App() {
       if (event.shiftKey) selection.extend(at >= 0 ? items[at].id : next.id, next.id);
       setDetail(next.id);
       // In a long queue the row may not be rendered yet: scroll to it, then focus it.
-      if (direction === 'c') flowReveal.current?.(index);
+      if (flowMode) flowReveal.current?.(index);
       else rows.reveal(index);
       requestAnimationFrame(() =>
         requestAnimationFrame(() => {
@@ -753,7 +780,7 @@ function App() {
     }),
     [],
   );
-  const rows = useVirtualRows(queueViewport, direction === 'c' ? 0 : items.length, rowHeight);
+  const rows = useVirtualRows(queueViewport, flowMode ? 0 : items.length, rowHeight);
   // The list has one tab stop: the current row when it is rendered, else the first rendered row.
   const detailIndex = detailJob ? items.indexOf(detailJob) : -1;
   const tabStop =
@@ -767,8 +794,8 @@ function App() {
       document
         .querySelector<HTMLButtonElement>('[data-job="' + CSS.escape(revealId) + '"] .file-cell')
         ?.focus({ preventScroll: true });
-    if (direction === 'c') {
-      // C lays rows out in groups: unfold the row's group, then scroll once the layout has it.
+    if (flowMode) {
+      // Flow lays rows out in groups: unfold the row's group, then scroll once the layout has it.
       const group = groupOf(items[index]);
       if (folded.includes(group)) setFolded(folded.filter((g) => g !== group));
       requestAnimationFrame(() =>
@@ -781,7 +808,16 @@ function App() {
     }
     rows.reveal(index);
     requestAnimationFrame(() => requestAnimationFrame(focus));
-  }, [revealId, items, rows, direction, folded, setFolded]);
+  }, [revealId, items, rows, flowMode, folded, setFolded]);
+  // D: after a switch between Flow and Table, the current transfer is scrolled back into view.
+  const shownPresentation = useRef(presentation);
+  useEffect(() => {
+    if (shownPresentation.current === presentation) return;
+    shownPresentation.current = presentation;
+    const index = detailJob ? items.indexOf(detailJob) : -1;
+    if (index < 0) return;
+    requestAnimationFrame(() => (flowMode ? flowReveal.current?.(index) : rows.reveal(index)));
+  }, [presentation, detailJob, items, flowMode, rows]);
 
   /** What FLUX Command and the menu bar act through: the same functions as the toolbar. */
   function commandContext(): CommandContext {
@@ -917,7 +953,8 @@ function App() {
       }
       data-direction={explore ? direction : undefined}
       data-dock={explore && downloadsShown && inspecting ? placed : undefined}
-      data-side={direction === 'b' ? (railed ? 'rail' : 'open') : undefined}
+      data-side={sideMode}
+      data-presentation={direction === 'd' ? presentation : undefined}
       style={
         {
           '--pane-height': paneHeight + 'px',
@@ -933,12 +970,13 @@ function App() {
         data-tauri-drag-region={isMacDesktop || undefined}
       >
         <div className="topbar-inner" data-tauri-drag-region={isMacDesktop || undefined}>
-          {direction === 'b' && downloadsShown && (
+          {sided && downloadsShown && (
             <button
+              ref={sideToggle}
               className="xb-toggle"
-              aria-label={railed ? 'Show sidebar' : 'Collapse sidebar'}
-              aria-expanded={!railed}
-              title={railed ? 'Show sidebar' : 'Collapse sidebar'}
+              aria-label={sideMode === 'open' ? 'Collapse sidebar' : 'Show sidebar'}
+              aria-expanded={sideMode === 'open'}
+              title={sideMode === 'open' ? 'Collapse sidebar' : 'Show sidebar'}
               onClick={toggleSide}
             >
               <PanelLeft size={16} />
@@ -1050,8 +1088,17 @@ function App() {
         />
       )}
       <main className="downloads" hidden={!downloadsShown}>
-        {direction === 'b' && (
+        {sided && sideMode !== 'hidden' && (
           <Sidebar
+            variant={direction === 'd' ? 'd' : 'b'}
+            hide={
+              direction === 'd'
+                ? () => {
+                    setSideHidden(true);
+                    requestAnimationFrame(() => sideToggle.current?.focus());
+                  }
+                : undefined
+            }
             collapsed={railed}
             views={navigation}
             counts={viewCounts}
@@ -1076,6 +1123,15 @@ function App() {
         )}
         <div className="downloads-column">
           <h1 className="sr">Downloads</h1>
+          {direction === 'd' && (
+            <PulseStrip
+              variant="d"
+              jobs={jobs}
+              online={online}
+              expanded={layout.graphsOpen}
+              expand={() => change({ graphsOpen: !layout.graphsOpen })}
+            />
+          )}
           {legacyVersion && online && (
             <p className="engine-notice" role="status">
               This queue is running on engine version {legacyVersion}. When your transfers finish, close the older
@@ -1095,7 +1151,7 @@ function App() {
           />
           <section className="queue-panel" aria-label="Transfer queue">
             <div className="queue-toolbar">
-              {direction === 'b' && (
+              {sided && (
                 <h2 className="xb-title">
                   {view === 'All transfers' ? 'All transfers' : view}
                   {fileType !== 'all' && <span className="xb-title-type"> · {categoryNames[fileType] || fileType}</span>}
@@ -1233,7 +1289,7 @@ function App() {
                   })}
                   <span className="tool-sep" aria-hidden="true" />
                   <button
-                    className={'tool-btn square' + (filters || status !== 'any' || sort !== 'newest' ? ' engaged' : '')}
+                    className={'tool-btn square' + (filters || status !== 'any' || !sameSort(sort, defaultSort) ? ' engaged' : '')}
                     title="Filter and sort"
                     aria-label="Filter and sort"
                     aria-expanded={filters}
@@ -1241,6 +1297,24 @@ function App() {
                   >
                     <SlidersHorizontal size={15} />
                   </button>
+                </div>
+              )}
+              {direction === 'd' && (
+                <div className="xd-present" role="group" aria-label="Presentation">
+                  {(['flow', 'table'] as const).map((p) => {
+                    const Icon = p === 'flow' ? ListTree : Rows3;
+                    return (
+                      <button
+                        key={p}
+                        aria-pressed={presentation === p}
+                        title={p === 'flow' ? 'Group transfers by what they need' : 'Sortable table with columns'}
+                        onClick={() => setPresentation(p)}
+                      >
+                        <Icon size={14} strokeWidth={1.8} aria-hidden="true" />
+                        {p === 'flow' ? 'Flow' : 'Table'}
+                      </button>
+                    );
+                  })}
                 </div>
               )}
             </div>
@@ -1261,16 +1335,17 @@ function App() {
                 <label>
                   <ArrowUpDown size={13} />
                   Sort
-                  <select value={sort} onChange={(e) => setSort(e.target.value)}>
-                    <option value="newest">Newest first</option>
-                    <option value="oldest">Oldest first</option>
-                    <option value="name">File name</option>
-                    <option value="size">Largest first</option>
+                  <select value={sortValue(sort)} onChange={(e) => setSort(parseSort(e.target.value))}>
+                    {(menuSorts.some((s) => sameSort(s, sort)) ? menuSorts : [...menuSorts, sort]).map((s) => (
+                      <option value={sortValue(s)} key={sortValue(s)}>
+                        {sortName(s)}
+                      </option>
+                    ))}
                   </select>
                 </label>
               </div>
             )}
-            {direction === 'c' ? (
+            {flowMode ? (
               <div
                 ref={queueViewport}
                 className="queue-scroll xf-scroll"
@@ -1306,11 +1381,13 @@ function App() {
                 scrollRef={queueViewport}
                 layout={layout}
                 change={change}
-                visible={visibleColumns}
+                visible={tableColumns}
                 narrow={narrow}
                 compact={compact}
                 rowCount={items.length}
                 selecting={selection.selecting}
+                sort={sort}
+                setSort={setSort}
                 fileHeading={
                   <>
                     {selection.selecting ? (
@@ -1328,7 +1405,7 @@ function App() {
                         Select all
                       </label>
                     ) : (
-                      <span>Name</span>
+                      <SortButton column="name" sort={sort} setSort={setSort} />
                     )}
                     {items.length > 0 && !selection.selecting && (
                       <button
@@ -1351,9 +1428,9 @@ function App() {
                     index={rows.start + i}
                     tabbable={job.id === tabStop}
                     job={job}
-                    columns={visibleColumns}
+                    columns={tableColumns}
                     thumbnails={layout.thumbnails}
-                    contextual={direction === 'a' || direction === 'b'}
+                    contextual={direction === 'a' || direction === 'b' || direction === 'd'}
                     hidden={layout.hiddenColumns}
                     selecting={selection.selecting}
                     selected={!!selection.ids?.has(job.id)}

@@ -7,6 +7,7 @@ import {
   densityOf,
   legacyStorageKey,
   loadLayout,
+  moveColumn,
   renamedStorageKey,
   storageKey,
 } from '../src/layout-model.ts';
@@ -134,4 +135,13 @@ test('layouts saved before the FLUX rename are read, and the FLUX key wins', () 
     store({ [storageKey]: 'not json', [renamedStorageKey]: { rowHeight: 46, listFont: 13.5 } }),
   );
   assert.equal(densityOf(corruptCurrent), 'relaxed');
+});
+
+test('a column moves next to its target and hidden columns keep their places', () => {
+  const order = defaults.columns;
+  assert.deepEqual(moveColumn(order, 'eta', 'received', false), ['name', 'eta', 'received', 'progress', 'status', 'speed']);
+  assert.deepEqual(moveColumn(order, 'name', 'progress', true), ['received', 'progress', 'name', 'status', 'speed', 'eta']);
+  // With Progress hidden, moving Status left past Size leaves Progress where it was.
+  assert.deepEqual(moveColumn(order, 'status', 'received', false), ['name', 'status', 'received', 'progress', 'speed', 'eta']);
+  assert.equal(moveColumn(order, 'speed', 'speed', true), order);
 });

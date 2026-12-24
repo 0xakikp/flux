@@ -1,17 +1,18 @@
-// Design review: three alternative directions for the FLUX interface, shown on the real app with
+// Design review: four alternative directions for the FLUX interface, shown on the real app with
 // real engine data. Nothing here changes the shipped design. Review builds only (the dev server,
 // or a build with VITE_FLUX_REVIEW=1); everywhere else the current design is fixed.
 // The choice lives under its own storage key and never touches workspace layout preferences.
 import { useEffect, useState } from 'react';
 import { densityOf, type Layout } from '../layout-model';
 
-export type Direction = 'baseline' | 'a' | 'b' | 'c';
-export const directions: Direction[] = ['baseline', 'a', 'b', 'c'];
+export type Direction = 'baseline' | 'a' | 'b' | 'c' | 'd';
+export const directions: Direction[] = ['baseline', 'a', 'b', 'c', 'd'];
 export const directionNames: Record<Direction, string> = {
   baseline: 'Current',
   a: 'A · Refined Precision',
   b: 'B · Adaptive Workspace',
   c: 'C · FLUX Flow',
+  d: 'D · Adaptive Flow',
 };
 
 export const reviewEnabled = import.meta.env.DEV || import.meta.env.VITE_FLUX_REVIEW === '1';
@@ -86,7 +87,12 @@ export function useReviewSetting<T>(direction: Direction, name: string, fallback
 export function rowHeightFor(direction: Direction, layout: Pick<Layout, 'rowHeight' | 'listFont'>): number {
   if (direction === 'baseline' || direction === 'c') return layout.rowHeight;
   const preset = densityOf(layout);
-  const table = direction === 'a' ? { compact: 34, balanced: 44, relaxed: 52 } : { compact: 36, balanced: 48, relaxed: 54 };
+  const table =
+    direction === 'a'
+      ? { compact: 34, balanced: 44, relaxed: 52 }
+      : direction === 'b'
+        ? { compact: 36, balanced: 48, relaxed: 54 }
+        : { compact: 36, balanced: 46, relaxed: 56 };
   if (preset !== 'custom') return table[preset];
-  return layout.rowHeight + (direction === 'a' ? 6 : 10);
+  return layout.rowHeight + (direction === 'a' ? 6 : direction === 'b' ? 10 : 8);
 }

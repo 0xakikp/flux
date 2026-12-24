@@ -537,6 +537,55 @@
   right: -9px;
   width: 9px;
 }
+/* Sortable column titles: a click sorts, the next reverses; a drag moves the column. */
+.column-sort {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  min-width: 0;
+  height: 22px;
+  margin-left: -6px;
+  padding: 0 6px;
+  border-radius: var(--radius-sm);
+  color: inherit;
+  font: inherit;
+  transition: color var(--dur-fast) var(--ease), background-color var(--dur-fast) var(--ease);
+}
+.column-sort span {
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+.column-sort svg {
+  flex: none;
+}
+.column-sort:hover {
+  color: var(--text);
+  background: var(--hover);
+}
+.column-sort.sorted {
+  color: var(--text);
+}
+.table-head.column-moving,
+.table-head.column-moving .column-sort {
+  cursor: grabbing;
+}
+.column-title[data-dragged] {
+  opacity: 0.5;
+}
+.column-title[data-drop]::before {
+  content: '';
+  position: absolute;
+  inset-block: 5px;
+  width: 2px;
+  border-radius: 1px;
+  background: var(--accent);
+}
+.column-title[data-drop='before']::before {
+  left: -6px;
+}
+.column-title[data-drop='after']::before {
+  right: -6px;
+}
 .file-heading,
 .file-heading label,
 .selectable-file,
@@ -1220,6 +1269,7 @@ input[type='checkbox']:disabled {
 .statusbar svg,
 .statusbar .disk,
 .statusbar .engine-state,
+.statusbar .tor-state,
 .statusbar .rate {
   flex-shrink: 0;
 }
