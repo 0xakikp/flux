@@ -18,6 +18,7 @@ import {
   waveform,
   type MediaInfo,
 } from '../services/media-studio.js';
+import { foldLevels } from '../utils/peaks.js';
 
 interface Source {
   id: string;
@@ -27,8 +28,8 @@ interface Source {
   uses: number;
   released: boolean;
   touched: number;
-  /** Waveforms already decoded, by number of points. */
-  waveforms?: Map<number, Promise<Awaited<ReturnType<typeof waveform>>>>;
+  /** The decoded waveform, kept with the source; every size folds from it. */
+  waveform?: Promise<Awaited<ReturnType<typeof waveform>>>;
 }
 export async function convertRoutes(app: FastifyInstance) {
   const sources = new Map<string, Source>();
@@ -120,7 +121,8 @@ export async function convertRoutes(app: FastifyInstance) {
     },
   );
   // The source's audio as peak and rms levels per bucket, decoded by FFmpeg from the file the
-  // engine registered (never a path from the request). Decoded once per size and kept with the source.
+  // engine registered (never a path from the request). Decoded once per source, whatever the
+  // number of points asked for, so repeated or varied requests start no further FFmpeg.
   app.get<{ Params: { id: string }; Querystring: { points?: string } }>(
     '/source/:id/waveform',
     async (req) => {
@@ -129,20 +131,21 @@ export async function convertRoutes(app: FastifyInstance) {
       if (!Number.isInteger(points) || points < 16 || points > 4000)
         throw app.httpErrors.badRequest('Waveform points must be a whole number from 16 to 4000.');
       if (!s.info.audio) throw app.httpErrors.badRequest('This source has no audio track.');
-      s.waveforms ??= new Map();
-      let decoded = s.waveforms.get(points);
-      if (!decoded) {
+      if (!s.waveform) {
         s.uses++;
-        decoded = waveform(s.path, s.info, points, decoding.signal).finally(() => {
+        const decoded = waveform(s.path, s.info, decoding.signal).finally(() => {
           s.uses--;
           void clean(s).catch((err) => app.log.warn(err));
         });
-        s.waveforms.set(points, decoded);
+        s.waveform = decoded;
         // A failed decode is not kept, so asking again tries again.
-        decoded.catch(() => s.waveforms?.delete(points));
+        decoded.catch(() => {
+          if (s.waveform === decoded) s.waveform = undefined;
+        });
       }
       try {
-        return await decoded;
+        const levels = await s.waveform;
+        return { ...levels, points: Math.min(points, levels.points), ...foldLevels(levels, points) };
       } catch (err) {
         throw app.httpErrors.badRequest((err as Error).message);
       }

@@ -2,6 +2,8 @@
 // (backend/test/studio-media.test.mjs). FFmpeg decodes the audio; this only folds the samples.
 /** Samples per second FFmpeg decodes to for the waveform: plenty for a picture of the sound. */
 export const waveformRate = 8000;
+/** Buckets one decode keeps. Every smaller waveform folds from these, so a source decodes once. */
+export const waveformPoints = 4000;
 /**
  * Folds signed 16-bit samples (interleaved when there are several channels) into `points`
  * buckets over `total` expected frames: the largest magnitude (peak) and the root mean square
@@ -52,4 +54,29 @@ export class PeakReducer {
       rms: Array.from(this.squares, (sum, i) => round(this.counts[i] ? Math.sqrt(sum / this.counts[i]) : 0)),
     };
   }
+}
+
+/**
+ * Folds equal-sized buckets into `points`: the largest peak, and the rms of the samples the
+ * merged buckets held (the root of their mean square).
+ */
+export function foldLevels(levels: { peak: number[]; rms: number[] }, points: number) {
+  const n = levels.peak.length;
+  if (points >= n) return { peak: levels.peak, rms: levels.rms };
+  const peak: number[] = [],
+    rms: number[] = [];
+  const round = (v: number) => Math.round(v * 10000) / 10000;
+  for (let i = 0; i < points; i++) {
+    const from = Math.floor((i * n) / points),
+      to = Math.floor(((i + 1) * n) / points);
+    let top = 0,
+      squares = 0;
+    for (let j = from; j < to; j++) {
+      if (levels.peak[j] > top) top = levels.peak[j];
+      squares += levels.rms[j] * levels.rms[j];
+    }
+    peak.push(round(top));
+    rms.push(round(Math.sqrt(squares / Math.max(1, to - from))));
+  }
+  return { peak, rms };
 }

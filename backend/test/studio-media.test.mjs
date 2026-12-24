@@ -12,7 +12,7 @@ import { join } from 'node:path';
 import { setTimeout as delay } from 'node:timers/promises';
 import { authEnv } from './auth-env.mjs';
 import { scratchDir } from './scratch.mjs';
-import { PeakReducer } from '../dist/utils/peaks.js';
+import { PeakReducer, foldLevels } from '../dist/utils/peaks.js';
 
 const samples = (...values) => {
   const buffer = Buffer.alloc(values.length * 2);
@@ -43,6 +43,12 @@ test('waveform buckets hold the peak and rms of their samples, across split chun
   stereo.push(samples(16384, -8192, 0, 32767));
   assert.deepEqual(stereo.result().peak, [0.5, 1]);
   assert.deepEqual(stereo.result().rms, [0.3953, 0.7071]);
+  // Folding keeps the largest peak and the rms of all the samples merged.
+  assert.deepEqual(foldLevels({ peak: [0.5, 1, 0.25, 0], rms: [0.3, 0.4, 0, 0] }, 2), {
+    peak: [1, 0.25],
+    rms: [0.3536, 0],
+  });
+  assert.deepEqual(foldLevels({ peak: [0.5], rms: [0.3] }, 4), { peak: [0.5], rms: [0.3] });
   // Buckets that receive nothing stay silent.
   const short = new PeakReducer(10, 5);
   short.push(samples(32767));
@@ -150,6 +156,11 @@ test(
       assert.ok(Math.abs(wave.rms[i] / wave.peak[i] - Math.SQRT1_2) < 0.05, 'sine rms ' + i);
     }
     assert.deepEqual(await request('/convert/source/' + src.id + '/waveform?points=40'), wave);
+    // Every size folds from one decode at full resolution.
+    const fine = await request('/convert/source/' + src.id + '/waveform?points=4000');
+    assert.equal(fine.peak.length, 4000);
+    for (let i = 0; i < 40; i++)
+      assert.equal(wave.peak[i], Math.max(...fine.peak.slice(i * 100, i * 100 + 100)), 'folded peak ' + i);
     for (const points of ['8', '4001', '1.5', 'many'])
       assert.equal((await fetch(api + '/convert/source/' + src.id + '/waveform?points=' + points)).status, 400);
     const silent = await load('Long take.mp4', long);
