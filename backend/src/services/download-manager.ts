@@ -23,8 +23,9 @@ import {
 import type { BrowserCookie, Download, DownloadCreateInput } from '../models/download.js';
 import { broadcastProgress, broadcastRemoved } from '../websocket/progress.js';
 import { resolveBinary } from '../utils/dependencies.js';
-import { availableName, directoryNames, inferType, isMediaPage, transfer } from './transfer.js';
+import { availableName, directoryNames, fetchedTorrent, hasRoute, inferType, isMediaPage, transfer } from './transfer.js';
 import { bandwidthGate, type GateLease } from './bandwidth.js';
+import { describeNetworkFailure, networkFailure, type NetworkFailure } from '../utils/network-failure.js';
 
 const execFileAsync = promisify(execFile);
 const logClock = new Intl.DateTimeFormat('en-GB', { timeStyle: 'medium', hour12: false });
@@ -84,8 +85,44 @@ const STATE_FILE = join(STATE_DIR, 'state.json');
 // Version 1 files load as they are, with default settings.
 // 2: engine settings. 3: the queue's order. 4: settings.totalLimit (one download limit shared by
 // all web downloads). Older files load with it off, which is how they behaved.
-const STATE_VERSION = 4;
+// 5: settings.networkWait and settings.resumeOnLaunch, `active` (the transfers running or waiting
+// for the network when the file was saved, in the order they started), and per transfer the
+// waiting fields. Older files load with a 30-minute wait and resumeOnLaunch off, which keeps how
+// they started; without `active`, only transfers saved as running (after a crash) count as active.
+const STATE_VERSION = 5;
 const PROGRESS_SAVE_MS = 15000;
+// Seconds between checks while a transfer waits for its network; the last step repeats.
+const NETWORK_BACKOFF_S = [5, 10, 20, 40, 60];
+
+/** "9 seconds", "30 minutes", "2 hours". */
+function span(ms: number) {
+  const seconds = Math.max(1, Math.round(ms / 1000));
+  if (seconds < 90) return seconds + (seconds === 1 ? ' second' : ' seconds');
+  const minutes = Math.round(seconds / 60);
+  if (minutes < 90) return minutes + (minutes === 1 ? ' minute' : ' minutes');
+  const hours = Math.round(minutes / 6) / 10;
+  return hours + (hours === 1 ? ' hour' : ' hours');
+}
+
+/** What the person is told when a routed or gated web download turns out to be a torrent or Metalink file. */
+function keptNote(kind: 'torrent' | 'metalink', download: Download) {
+  const route = download.useTor ? 'Tor' : download.proxy ? 'your proxy' : undefined;
+  const without = download.useTor ? 'Tor' : 'the proxy';
+  if (kind === 'metalink')
+    return (
+      'This link gave a Metalink file (a list of mirrors), not the file itself. FLUX saved it and did not follow it, because ' +
+      (route ? 'the mirrors it lists might not be reached through ' + route : 'its mirrors would not share the total download limit') +
+      '. Open the saved file to see the mirror links, and add the one you want.'
+    );
+  return (
+    'This link gave a torrent file, not the file itself. FLUX saved it and did not start it, because ' +
+    (route
+      ? 'this download goes through ' + route + ' and BitTorrent peer traffic would not'
+      : 'BitTorrent peer traffic cannot share the total download limit') +
+    '. To download what it describes, add the saved file in New download as "Torrent file from device"' +
+    (route ? '; that torrent then connects to peers directly, without ' + without + '.' : '.')
+  );
+}
 
 /** A setting that cannot be changed, with the HTTP status that says why. */
 export class SettingError extends Error {
@@ -182,6 +219,10 @@ class DownloadManager {
   private logs: Map<string, string[]> = new Map();
   private torRetried: Set<string> = new Set();
   private queue: string[] = [];
+  /** Checks made in each transfer's current wait for the network, for the backoff. */
+  private networkChecks = new Map<string, number>();
+  /** The transfers running or waiting at quit, noted before shutdown pauses them (saved as `active`). */
+  private quitActive?: string[];
 
   private loaded = false;
   private dirty = false;
@@ -304,6 +345,13 @@ class DownloadManager {
       if (typeof parsed.version === 'number' && parsed.version > STATE_VERSION)
         logger.warn({ version: parsed.version }, 'The queue was saved by a newer FLUX; unknown fields are dropped on save');
       this.stored = storedSettings(parsed.settings);
+      const resume = this.settings().resumeOnLaunch;
+      // Version 5: what was running or waiting, in the order it started.
+      const savedActive: string[] = Array.isArray(parsed.active)
+        ? parsed.active.filter((id: unknown): id is string => typeof id === 'string')
+        : [];
+      const activeOrder = new Map(savedActive.map((id, i) => [id, i]));
+      const wasActive: string[] = [];
       if (typeof parsed.highThroughput === 'boolean') this.highThroughput = parsed.highThroughput;
       if (typeof parsed.uploadLimit === 'string') this.uploadLimit = parsed.uploadLimit;
       if (Number.isSafeInteger(parsed.speedLimitBps) && parsed.speedLimitBps >= 0)
@@ -327,13 +375,31 @@ class DownloadManager {
             d.status = 'error'; d.eta = 'Interrupted';
             d.error = 'Export interrupted. Open the source in Media Studio to export again.';
           }
-          if (d.status === 'downloading' || d.status === 'seeding') {
+          // A wait for the network starts over at launch: nothing was checking while FLUX was closed.
+          const waited = d.waiting === 'network' && d.status === 'queued';
+          delete d.waiting;
+          delete d.waitingSince;
+          delete d.waitingUntil;
+          delete d.nextAttemptAt;
+          // Running when the engine stopped: saved as running after a crash, or paused by a normal quit
+          // and listed in `active`. Waiting for the network counts too. They resume only if the person
+          // chose that; otherwise they come back paused, as FLUX always did.
+          const active =
+            d.status === 'downloading' || d.status === 'seeding' || waited || (d.status === 'paused' && activeOrder.has(d.id));
+          if (active && resume && d.type !== 'convert') {
+            d.status = 'queued';
+            d.speed = 0;
+            if (d.uploadSpeed !== undefined) d.uploadSpeed = 0;
+            d.eta = 'Queued';
+            d.error = undefined;
+            wasActive.push(d.id);
+            this.appendLog(d.id, 'Resumed at launch.');
+          } else if (active) {
             d.status = 'paused';
             d.speed = 0;
             if (d.uploadSpeed !== undefined) d.uploadSpeed = 0;
             d.eta = 'Paused';
-          }
-          if (d.status === 'queued') {
+          } else if (d.status === 'queued') {
             this.queue.push(d.id);
           }
           this.downloads.set(d.id, d);
@@ -345,7 +411,17 @@ class DownloadManager {
         this.queue.sort(
           (a, b) => (order.get(a) ?? Infinity) - (order.get(b) ?? Infinity) || created(a) - created(b),
         );
+        // Transfers that were active go first, in the order they started (version 5); older files and
+        // anything missing from it go by their place in the queue, then oldest first.
+        wasActive.sort(
+          (a, b) =>
+            (activeOrder.get(a) ?? Infinity) - (activeOrder.get(b) ?? Infinity) ||
+            (order.get(a) ?? Infinity) - (order.get(b) ?? Infinity) ||
+            created(a) - created(b),
+        );
+        this.queue = [...wasActive, ...this.queue];
         this.sortQueue();
+        if (wasActive.length) logger.info({ count: wasActive.length }, 'Resuming the transfers that were active');
         logger.info({ count: this.downloads.size }, 'Loaded persisted download state');
       }
     } catch (err: any) {
@@ -377,6 +453,7 @@ class DownloadManager {
         settings: this.stored,
         downloads: this.getAll(),
         queue: this.queue,
+        active: this.quitActive ?? this.activeOrder(),
         speedLimitBps: this.speedLimitBps,
         uploadLimit: this.uploadLimit,
         highThroughput: this.highThroughput,
@@ -406,6 +483,15 @@ class DownloadManager {
 
   private startQueueProcessor() {
     setInterval(() => this.processQueue(), 1000);
+  }
+
+  /** Transfers running (in the order they started), then those waiting for the network (in queue order). */
+  private activeOrder() {
+    const running = [...this.attempts.keys()].filter((id) => {
+      const status = this.downloads.get(id)?.status;
+      return status === 'downloading' || status === 'seeding';
+    });
+    return [...running, ...this.queue.filter((id) => this.downloads.get(id)?.waiting)];
   }
 
   /** Transfers holding a slot. A seeding torrent has its files and does not count. */
@@ -584,11 +670,18 @@ class DownloadManager {
   private async startDownload(download: Download, controller: AbortController) {
     download.status = 'downloading';
     download.eta = 'Connecting';
-    download.error = undefined;
-    this.appendLog(
-      download.id,
-      download.type === 'magnet' ? 'Looking for torrent metadata and peers.' : 'Starting transfer.',
-    );
+    if (download.waiting) {
+      // A check for the network is the transfer itself, through its own route. The wait (and the
+      // last error) stay visible until data arrives.
+      delete download.nextAttemptAt;
+      this.appendLog(download.id, 'Checking whether the network is back.');
+    } else {
+      download.error = undefined;
+      this.appendLog(
+        download.id,
+        download.type === 'magnet' ? 'Looking for torrent metadata and peers.' : 'Starting transfer.',
+      );
+    }
     this.broadcast(download);
     let cookieDir: string | undefined;
     let lease: GateLease | undefined;
@@ -665,6 +758,7 @@ class DownloadManager {
         },
         update: () => {
           if (controller.signal.aborted) return;
+          if (download.waiting && download.speed > 0) this.networkBack(download);
           download.speedHistory = [...(download.speedHistory || []).slice(-59), download.speed];
           if (download.uploadSpeed !== undefined)
             download.uploadHistory = [
@@ -683,6 +777,15 @@ class DownloadManager {
       };
       let saved = await transfer(context);
       controller.signal.throwIfAborted();
+      // aria2 saved a torrent or Metalink file instead of following it (a route, or the shared limit).
+      if (download.type === 'http' && (hasRoute(download) || lease)) {
+        const kept = await fetchedTorrent(saved);
+        controller.signal.throwIfAborted();
+        if (kept) {
+          download.note = keptNote(kept, download);
+          this.appendLog(download.id, download.note);
+        }
+      }
       if (download.detectMedia && download.type === 'http' && (await isMediaPage(saved))) {
         await unlink(saved);
         controller.signal.throwIfAborted();
@@ -740,6 +843,7 @@ class DownloadManager {
       download.filename = basename(saved);
       download.size = file.isFile() ? file.size : download.size;
       download.downloaded = download.size;
+      if (download.waiting) this.networkBack(download);
       download.status = 'completed';
       download.completedAt = new Date().toISOString();
       download.progress = 100;
@@ -754,7 +858,10 @@ class DownloadManager {
       }
     } catch (err: any) {
       if (controller.signal.aborted) return;
-      const reason = err.cause?.message || err.message || 'Transfer failed';
+      let reason: string = err.cause?.message || err.message || 'Transfer failed';
+      // Through the shared limit a tool sees only the gate's 502; the gate knows what failed.
+      const gateFailure = lease?.failure();
+      if (gateFailure && /\b502\b|Bad Gateway|Proxy connection failed/i.test(reason)) reason += ' (' + gateFailure + ')';
       this.appendLog(download.id, reason);
       const geo = /geo.restrict|not available in your country/i.test(reason);
       if (geo && !download.proxy && !this.torRetried.has(download.id) && (await this.checkTor())) {
@@ -764,15 +871,19 @@ class DownloadManager {
         download.useTor = true;
         this.scheduleRetry(download, reason, 1000);
       } else if (!controller.signal.aborted) {
-        if (!permanent.test(reason) && (download.retries || 0) < this.settings().maxRetries) {
+        const network = permanent.test(reason) ? undefined : networkFailure(reason);
+        if (!permanent.test(reason) && !download.waiting && (download.retries || 0) < this.settings().maxRetries) {
           download.retries = (download.retries || 0) + 1;
           this.scheduleRetry(download, reason, Math.min(30000, 2000 * 2 ** (download.retries - 1)));
           if (timeout.test(reason) && download.type === 'youtube' && !download.proxy)
             this.appendLog(download.id, 'Retrying the connection over IPv4.');
-        } else {
+        } else if (!network || !this.waitForNetwork(download, reason, network)) {
+          const waited = download.waiting && network ? Date.now() - (Date.parse(download.waitingSince ?? '') || Date.now()) : 0;
+          this.clearWaiting(download);
           download.status = 'error';
           download.eta = '—';
-          download.error = reason;
+          download.error = waited ? 'Gave up after waiting ' + span(waited) + ' for the network. Last error: ' + reason : reason;
+          if (waited) this.appendLog(download.id, download.error);
         }
       }
     } finally {
@@ -791,7 +902,72 @@ class DownloadManager {
     download.eta = 'Retrying';
     this.retryAt.set(download.id, Date.now() + delay);
     this.appendLog(download.id, 'Retry scheduled in ' + Math.ceil(delay / 1000) + 's.');
-    this.queue.push(download.id);
+    this.requeue(download);
+  }
+
+  /**
+   * A transfer that failed for lack of network, after its retries: it waits, without a slot, and
+   * is tried again with backoff (5, 10, 20, 40, then every 60 seconds). The try is the transfer
+   * itself, so it goes only to its own source through its own route (proxy, Tor or the gate) and
+   * resumes from the partial file. Returns false once the wait has lasted `networkWait` minutes,
+   * or if that setting is 0; the transfer then fails.
+   */
+  private waitForNetwork(download: Download, reason: string, kind: NetworkFailure): boolean {
+    const limit = Math.round(this.settings().networkWait * 60000);
+    const now = Date.now();
+    const since = (download.waiting && Date.parse(download.waitingSince ?? '')) || now;
+    const until = since + limit;
+    if (!(limit > 0) || now >= until) return false;
+    const checks = this.networkChecks.get(download.id) ?? 0;
+    this.networkChecks.set(download.id, checks + 1);
+    // The last check comes when the wait ends, so it never fails early or runs long.
+    const at = Math.min(now + NETWORK_BACKOFF_S[Math.min(checks, NETWORK_BACKOFF_S.length - 1)] * 1000, until);
+    if (!download.waiting) {
+      const route = download.useTor ? ' through Tor' : download.proxy ? ' through its proxy' : '';
+      this.appendLog(
+        download.id,
+        describeNetworkFailure(kind) + '. Waiting for the network: FLUX tries this transfer again' + route +
+          ' from time to time, and gives up after ' + span(limit) + '.',
+      );
+    }
+    download.waiting = 'network';
+    download.waitingSince = new Date(since).toISOString();
+    download.waitingUntil = new Date(until).toISOString();
+    download.nextAttemptAt = new Date(at).toISOString();
+    download.status = 'queued';
+    download.eta = 'Retrying';
+    download.error = reason;
+    this.retryAt.set(download.id, at);
+    this.appendLog(download.id, 'Next check in ' + Math.ceil((at - now) / 1000) + 's.');
+    this.requeue(download);
+    return true;
+  }
+
+  /** Data is arriving again: the wait is over. */
+  private networkBack(download: Download) {
+    this.clearWaiting(download);
+    download.error = undefined;
+    this.appendLog(download.id, 'The network is back. Resuming the transfer.');
+    this.saveState();
+  }
+
+  private clearWaiting(download: Download) {
+    delete download.waiting;
+    delete download.waitingSince;
+    delete download.waitingUntil;
+    delete download.nextAttemptAt;
+    this.networkChecks.delete(download.id);
+  }
+
+  /**
+   * Back in the queue after a failed attempt, ahead of the transfers that have not started yet
+   * (behind others coming back the same way), so a retry or a wait keeps its place.
+   */
+  private requeue(download: Download) {
+    this.queue = this.queue.filter((id) => id !== download.id);
+    let at = 0;
+    while (at < this.queue.length && this.retryAt.has(this.queue[at])) at++;
+    this.queue.splice(at, 0, download.id);
     this.sortQueue();
   }
 
@@ -958,6 +1134,7 @@ class DownloadManager {
     )
       return false;
     this.queue = this.queue.filter((queued) => queued !== id);
+    this.clearWaiting(download);
     download.status = 'paused';
     if (download.uploadSpeed !== undefined) download.uploadSpeed = 0;
     download.speed = 0;
@@ -984,6 +1161,7 @@ class DownloadManager {
 
   private enqueue(download: Download) {
     this.retryAt.delete(download.id);
+    this.clearWaiting(download);
     download.status = 'queued';
     download.error = undefined;
     download.eta = 'Queued';
@@ -998,6 +1176,7 @@ class DownloadManager {
     if (!download || this.removing.has(id)) return false;
     this.queue = this.queue.filter((queued) => queued !== id);
     this.attempts.get(id)?.controller.abort();
+    this.clearWaiting(download);
     download.status = 'error';
     download.error = 'Cancelled by user';
     download.speed = 0;
@@ -1092,6 +1271,7 @@ class DownloadManager {
       this.sessions.delete(id);
       this.retryAt.delete(id);
       this.torRetried.delete(id);
+      this.networkChecks.delete(id);
       broadcastRemoved(id);
       this.saveState();
       return true;
@@ -1120,6 +1300,7 @@ class DownloadManager {
       download.outputPath = undefined;
       download.completedAt = undefined;
       download.thumbnailPath = undefined;
+      download.note = undefined;
       download.progress = download.downloaded = download.size = 0;
     }
     download.retries = 0;
@@ -1130,6 +1311,8 @@ class DownloadManager {
 
   async shutdown() {
     this.stopping = true;
+    // Noted before the pauses below, so the transfers that were running can resume at launch.
+    this.quitActive = this.activeOrder();
     for (const id of this.attempts.keys()) this.pause(id);
     const deadline = Date.now() + 1800;
     while ((this.attempts.size || this.flushing) && Date.now() < deadline) {
@@ -1160,6 +1343,8 @@ class DownloadManager {
       active: all.filter((d) => d.status === 'downloading').length,
       paused: all.filter((d) => d.status === 'paused').length,
       queued: all.filter((d) => d.status === 'queued').length,
+      /** Waiting for the network (also counted as queued, or as active while a check runs). */
+      waiting: all.filter((d) => d.waiting).length,
       completed: all.filter((d) => d.status === 'completed').length,
       failed: all.filter((d) => d.status === 'error').length,
       totalSpeed: all.filter((d) => d.status === 'downloading').reduce((s, d) => s + d.speed, 0),

@@ -39,30 +39,34 @@ export interface Job {
   uploadSpeed?: number;
   uploadHistory?: number[];
   importedTorrent?: boolean;
+  /**
+   * Waiting for its network to come back (engines from 3.0.1 on). Status 'queued' between checks,
+   * 'downloading' while one runs; `error` keeps the last failure. Use isWaiting(), statusLabel(),
+   * waitingNote() and waitingDetail().
+   */
+  waiting?: 'network';
+  /** When the wait began (ISO time). */
+  waitingSince?: string;
+  /** When FLUX gives up if the network is still down (ISO time). */
+  waitingUntil?: string;
+  /** When the next check is due (ISO time); absent while a check runs. */
+  nextAttemptAt?: string;
+  /** A sentence about how the transfer ended, e.g. why a torrent file was saved and not started. */
+  note?: string;
 }
 
-export const labels = {
-  queued: 'Queued',
-  downloading: 'Downloading',
-  paused: 'Paused',
-  completed: 'Completed',
-  error: 'Failed',
-  converting: 'Converting',
-  seeding: 'Seeding',
-};
-export const isActive = (j: Job) => ['downloading', 'converting', 'seeding'].includes(j.status);
-export const views = ['All transfers', 'Active', 'Queued', 'Paused', 'Completed', 'Failed'];
+export {
+  labels,
+  isActive,
+  isWaiting,
+  views,
+  matchesView,
+  statusLabel,
+  waitingNote,
+  waitingDetail,
+} from './transferStatus';
 export const categories = ['Videos', 'Audio', 'Images', 'Documents', 'Archives', 'Torrents', 'Files'];
 export const categoryNames: Record<string, string> = { Files: 'Other files' };
-export function matchesView(job: Job, view: string) {
-  if (view === 'All transfers') return true;
-  if (view === 'Active') return isActive(job);
-  if (view === 'Queued') return job.status === 'queued';
-  if (view === 'Paused') return job.status === 'paused';
-  if (view === 'Completed') return job.status === 'completed';
-  if (view === 'Failed') return job.status === 'error';
-  return false;
-}
 /**
  * Download a finished transfer again as a new queue entry, so the completed record
  * (and its history) stays. An imported .torrent has no URL to resubmit, so it is
@@ -145,7 +149,7 @@ export interface SystemInfo {
   disk: { total: number; free: number } | null;
 }
 /** Engine settings an environment variable can fix (the Settings page shows them as fixed). */
-export type FixableSetting = 'maxConcurrent' | 'maxRetries' | 'torDefault' | 'totalLimit';
+export type FixableSetting = 'maxConcurrent' | 'maxRetries' | 'torDefault' | 'totalLimit' | 'networkWait' | 'resumeOnLaunch';
 /** What /system/config reports. Fields an older engine does not send stay undefined. */
 export interface Config {
   downloadDir: string;
@@ -157,10 +161,14 @@ export interface Config {
   torDefault?: boolean;
   /** The download limit is one total shared by all web downloads (engines from 3.0.1 on). */
   totalLimit?: boolean;
+  /** Minutes a transfer waits for a lost network before it fails; 0 fails it after the retries. */
+  networkWait?: number;
+  /** Transfers that were running when FLUX quit start again at launch (off: they come back paused). */
+  resumeOnLaunch?: boolean;
   torProxy?: string;
   /** Settings set by an environment variable, with the variable's name. */
   fixed?: Partial<Record<FixableSetting, string>>;
-  ranges?: { maxConcurrent: [number, number]; maxRetries: [number, number] };
+  ranges?: { maxConcurrent: [number, number]; maxRetries: [number, number]; networkWait?: [number, number] };
 }
 
 export function useEngine(onAdded: (id:string)=>void) {

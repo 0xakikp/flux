@@ -35,6 +35,11 @@ export interface GateLease {
    * gate, because many HTTP proxies allow CONNECT only to port 443.
    */
   tunnel: boolean;
+  /**
+   * Why the gate last failed to reach the source (or the transfer's own proxy) for this transfer,
+   * if it did. A tool sees only the gate's 502; the engine reads this to tell a lost network apart.
+   */
+  failure(): string | undefined;
   close(): void;
 }
 
@@ -101,6 +106,8 @@ interface Flow {
   wanted: boolean;
   /** When the flow last had data or an open connection. */
   seen: number;
+  /** The last error reaching the source, cleared by the next connection that gets through. */
+  failure?: string;
 }
 
 const TICK_MS = 200;
@@ -215,7 +222,8 @@ async function viaHttpProxy(up: Upstream, host: string, port: number, track?: Tr
   socket.write('CONNECT ' + target + ' HTTP/1.1\r\nHost: ' + target + '\r\n' + auth + '\r\n');
   try {
     const { head, rest } = await readUntil(socket, headEnd);
-    if (!/^HTTP\/1\.[01] 2\d\d/.test(head.toString('latin1'))) throw new Error('The proxy refused the connection');
+    const status = head.toString('latin1').split('\r\n')[0];
+    if (!/^HTTP\/1\.[01] 2\d\d/.test(status)) throw new Error('The proxy refused the connection (' + status.slice(0, 80) + ')');
     if (rest.length) socket.unshift(rest);
     return socket;
   } catch (err) {
@@ -451,6 +459,7 @@ export class BandwidthGate {
       pass,
       url: 'http://' + user + ':' + pass + '@127.0.0.1:' + port,
       tunnel: upstream.kind !== 'http',
+      failure: () => flow.failure,
       close: () => {
         if (!this.flows.delete(user)) return;
         this.drop(flow);
@@ -544,10 +553,12 @@ export class BandwidthGate {
     let upstream: net.Socket;
     try {
       upstream = await this.reach(flow, conn, toProxy ? undefined : { host, port });
-    } catch {
+    } catch (err) {
       flow.conns.delete(conn);
+      flow.failure = (err as Error).message || 'The source could not be reached';
       return answer(client, '502 Bad Gateway');
     }
+    flow.failure = undefined;
     if (client.destroyed || !this.flows.has(flow.user)) {
       flow.conns.delete(conn);
       upstream.destroy();

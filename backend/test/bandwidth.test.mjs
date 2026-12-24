@@ -1,6 +1,6 @@
 // Run after npm run build. The total download limit (services/bandwidth.ts): one budget shared by
 // every web transfer through a loopback gate, live changes, fair shares that pass unused bandwidth
-// on, chaining through a transfer's own proxy, and the version 4 state that stores the choice.
+// on, chaining through a transfer's own proxy, and the state (version 4 on) that stores the choice.
 // Loopback fixtures only; every engine gets a temporary HOME and download folder.
 import './isolation-guard.mjs';
 import { test } from 'node:test';
@@ -774,7 +774,7 @@ test('proxy variables in the engine\'s environment do not take aria2 around the 
   assert.deepEqual(transfers, [], 'the transfer, and the gate login, did not go to the proxy named in the environment');
 });
 
-test('version 3 state loads with the total off; the choice is saved as version 4 and can be fixed', async (t) => {
+test('version 3 state loads with the total off; the choice is saved (version 5 now) and can be fixed', async (t) => {
   const { home, downloads, state } = await scratch(t);
   await writeFile(state, JSON.stringify({
     version: 3,
@@ -794,8 +794,8 @@ test('version 3 state loads with the total off; the choice is saved as version 4
   assert.equal((await first.call('/system/settings', 'POST', { totalLimit: true })).status, 200);
   const total = await first.call('/system/speed-limit', 'POST', { limit: '2M' });
   assert.match(total.body.message, /Total download limit set to 2\.00 MB\/s, shared by all web downloads/);
-  const written = await until(async () => JSON.parse(await readFile(state, 'utf8')), (s) => s.version === 4, 'Not saved as version 4');
-  assert.deepEqual(written.settings, { maxConcurrent: 2, maxRetries: 1, torDefault: false, totalLimit: true });
+  const written = await until(async () => JSON.parse(await readFile(state, 'utf8')), (s) => s.version === 5, 'Not saved as version 5');
+  assert.deepEqual(written.settings, { maxConcurrent: 2, maxRetries: 1, torDefault: false, totalLimit: true, networkWait: 30, resumeOnLaunch: false });
   assert.equal(written.speedLimitBps, 2 * MiB);
   await first.stop();
 

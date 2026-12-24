@@ -318,6 +318,10 @@ async function aria(t: Transfer, torrent: boolean) {
     const fast = t.highThroughput && !job.proxy && !job.retries;
     const connections = fast ? '16' : '4';
     args.push('-x', connections, '-s', connections, '--min-split-size=' + (fast ? '1M' : '20M'), '-o', basename(t.path));
+    // A web download with a route (its own proxy, or Tor) stays one download: a torrent or Metalink
+    // file it fetches is saved, not followed. BitTorrent peers and other mirrors would not use the
+    // route, and nothing would tell the person. The engine says so when the file arrives.
+    if (hasRoute(job)) args.push('--follow-torrent=false', '--follow-metalink=false');
     t.log('Requesting up to ' + connections + ' file connections.');
   }
   if (t.ipv4 && !torrent) args.push('--disable-ipv6=true');
@@ -512,6 +516,30 @@ async function runTransfer(t: Transfer) {
     }
   }
   return singleConnection(t);
+}
+
+/** The transfer goes through a route a torrent must not bypass: its own proxy, or Tor (the default included). */
+export const hasRoute = (job: Pick<Download, 'proxy' | 'useTor'>) => !!job.proxy || !!job.useTor;
+
+/**
+ * Whether a saved web download is a torrent or a Metalink file, which aria2 would otherwise have
+ * followed. Reads only the start of the file: a bencoded dictionary with an info key, or a
+ * Metalink document.
+ */
+export async function fetchedTorrent(path: string): Promise<'torrent' | 'metalink' | undefined> {
+  const file = await open(path, 'r').catch(() => undefined);
+  if (!file) return undefined;
+  try {
+    const { buffer, bytesRead } = await file.read(Buffer.alloc(65536), 0, 65536, 0);
+    const head = buffer.toString('latin1', 0, bytesRead);
+    if (/^d\d+:/.test(head) && head.includes('4:info')) return 'torrent';
+    if (/^(?:\xEF\xBB\xBF)?\s*(?:<\?xml[^>]*>\s*)?<metalink[\s>]/i.test(head.slice(0, 4096))) return 'metalink';
+    return undefined;
+  } catch {
+    return undefined; // A folder, or a file that went away: not a torrent to report.
+  } finally {
+    await file.close();
+  }
 }
 
 // Some download endpoints have no extension. Inspect the first block of the
