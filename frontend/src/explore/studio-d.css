@@ -525,7 +525,7 @@
 [data-direction='d'] .xds-playhead {
   position: absolute;
   z-index: 3;
-  top: 2px;
+  top: calc(var(--ruler) - 4px);
   bottom: -3px;
   left: calc(var(--at, 0) * 100%);
   width: 2px;
@@ -536,7 +536,7 @@
 [data-direction='d'] .xds-playhead::before {
   content: '';
   position: absolute;
-  top: -2px;
+  top: -1px;
   left: -4px;
   width: 10px;
   height: 10px;
