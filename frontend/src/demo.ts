@@ -142,6 +142,21 @@ function baseQueue(): Job[] {
       progress: 7,
       error: 'curl: (28) Operation timed out after 30001 milliseconds',
     }),
+    // Waiting for its network after its retries (docs/design/NETWORK_RECOVERY.md).
+    job(16, {
+      filename: 'blender-4.3-splash-assets.zip',
+      url: 'https://download.blender.org/demo/splash-assets.zip',
+      type: 'http',
+      status: 'queued',
+      size: 214e6,
+      progress: 31,
+      eta: 'Retrying',
+      waiting: 'network',
+      waitingSince: new Date(Date.now() - 4 * 60_000).toISOString(),
+      waitingUntil: new Date(Date.now() + 26 * 60_000).toISOString(),
+      nextAttemptAt: new Date(Date.now() + 40_000).toISOString(),
+      error: 'curl: (7) Failed to connect to download.blender.org port 443: Network is unreachable',
+    }),
     job(9, {
       filename: 'debian-12.8.0-arm64-netinst.iso',
       url: 'magnet:?xt=urn:btih:demo-debian-12&dn=debian-12.8.0-arm64-netinst.iso',

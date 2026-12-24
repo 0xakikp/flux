@@ -777,6 +777,11 @@ input[type='checkbox']:disabled {
 .status.paused i {
   background: var(--amber);
 }
+/* Waiting for its network: a hollow amber dot, apart from Paused, which the person chose. */
+.status.waiting i {
+  background: transparent;
+  box-shadow: inset 0 0 0 1.5px var(--amber);
+}
 .progress {
   display: flex;
   align-items: center;
@@ -1172,6 +1177,12 @@ input[type='checkbox']:disabled {
 .pane-error {
   margin-bottom: 7px;
   color: var(--coral);
+  font-size: 12px;
+  overflow-wrap: anywhere;
+}
+.pane-note {
+  margin-bottom: 7px;
+  color: var(--text-2);
   font-size: 12px;
   overflow-wrap: anywhere;
 }

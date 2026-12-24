@@ -22,7 +22,8 @@ import {
 } from 'lucide-react';
 import { isTauri, openFile, reveal } from '../api';
 import { canOpen } from '../openable';
-import { diagnosis, downloadAgain, host, isActive, kind, labels, remaining, size, speed, type Job } from '../downloads';
+import { diagnosis, downloadAgain, host, isActive, isWaiting, kind, remaining, size, speed, statusLabel, waitingDetail, waitingNote, type Job } from '../downloads';
+import { useNow } from '../useNow';
 import FilePreview from '../FilePreview';
 import { EngineLog, SpeedHistory } from '../TransferPane';
 import { useHistory } from '../useHistory';
@@ -79,6 +80,8 @@ export function Inspector({
   const charted = useHistory(job, online);
   const [log, setLog] = useState(false);
   const [busy, setBusy] = useState(false);
+  const waiting = isWaiting(job);
+  const now = useNow(waiting);
   const pct = Math.min(100, Math.max(0, job.progress || 0));
   const media = ['Videos', 'Audio'].includes(kind(job));
   const source = job.importedTorrent ? 'Imported torrent' : host(job.url);
@@ -103,9 +106,9 @@ export function Inspector({
 
   const head = (
     <header className="xi-head">
-      <span className={'xi-state status ' + job.status}>
+      <span className={'xi-state status ' + job.status + (isWaiting(job) ? ' waiting' : '')}>
         <i aria-hidden="true" />
-        {job.status === 'queued' && job.eta === 'Retrying' ? 'Retrying' : labels[job.status]}
+        {statusLabel(job)}
       </span>
       {dock === 'collapsed' && (
         <span className="xi-mini" title={job.filename}>
@@ -230,7 +233,7 @@ export function Inspector({
       </>
     );
   } else {
-    const moving = job.status === 'downloading' || job.status === 'converting' || job.status === 'seeding';
+    const moving = !waiting && (job.status === 'downloading' || job.status === 'converting' || job.status === 'seeding');
     const left = remaining(job);
     body = (
       <>
@@ -242,12 +245,25 @@ export function Inspector({
           <span className="xi-rate">
             {moving && job.status !== 'seeding' && <strong>{speed(job.speed)}</strong>}
             {left && <span>{left} left</span>}
-            {!moving && (job.status === 'paused' ? 'Paused' : job.eta === 'Retrying' ? 'Retrying shortly' : 'Waiting for a free slot')}
+            {!moving &&
+              (waiting
+                ? waitingNote(job, now).replace('Waiting for network · ', '')
+                : job.status === 'paused'
+                  ? 'Paused'
+                  : job.eta === 'Retrying'
+                    ? 'Retrying shortly'
+                    : 'Waiting for a free slot')}
           </span>
         </div>
         {job.status !== 'seeding' && (
           <div className="xi-bar" role="progressbar" aria-valuenow={Math.round(pct)} aria-valuemin={0} aria-valuemax={100} aria-label="Progress">
             <i style={{ width: pct + '%' }} />
+          </div>
+        )}
+        {waiting && (
+          <div className="xi-diagnosis waiting" role="note">
+            <strong>Waiting for the network</strong>
+            <p>{waitingDetail(job)}</p>
           </div>
         )}
         <dl className="xi-facts">
@@ -305,6 +321,12 @@ export function Inspector({
               </p>
             </div>
           </div>
+          {job.note && (
+            <div className="xi-diagnosis notice" role="note">
+              <strong>Saved, not started</strong>
+              <p>{job.note}</p>
+            </div>
+          )}
           {body}
           <div className="xi-log">
             <button aria-expanded={log} onClick={() => setLog(!log)}>
