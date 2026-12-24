@@ -35,12 +35,14 @@ On a test account or a machine with a copy of real data, never the only copy:
 - [ ] The engine refuses requests without a token, from other origins and on non-loopback Host headers.
 - [ ] Another program on port 3001 does not receive the token (impostor test in `engine-lifecycle.test.mjs`).
 - [ ] No secrets, personal paths, download history or logs in the diff since the last release.
+- [ ] The total download limit (`totalLimit`) is off by default, and every open finding on its gate in [`KNOWN_ISSUES.md`](KNOWN_ISSUES.md) is fixed or listed in the release notes.
 
 ## Interface
 
 - [ ] Every theme at 900 × 600, 1280 × 800, 1440 × 900 and 1920 × 1080: nothing clipped or overlapping.
 - [ ] Keyboard only: add, select, pause, resume, remove and open settings without the mouse.
 - [ ] VoiceOver reads the transfer name and status for a row.
+- [ ] A design direction is chosen by the owner and consolidated, or the release ships the current design. Either way the release build has no direction switch, review fonts or review styles (in `frontend/dist`, `grep -l review-switch assets/*.js` lists nothing and `assets` holds no `.woff2` file).
 
 ## Package
 

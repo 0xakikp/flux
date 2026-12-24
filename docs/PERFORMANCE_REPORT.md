@@ -109,3 +109,31 @@ Two runs:
 | One durable write of the 8 MB state file | 75.8–214.1 ms | 67.0–74.9 ms (unchanged: the file is the same) |
 
 The two writes in the "after" window are the transfer's start and its first progress save. The state file itself is unchanged in size and format, so start-up time does not move; both builds share the same durable-write code, so the 214 ms in one "before" run is variation between runs. `state.test.mjs` checks the save rules; `transfers.test.mjs` checks that lists leave the history out and records keep it.
+
+### Total download limit (optional setting, 2026-12-24)
+
+Method: development Mac (10 cores, macOS 26.5), aria2 1.37.0, curl 8.7.1, yt-dlp 2026.07.04, Node 22; engine built from the branch, local fixture on 127.0.0.1, fresh engine and scratch home per run, 3 runs per scenario, per-second figures after a 2–3 s warm-up. The machine was shared with other agents' builds and tests; load average is given per set. "Tools" = sum of the tools' own counters, mean [standard deviation]; "wire" = bytes the fixture sent. MiB/s. Mixes: 1 = aria2; 3 = aria2 + curl + yt-dlp; 6 = 2 of each. Full tables: [`design/GLOBAL_BANDWIDTH.md`](design/GLOBAL_BANDWIDTH.md).
+
+| Limit 8 MiB/s, 10 s windows | Run 1 | Run 2 | Run 3 | Load |
+| --- | --- | --- | --- | --- |
+| Total on, 1 transfer | 7.87 [0.05] (wire 8.61) | 7.89 [0.02] (8.44) | 7.91 [0.04] (9.19) | 24–25 |
+| Total on, 3 transfers | 7.95 [0.05] (8.38) | 8.10 [0.84] (8.39) | 8.22 [0.88] (8.27) | 19–25 |
+| Total on, 6 transfers | 7.75 [0.87] (8.18) | 7.96 [1.91] (8.35) | 7.87 [0.99] (8.16) | 24–49 |
+| Setting off, 1 transfer | 7.25 [2.57] (7.51) | 7.27 [2.58] (7.34) | 7.38 [2.64] (8.61) | 34–41 |
+| Setting off, 3 transfers | 23.43 [2.67] (22.38) | 23.25 [2.63] (23.46) | 23.17 [2.60] (24.31) | 16–20 |
+
+- Shares are even: one 6-transfer run ended at 14, 14, 17, 17, 16 and 16 MiB per transfer.
+- Live change, 3 transfers: 8 → 3 MiB/s settled (every later second within 10 %) in 5, 8 and 5 s, with last-5 s means of 3.09, 3.21 and 3.25 (wire 3.22, 3.12, 3.31). 3 → 12 MiB/s settled in 3 s in every run, at 11.95, 11.95 and 11.96 (wire 12.61, 12.53, 12.66). The gate applies a change within 200 ms; the rest is tool reporting and socket buffers.
+- Transfers joining and finishing, 6 MiB/s: 2 running gave 5.97, 5.94 and 5.97; 4 running gave 5.80, 5.95 and 6.07 (wire 8.41, 8.78, 7.45 from new-connection bursts); back to 2 gave 5.97, 5.98 and 5.98.
+- Cost with no limit, 3 transfers on 2 GiB sources, load 8–11: direct 451, 436 and 457 MiB/s at 0.004–0.005 engine CPU-s/GiB; through the gate 494, 511 and 387 MiB/s at 1.03, 1.12 and 1.10 CPU-s/GiB. That is about 12 % of one core at 1 Gbit/s, and only while the setting is on.
+- Not measured: streams yt-dlp hands to FFmpeg. Torrents are not held to a share (see [`KNOWN_ISSUES.md`](KNOWN_ISSUES.md)).
+
+**After the review fixes (`0da7065`), 2026-12-24.** Same harness, limit 8 MiB/s, 10 s windows. The sources were capped at 40–45 MiB because the disk was nearly full, and the machine was shared (load average 8–15). Three runs each; MiB/s for the tools, with the standard deviation in brackets and the wire rate in parentheses:
+
+- 3 transfers (aria2, curl, yt-dlp): 7.94 [0.21] (10.05), 7.99 [0.04] (10.14), 7.92 [0.21] (10.15).
+- 6 transfers (2 of each): 7.67 [0.55] (10.48), 7.73 [0.55] (10.55), 7.67 [0.60] (10.45).
+- The old build (`4f7fbd7`) and the fixed build were run alternately on the same 40 MiB sources (3 transfers):
+  - tools: 7.98 and 7.93 (old) against 7.92 and 7.99 (fixed);
+  - wire: 10.14 and 10.00 (old) against 10.14 and 9.99 (fixed).
+
+The wire rate is higher than in the runs above because the sources are smaller, not because of the fix: aria2 replaces connections more often, and each closed connection discards its socket buffers. The no-limit cost runs were not repeated, because their 2 GiB sources would not fit on the disk.

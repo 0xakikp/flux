@@ -1,6 +1,6 @@
 # Feature matrix
 
-Every capability the owner asked for, and what the code actually does. Audited on 2026-12-24 against `feat/kelex-next` at `333f3ef`. The requirements are the four owner briefs: the original autonomous programme, the FLUX rebrand, the consolidation and verification brief, and the design refinement brief.
+Every capability the owner asked for, and what the code actually does. Audited on 2026-12-24 against `feat/kelex-next` at `333f3ef`, and updated the same day for the credential store, the total download limit, the extension verification and the design directions (merged up to `9322454`). The requirements are the four owner briefs: the original autonomous programme, the FLUX rebrand, the consolidation and verification brief, and the design refinement brief.
 
 The code was read for every row. A row counts as verified only when a passing test or a recorded run exercised it. A plan, a design note or a document is never counted as a feature.
 
@@ -25,27 +25,27 @@ The Evidence column gives the proof for each row:
 
 | Status | Rows |
 |---|---:|
-| Verified | 115 |
-| Not verified | 42 |
-| Partial | 61 |
-| Missing | 81 |
+| Verified | 130 |
+| Not verified | 31 |
+| Partial | 66 |
+| Missing | 72 |
 | Deferred | 11 |
 | **Total** | **310** |
 
 The biggest gaps, by the owner's own priorities:
 
-- **Never verified in the packaged app:** the native window, menus, drags, playback, Open and Reveal.
+- **Not yet verified in the packaged app:** drags, file pickers, playback, Open and Reveal. They need a person at the window. The native window and menus were verified in a scratch build ([`verification/NATIVE_DESKTOP.md`](verification/NATIVE_DESKTOP.md)).
 - **Not built:**
   - FLUX Flow in the app;
   - scheduling;
   - checksums;
   - named bandwidth profiles;
-  - a global speed limit;
+  - a global speed limit for torrents (web downloads can share one total, behind a setting);
   - torrent file selection;
   - notifications and a tray;
-  - a right-docked inspector;
+  - a right-docked inspector in the current design (the review directions have one);
   - the Media Studio waveform, presets and batch export.
-- **Design work never done:** the original programme's three design directions (Phase 02). The new design brief asks for them again.
+- **Design directions:** built for review (A, B, C); the owner has not chosen one, so the current design is unchanged.
 
 ---
 
@@ -53,10 +53,10 @@ The biggest gaps, by the owner's own priorities:
 
 | Capability | Status | Evidence and notes |
 |---|---|---|
-| Three distinct, working design directions kept for review (Phase 02) | Missing | None was built or kept. The review package holds the current design and the pre-work baseline (`design/review/kelex-next/screens/phase00`). The design brief of 2026-12-24 asks again, and the main session is building them. |
+| Three distinct, working design directions kept for review (Phase 02) | Verified | Directions A, B and C run on the real components in review builds only (`frontend/src/explore/`, `bbaae05`). Browser: 160 shots at three sizes and three themes against a scratch engine, plus recordings, on the offline board `design/review/kelex-next/explore/index.html`. Not yet seen in the packaged window; none chosen. |
 | Themes: Obsidian, Graphite, Light, System, each complete | Verified | Token sets in `index.css`. 90 review shots: 7 views × 3 themes × 4 sizes, plus System with macOS dark and light (`screens/rc`, browser). |
 | Semantic tokens for colour, type, spacing, radius, elevation and motion | Verified | `index.css`, [`DESIGN_SYSTEM.md`](DESIGN_SYSTEM.md). No hex values in `.tsx` components (grep). |
-| Typography evaluated: Inter, Geist, system, JetBrains Mono | Partial | The system font stack is in use, with Inter as a fallback. No comparison of Inter or Geist is recorded, and no fonts are packaged. |
+| Typography evaluated: Inter, Geist, system, JetBrains Mono | Partial | Compared side by side in the review directions: system (A), Inter (B), Geist and Geist Mono (C), packaged from Fontsource (OFL) for review builds only. JetBrains Mono not tried; no choice made. |
 | Tabular numerals for speeds, sizes, percentages | Verified | 14 `tabular-nums` rules; visible in the review shots. |
 | Density: Compact, Balanced, Relaxed; Balanced for new installs | Verified | `layout-model.test.ts` ("fresh install gets balanced density"). |
 | Customised rows, columns, thumbnails and charts kept across upgrades | Verified | `layout-model.test.ts`, tests 50–56. |
@@ -70,7 +70,7 @@ The biggest gaps, by the owner's own priorities:
 
 | Capability | Status | Evidence and notes |
 |---|---|---|
-| Native-style title bar: overlay, traffic lights, drag region | Not verified | `tauri.conf.json` sets an overlay title bar with traffic lights at (12, 21); dragging is permitted in the capabilities. It has never been dragged in the packaged app. |
+| Native-style title bar: overlay, traffic lights, drag region | Verified | In a scratch build, the window dragged by its top bar, zoomed on double-click, resized to its 900×600 minimum, and minimised and restored with the traffic lights. The mark sits 3–4 px from the zoom button ([`verification/NATIVE_DESKTOP.md`](verification/NATIVE_DESKTOP.md)). |
 | Collapsible navigation sidebar | Deferred | Removed at the owner's request; the views and type filters moved into the toolbar. Direction B of the design brief revisits it as an option. |
 | Transfer categories: state views with counts, file types | Verified | `downloads.ts` categories by extension and type; views in the review shots (browser). |
 | Search | Verified | Browser: selection plus search ("2 selected · 10 hidden"). |
@@ -95,8 +95,8 @@ The biggest gaps, by the owner's own priorities:
 | Capability | Status | Evidence and notes |
 |---|---|---|
 | Inspector docked at the bottom | Verified | Browser and review shots. |
-| Inspector docked on the right | Missing | |
-| Compact collapsed inspector | Missing | Collapsing hides the inspector completely. |
+| Inspector docked on the right | Partial | In the review directions only (browser shots); the current design still docks at the bottom. |
+| Compact collapsed inspector | Partial | A one-line inspector in the review directions only (browser shots). In the current design, collapsing hides it completely. |
 | Inspector hidden completely, remembered | Verified | `layout-model.test.ts` ("collapsed pane honoured"). |
 | Details section: source, type, size, speed, ETA, route | Verified | Browser. |
 | Activity section: live speed history | Verified | Browser ("Peak 871.2 KB/s · Last 60 readings"), `history.test.ts`. |
@@ -126,7 +126,7 @@ The biggest gaps, by the owner's own priorities:
 | Engine health | Verified | Status-bar engine state, and the offline state. |
 | Disk availability | Verified | Status-bar free space. Audit run: `/system/info` reported the disk total and free space. |
 | Expandable detailed view | Verified | Graphs panel (network, overview, history, storage); review shots. |
-| A compact Pulse surface of its own | Partial | The readings are spread across the status bar and the Graphs panel. Section 7 of the design brief asks for a dedicated Pulse surface. |
+| A compact Pulse surface of its own | Partial | Built in the review directions only: a status-bar line (A), a sidebar meter (B) and a strip that folds away when idle (C), from the engine's own total rate. The current design still spreads the readings across the status bar and the Graphs panel. |
 
 ### FLUX Capture
 
@@ -209,7 +209,7 @@ The biggest gaps, by the owner's own priorities:
 | WebSocket efficiency | Verified | Lists no longer carry histories (measured in PERFORMANCE_REPORT). Per-frame batching is not measured. |
 | Resource use measured | Partial | Engine memory measured from 0 to 10,000 records. Idle and active CPU are not measured. |
 | Adaptive connection management | Partial | Only the single-connection fallback. |
-| Global limit across all transfers | Missing | The limit applies to each transfer; the CLI wording was corrected in `a914c96`. A fork is investigating a real aggregate limit. |
+| Global limit across all transfers | Partial | Optional `totalLimit` (off by default): web downloads (aria2, curl, yt-dlp) share one total through a loopback gate (`bandwidth.test.mjs`, measured in PERFORMANCE_REPORT). Torrents count toward it but are not held to a share. The findings of an independent security review of the gate are fixed, with tests. |
 | Per-transfer limits | Partial | Torrents have their own limits (`torrents.test.mjs`). HTTP and media transfers take the engine-wide value, applied to each one. |
 | Per-host connection limits | Missing | Connections are counted per transfer (aria2 `-x`/`-s`). |
 | Priorities | Partial | The engine stores five priority levels, but the app offers only Download next. |
@@ -275,23 +275,23 @@ The biggest gaps, by the owner's own priorities:
 
 ## 8. Browser extension (FLUX Capture)
 
-All extension rows except handoff and discovery await the extension verification fork, which uses an isolated Chromium profile.
+Extension rows were checked on 2026-12-24 in a scratch Chrome profile against a scratch engine ([`verification/EXTENSION.md`](verification/EXTENSION.md)).
 
 | Capability | Status | Evidence and notes |
 |---|---|---|
-| Redesign in the FLUX design system | Not verified | `popup.css` exists, but has never been seen in a real browser. |
+| Redesign in the FLUX design system | Verified | Scratch Chrome 159 (`verification/EXTENSION.md`); leftover Kelex colours fixed in `b2e2278`. |
 | Light and dark themes | Missing | The popup is dark only (`color-scheme: dark`). |
-| FLUX branding and icons | Not verified | Manifest "FLUX Capture" and `extension/icons`. |
-| Link capture (context menu on links, images, video, audio, selection, page) | Not verified | `background.js`. |
-| Media detection (`webRequest` sniffing, page players) | Not verified | `background.js`, `player.js`. |
-| Review links before sending | Not verified | `review.html`. |
+| FLUX branding and icons | Verified | Name, menus, icons and notifications in a scratch Chrome (`verification/EXTENSION.md`). |
+| Link capture (context menu on links, images, video, audio, selection, page) | Verified | Paste, context menu, file-link click, `<a download>` and fallback to Chrome when the engine is down (`verification/EXTENSION.md`). |
+| Media detection (`webRequest` sniffing, page players) | Verified | MP4, MP3 and HLS, badge and player button, against a local fixture site (`verification/EXTENSION.md`). |
+| Review links before sending | Verified | Review window for a file and for HLS through yt-dlp (`verification/EXTENSION.md`). |
 | Format selection | Partial | Quality and MP3 only. |
-| Batch link selection | Not verified | `links.js`. |
+| Batch link selection | Verified | A selection or a pasted list queues every link (fixed in `b2e2278`; `extension-handoff.test.mjs`). Collecting every link on a page is not offered. |
 | Desktop handoff only to a proven, paired engine | Verified | `extension-handoff.test.mjs` tests 39–42. |
 | Engine discovery (3001, then 3002; answers `flux` or `kelex`) | Verified | `extension-handoff.test.mjs` test 40. |
-| Engine unavailable state and reconnection | Not verified | `popup.js`. |
-| Transfer status in the popup | Not verified | Transfers view in `popup.js`. |
-| Cookies shared only after an opt-in and a permission grant | Not verified | `forwardCookies` setting and the optional `cookies` permission. Tests confirm cookies stay out of queue snapshots and go only to a proven engine. The consent flow itself is not checked. |
+| Engine unavailable state and reconnection | Verified | Scratch Chrome: engine down, then reconnected on the second port within 0.5 s. |
+| Transfer status in the popup | Verified | Pause, resume and retry from the popup (`verification/EXTENSION.md`). |
+| Cookies shared only after an opt-in and a permission grant | Partial | Scratch Chrome with a synthetic cookie: off sends none; on sends only the link's own host's cookie; off again gives the permission back (fixed in `b2e2278`). Chrome's permission dialog itself was not seen (headless grants it). |
 | Permissions explained and kept narrow | Partial | Cookies are optional. Host access to all sites, plus `tabs`, `webRequest`, `webNavigation` and `notifications`, remain (F-16 open). |
 | Per-site preferences and capture rules | Missing | |
 | Opt-in download interception | Missing | No `downloads` permission. |
@@ -306,7 +306,7 @@ All extension rows except handoff and discovery await the extension verification
 | Traffic lights | Not verified | Overlay title bar, at position (12, 21). |
 | Native file pickers | Not verified | HTML file inputs in New download and Media Studio, which open WebKit's system panel. |
 | Drag and drop in the packaged app | Not verified | `dragDropEnabled: false`, so HTML5 drops reach the page. |
-| macOS menu bar | Not verified | `menu.rs`. Its ids and enable rules are unit-tested (`menuModel` tests 61–63). |
+| macOS menu bar | Verified | `menu.rs`; ids and enable rules unit-tested. In a scratch build the menus, their enabled state and the items pressed acted as labelled. Help, Services and Cut/Copy/Paste were deliberately not pressed ([`verification/NATIVE_DESKTOP.md`](verification/NATIVE_DESKTOP.md)). |
 | Tray or menu bar icon | Missing | Tray artwork exists (`brand/source/tray-*.svg`), but there is no tray code. |
 | Keep downloading with the window closed | Missing | There is no background mode and no Dock reopen handler. |
 | Native notifications | Missing | |
@@ -366,7 +366,7 @@ Status per finding in [`SECURITY_REVIEW.md`](SECURITY_REVIEW.md).
 | F-04 Exports accept known sources only | Verified | `security.test.mjs` test 22. |
 | F-05 Origin allowlist | Verified | `security.test.mjs` tests 18–19. |
 | F-06 Engine proves itself before clients send a token | Verified | `extension-handoff.test.mjs`; Rust unit test. |
-| F-07 Credential storage | Partial | Owner-only file, and logins are kept off argv. Encryption and the Keychain are open; a fork is building the migration against a mock store. |
+| F-07 Credential storage | Partial | Owner-only file, logins off argv. Keychain path through the app and a journalled migration, tested with stand-ins (`credentials.test.mjs`); built only with `--features keychain`, not yet tried on a real keychain. |
 | F-08 Tor: `socks5h`; torrents refused | Verified | `security.test.mjs` test 25. The `socks5h` default itself is not tested. |
 | F-09 Quarantine attribute on downloads | Not verified | `utils/quarantine.ts`. |
 | F-10 Dependency vulnerabilities | Verified | `npm audit`. |
@@ -403,7 +403,7 @@ Status per finding in [`SECURITY_REVIEW.md`](SECURITY_REVIEW.md).
 
 | Capability | Status | Evidence and notes |
 |---|---|---|
-| Unit tests | Verified | 10 frontend test files and 2 Rust unit tests. |
+| Unit tests | Verified | 11 frontend test files and 11 Rust unit tests. |
 | Backend API and integration tests | Verified | `backend/test/*`. |
 | Transfer lifecycle tests | Verified | `transfers.test.mjs`, `torrents.test.mjs`, `queue.test.mjs`. |
 | Extension handoff tests | Verified | `extension-handoff.test.mjs`. |
@@ -466,16 +466,16 @@ The main session and its forks are working on these. Each row gives the state at
 
 | Capability | Status | Evidence and notes |
 |---|---|---|
-| Isolation incident: root cause, safeguards, regression tests | Partial | Root cause traced by the main session. The guards and tests are being written. |
+| Isolation incident: root cause, safeguards, regression tests | Verified | `891c53f`: `isolation.test.mjs` (6 tests), the guard in every test file, `scripts/run-tests.mjs`; [`INCIDENT_2026-12-24.md`](INCIDENT_2026-12-24.md). |
 | Isolated paths for test and development builds, checked where macOS really writes them | Missing | In progress. |
 | Native verification of the packaged app (the list in brief task 2) | Missing | In progress. |
-| Extension verification in an isolated Chromium | Missing | In progress. |
-| Global bandwidth limit behind a reversible flag | Missing | In progress. |
-| Credential migration against a mock credential store | Missing | In progress. |
+| Extension verification in an isolated Chromium | Verified | 38 checks: 35 verified, 1 partial, 2 not implemented ([`verification/EXTENSION.md`](verification/EXTENSION.md)). |
+| Global bandwidth limit behind a reversible flag | Partial | `totalLimit`, off by default, for web downloads; torrents not yet held to a share ([`design/GLOBAL_BANDWIDTH.md`](design/GLOBAL_BANDWIDTH.md)). |
+| Credential migration against a mock credential store | Verified | `credentials.test.mjs` (11 tests, including SIGKILL mid-move); [`design/CREDENTIAL_STORE.md`](design/CREDENTIAL_STORE.md). |
 | Final quality pass with independent reviewers | Missing | Pending. |
-| Design directions A (Refined Precision), B (Adaptive Workspace), C (FLUX Flow), with a comparison board including the baseline | Missing | The main session is building them. Production must not change until the owner chooses. |
-| Inspector content that adapts to completed, active and failed transfers | Partial | Details shows a diagnosis for failures and Open, Show in folder and Download again for finished files. The layout does not change with the state. |
-| Row content that depends on state, with stable alignment | Missing | Part of the design directions. |
+| Design directions A (Refined Precision), B (Adaptive Workspace), C (FLUX Flow), with a comparison board including the baseline | Verified | Browser shots and recordings on the offline board (`design/review/kelex-next/explore/`). Review builds only; production unchanged until the owner chooses. |
+| Inspector content that adapts to completed, active and failed transfers | Partial | Built in the review directions (browser shots). The current design's Details pane does not change layout with the state. |
+| Row content that depends on state, with stable alignment | Partial | Built in the review directions (contextual cells in A and B, groups in C); not in the current design. |
 
 ## Platforms
 

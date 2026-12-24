@@ -4,14 +4,17 @@ Latest full run: 2026-12-24, branch `feat/kelex-next` at the commit that adds th
 
 **Environment:** macOS 26.5.2 on Apple M1 Max · Node 22.23.1 · aria2 1.37.0 · yt-dlp 2026.07.04 · FFmpeg 9.0.1 · Rust 1.95.0 · Chrome 159 (headless, for interface measurements).
 
-Every run used a temporary `HOME`, temporary download folders, random loopback ports and local fixture servers. The owner's own folders were listed before and after the run and were unchanged.
+Every run used a temporary `HOME`, temporary download folders, random loopback ports and local fixture servers, with `FLUX_ISOLATED=1`. Isolation is proven from the scratch side: `npm test` runs through `scripts/run-tests.mjs` (scratch `HOME` and `DOWNLOAD_DIR`), every test file imports `backend/test/isolation-guard.mjs` first and refuses the real home, and engines log their `Data folders`. The owner's folders are not opened, not even to list them ([`INCIDENT_2026-12-24.md`](INCIDENT_2026-12-24.md)).
 
-## Automated suite: 83 passed, 0 failed, 0 skipped
+## Automated suite: 118 passed, 0 failed, 0 skipped
 
-`HOME=$(mktemp -d) npm test` (about 42 s):
+`npm test` (builds the engine, then runs everything in a scratch home; about 45 s). Run on 2026-12-24 after merging the credential store, the total download limit and the extension fixes.
 
 | File | Tests | Covers |
 |---|---|---|
+| `backend/test/isolation.test.mjs` | 6 | `FLUX_ISOLATED=1` rules (real home, missing or real download folder refused); an isolated engine without a download folder exits and writes nothing; the `Data folders` line names the scratch paths; importing seven engine modules leaves a decoy KELEX home byte-identical and the process exits by itself (fails on the previous code); every test file imports the guard first; the guard refuses the real home |
+| `backend/test/credentials.test.mjs` | 11 | File → secure-store migration: complete move, stop halfway and resume, stop after verify, unreadable file untouched, read-back verification, skipped entries, rollback (file wins), rollback onto an unreadable file; engine with a stand-in vault: move, add and remove in the vault, SIGKILL mid-move, Keychain mode without the app, switching back to the file. No keychain used |
+| `backend/test/bandwidth.test.mjs` | 13 | The total-limit gate: one request per plain-HTTP connection, `ftp://` redirects kept on the proxy, torrent responses saved rather than followed, plain HTTP through a proxy that allows CONNECT only to 443, SOCKS fields over 255 bytes refused, a silent proxy releasing its slot (each of these six fails on the build before the fix); login check and both request forms, fair shares, live limit changes and the torrent reservation, chaining through SOCKS5 and HTTP CONNECT proxies, a real engine (aria2, aria2 and curl) against the tools' own counters with sha256 checks, untrusted certificates still refused through the gate, state migration from version 3 to 4 on a synthetic file |
 | `backend/test/security.test.mjs` | 12 | Loopback Host and Origin checks, the remote-listen refusal, path confinement through links, Media Studio source checks, damaged state recovery, removal keeps files, private state, torrents refuse Tor, opt-in extraction, token on every request, owner-only token file, extension pairing and revocation (a paired extension cannot read config or change settings) |
 | `backend/test/transfers.test.mjs` | 11 | Real queue transfers from local fixtures: duplicates, pause and resume of partial files (and lists without speed histories, records with them), parallel byte ranges, single-connection fallback, retry after recovery, batch actions, certificate rejection, server filenames, HLS and DASH inspection and muxing, MP3 extraction, YouTube link normalization |
 | `backend/test/torrents.test.mjs` | 1 | `.torrent` file, torrent URL and magnet against a local tracker and seed, peers and seeds, upload limits, a paused torrent and its limits surviving an engine restart |
@@ -24,7 +27,7 @@ Every run used a temporary `HOME`, temporary download folders, random loopback p
 | `backend/test/rate.test.mjs` | 3 | Engine and app parse limits identically; decimals for upload limits; aria2 notation |
 | `backend/test/version.test.mjs` | 1 | One version across packages |
 | `backend/test/cli-qualities.test.mjs` | 2 | The CLI lists only qualities the source reports; `--quality` validation |
-| `desktop/test/extension-handoff.test.mjs` | 5 | The extension sends nothing to an engine that cannot prove the token, trusts only FLUX or KELEX engines, asks to pair, saves and forgets tokens |
+| `desktop/test/extension-handoff.test.mjs` | 8 | The extension sends nothing to an engine that cannot prove the token, trusts only FLUX or KELEX engines, asks to pair, saves and forgets tokens; link parsing, batch send, and a multi-link selection through the real `background.js` (the last three fail on the previous code) |
 | `frontend/test/layout-model.test.ts` | 8 | Layout preferences: fresh defaults, v1 migration that keeps customized values, corrupt values, KELEX keys |
 | `frontend/test/rate.test.ts` | 3 | Limit formatting round trip and parsing |
 | `frontend/test/announce.test.ts` | 1 | Wording of screen reader announcements |
@@ -34,13 +37,14 @@ Every run used a temporary `HOME`, temporary download folders, random loopback p
 | `frontend/test/tabs.test.ts` | 2 | Tab keys wrap, Home and End; panels labelled by their tab |
 | `frontend/test/capture.test.ts` | 3 | Links from a URI list (comments and repeats dropped) or from text (sentence punctuation cut, brackets kept when the link opens them, other schemes ignored); `.torrent` names; which drags are offered |
 | `frontend/test/history.test.ts` | 2 | A list refresh keeps known speed histories, never replaces one the engine sent, and keeps the same object when there is nothing to add |
+| `frontend/test/diagnosis.test.ts` | 2 | Engine messages (404, refused connection, timeout, unresolved host, 403) map to a sentence a person can act on; counts read naturally ("1 seed") |
 | `frontend/test/rangeSelection.test.ts` | 3 | Shift+arrow ranges grow, shrink, flip at the anchor and keep earlier selections |
 
 ## Other checks
 
 | Check | Result |
 |---|---|
-| `cargo test --offline` (desktop shell) | 2 passed: the engine proof matches the engine's HMAC; programs are refused by name and by executable bit |
+| `cargo test --offline` (desktop shell) | 11 passed, with and without `--features keychain` (clippy clean in both): the development profile for debug builds (6: the owner's home and FLUX folders refused, `FLUX_DEV_HOME`, the engine's environment); the engine proof matches the engine's HMAC; programs are refused by name and by executable bit; the vault's protocol, malformed requests, and the peer-pid check and 0700 folder on a real socket |
 | `cargo build --offline` (desktop shell) | Clean; it also checks that every permission in `capabilities/default.json` exists |
 | Engine `tsc --noEmit` | Clean |
 | Interface `tsc -b --noEmit`, `oxlint src`, `vite build` | Clean |
@@ -77,15 +81,32 @@ Done against an isolated dev engine on port 3101 with a scratch download folder,
 - Content Security Policy, against a production build served with the shipped policy and the hashes Tauri adds for inline blocks: the queue (13 rows), inspector, Details, Graphs (11 charts), Settings and Media Studio, with an engine-streamed video at ready state 4, raised no violation. Injected inline script, `<style>` element and `style` attribute, and an image from another host, were blocked. The packaged app is not yet tried.
 - Shift+arrows on the demo queue: three Shift+↓ from the second row selected rows 2–4 with selection mode on ("3 selected"); Shift+↑ shrank the range one row at a time back to the anchor; a plain ↓ moved the current row and kept the selection.
 
+## Packaged app on macOS (scratch build, 2026-12-24)
+
+A scratch build (`com.flux.nativetest`, "FLUX Native Test") ran with a scratch `HOME` and download folder, `FLUX_ISOLATED=1` and port 3201, against a local fixture server. It was driven through the Accessibility API, and only its own window was captured. 44 checks: 24 verified, 17 not verified, 3 failed.
+- **Failed and fixed:** FLUX Command showed an empty list in WebKit (fix checked in the app); ⌘N focused Close (fixed in code only).
+- **Failed and open:** a 40 s network outage left the transfer failed.
+- **Not verified:** these need a person at the window (drag and drop, file pickers, Media Studio playback, Open, Hide, Close Window).
+- **Also measured:** where a packaged app writes when `HOME` is changed. WebKit and AppKit still use the real `~/Library`.
+
+Details and evidence: [`verification/NATIVE_DESKTOP.md`](verification/NATIVE_DESKTOP.md).
+
+## Browser extension (Chrome 159 headless, scratch engine, 2026-12-24)
+
+FLUX Capture was loaded unpacked into a fresh scratch profile (`--use-mock-keychain`, so no keychain was read) as a scratch copy with its ports moved to a scratch engine, and driven over DevTools. 38 checks: 35 verified, 1 partial (Chrome's cookie-permission dialog: headless Chrome grants it without one), 2 not implemented (light theme, interception of downloads not started by a link click). Every request was logged: only the scratch engine, the local fixture site and Chrome's internal pages were contacted, and nothing reached ports 3001, 3002 or 5173. Method, table and evidence: [`verification/EXTENSION.md`](verification/EXTENSION.md); screenshots and recordings in the git-ignored `design/review/extension/`.
+
+## Design directions (headless Chrome, scratch engine, 2026-12-24)
+
+The current design and directions A, B and C were captured on the real components against a scratch engine fed by a local fixture server (FFmpeg-made video, audio and images, rate-limited filler files, a 404 and a refused connection) and a loopback tracker with one aria2 seed: 160 screenshots (every direction at 900 × 600, 1280 × 800 and 1440 × 900 in Obsidian, Graphite and Light, and each state in Obsidian and Light) and recordings of real interactions, in the git-ignored `design/review/kelex-next/explore/`. The empty queue used a second, empty scratch engine. A release build was checked to contain none of the review styles or fonts (432 KB, against 852 KB with them).
+
 ## Not run, and why
 
 | Test | Reason |
 |---|---|
-| Extension popup in a real browser | Testing in the owner's browser would touch their profile; covered only by `extension-handoff.test.mjs` with fake storage |
 | Windows and Linux | Not available; nothing is claimed for them |
 | Real video sites | Tests use local fixtures only, by design |
 | VoiceOver | Not done yet; grid roles, tab stops and the live region were checked in the DOM |
-| macOS menu bar and Open in the running app | Needs a scratch build with its own identifier, so the test cannot touch the installed app's data; the menu compiles, every accelerator is one the menu library parses, and the rules are unit-tested |
+| Open, Show in Finder, drag and drop, file pickers and Media Studio playback in the packaged app | Need real input at the window, which was not posted to the owner's session; the menu bar was checked ([`verification/NATIVE_DESKTOP.md`](verification/NATIVE_DESKTOP.md)) |
 
 ## Coverage gaps
 
