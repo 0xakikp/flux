@@ -77,6 +77,7 @@ import { CommandPalette } from './CommandPalette';
 import { buildCommands, findTransfers, queueActions, type CommandContext } from './commands';
 import { useNativeMenu } from './nativeMenu';
 import { canOpen } from './openable';
+import { droppedLinks, isTorrentFile, offersCapture } from './capture';
 import './App.css';
 
 const mac = /Mac|iPhone|iPad/.test(navigator.platform);
@@ -145,6 +146,9 @@ function App() {
   const [filters, setFilters] = useState(false);
   const [fileType, setFileType] = useState('all');
   const [reviewSource, setReviewSource] = useState<Job | null>(null);
+  // FLUX Capture on the window: links or a .torrent file dropped on Downloads open New download.
+  const [dropped, setDropped] = useState<{ links?: string; torrent?: File } | null>(null);
+  const [dropping, setDropping] = useState(false);
   const [modal, setModal] = useState<'add' | 'extension' | 'layout' | 'about' | null>(null);
   const [palette, setPalette] = useState(false);
   // A transfer picked in the palette: scrolled into view and focused once the list shows it.
@@ -210,6 +214,73 @@ function App() {
     clearTimeout(timer.current);
     timer.current = setTimeout(() => setSnack(''), 4500);
   }
+  // Drops are taken only on Downloads with nothing in front of it; text fields keep their own drops.
+  const dropReady = downloadsShown && !modal && !palette && !deletion && !limitJob;
+  const takeDrop = useEffectEvent((data: DataTransfer) => {
+    const files = [...data.files];
+    if (files.length) {
+      const torrents = files.filter((file) => isTorrentFile(file.name));
+      if (!torrents.length) notify('FLUX adds links and .torrent files. To convert media, open Media Studio.');
+      else if (torrents.length > 1) notify('Drop one .torrent file at a time.');
+      else if (!canImport) notify('This engine cannot open .torrent files. Update FLUX and try again.');
+      else {
+        setDropped({ torrent: torrents[0] });
+        setModal('add');
+      }
+      return;
+    }
+    const links = droppedLinks(data.getData('text/uri-list'), data.getData('text/plain'));
+    if (!links.length) return notify('Nothing to add. Drop a link or a .torrent file.');
+    setDropped({ links: links.join('\n') });
+    setModal('add');
+  });
+  useEffect(() => {
+    if (!dropReady) return;
+    let depth = 0;
+    const wanted = (event: DragEvent) =>
+      !!event.dataTransfer &&
+      offersCapture([...event.dataTransfer.types]) &&
+      !(event.target instanceof Element && event.target.closest('input, textarea, [contenteditable="true"]'));
+    const enter = (event: DragEvent) => {
+      if (!wanted(event)) return;
+      depth++;
+      setDropping(true);
+    };
+    const over = (event: DragEvent) => {
+      if (!wanted(event)) return;
+      event.preventDefault();
+      event.dataTransfer!.dropEffect = 'copy';
+    };
+    const leave = (event: DragEvent) => {
+      if (!event.dataTransfer || !offersCapture([...event.dataTransfer.types])) return;
+      depth = Math.max(0, depth - 1);
+      if (!depth) setDropping(false);
+    };
+    const drop = (event: DragEvent) => {
+      depth = 0;
+      setDropping(false);
+      if (!wanted(event)) return;
+      event.preventDefault();
+      takeDrop(event.dataTransfer!);
+    };
+    const end = () => {
+      depth = 0;
+      setDropping(false);
+    };
+    window.addEventListener('dragenter', enter);
+    window.addEventListener('dragover', over);
+    window.addEventListener('dragleave', leave);
+    window.addEventListener('drop', drop);
+    window.addEventListener('dragend', end);
+    return () => {
+      window.removeEventListener('dragenter', enter);
+      window.removeEventListener('dragover', over);
+      window.removeEventListener('dragleave', leave);
+      window.removeEventListener('drop', drop);
+      window.removeEventListener('dragend', end);
+      setDropping(false);
+    };
+  }, [dropReady]);
   /** Opens a finished file with its default app (the desktop app only; programs are refused). */
   function openJob(job: Job) {
     if (job.status !== 'completed' || !job.outputPath) {
@@ -860,6 +931,13 @@ function App() {
         </div>
       </header>
       <main className="downloads" hidden={!downloadsShown}>
+        {dropping && (
+          <div className="drop-hint" aria-hidden="true">
+            <ArrowDownToLine size={20} />
+            <strong>Drop to add</strong>
+            <span>Links and .torrent files open in New download</span>
+          </div>
+        )}
         <div className="downloads-column">
           <h1 className="sr">Downloads</h1>
           {legacyVersion && online && (
@@ -1251,11 +1329,13 @@ function App() {
             setModal(null);
             setShortLink(false);
             setReviewSource(null);
+            setDropped(null);
           }}
           notify={notify}
           tor={tor}
           torDefault={config?.torDefault ?? false}
           canImport={canImport}
+          dropped={dropped}
         />
       )}
       {modal === 'layout' && (

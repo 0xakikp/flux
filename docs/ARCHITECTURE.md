@@ -67,6 +67,7 @@ React 19 and TypeScript, built by Vite. No router and no state library.
 | `CommandPalette.tsx`, `commands.tsx`, `match.ts` | FLUX Command: the palette, its entries and ranking |
 | `nativeMenu.ts`, `menuModel.ts` | The macOS menu bar: chosen items in, enabled and checked items out |
 | `openable.ts` | Which finished files may be opened (mirrors the shell's list) |
+| `capture.ts` | What a drop on Downloads offers: links from a URI list or text, `.torrent` files |
 | `announce.ts` | Screen reader announcements for finished and failed transfers |
 | `Tabs.tsx`, `tabModel.ts` | Tab lists with labelled panels and arrow keys, used wherever a set of views switches |
 | `TransferPane.tsx`, `Activity.tsx`, `ChartPicker.tsx` | Inspector (activity, details, log) and the Graphs panel |

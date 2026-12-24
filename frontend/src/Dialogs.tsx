@@ -91,6 +91,7 @@ export function AddDownload({
   canInspect,
   added,
   source,
+  dropped,
 }: DialogProps & {
   tor: boolean | null;
   /** The engine's "Use Tor for new downloads" setting: the starting choice here. */
@@ -100,14 +101,20 @@ export function AddDownload({
   canInspect: boolean;
   added: (id: string) => void;
   source?: Job | null;
+  /** Links or a .torrent file dropped on the window (FLUX Capture). */
+  dropped?: { links?: string; torrent?: File } | null;
 }) {
-  const [url, setUrl] = useState(source?.url || '');
-  const [mode, setMode] = useState(shortLink || source?.type === 'youtube' ? 'youtube' : 'auto');
+  const [url, setUrl] = useState(dropped?.links ?? source?.url ?? '');
+  const [mode, setMode] = useState(
+    dropped?.torrent ? 'local' : shortLink || source?.type === 'youtube' ? 'youtube' : 'auto',
+  );
   const [remaining, setRemaining] = useState<string[]>([]);
   // Closing while links are still waiting for review asks first instead of dropping them.
   const [leaving, setLeaving] = useState(false);
   const dismiss = () => (remaining.length ? setLeaving(true) : close());
-  const [torrent, setTorrent] = useState<File | null>(null);
+  const [torrent, setTorrent] = useState<File | null>(dropped?.torrent ?? null);
+  // A dropped file is not shown by the file field itself, so its name is shown beside it.
+  const [droppedFile, setDroppedFile] = useState(!!dropped?.torrent);
   const [quality, setQuality] = useState('best');
   const [format, setFormat] = useState('');
   const [route, setRoute] = useState(source ? !!source.useTor : torDefault);
@@ -258,9 +265,13 @@ export function AddDownload({
             <input
               type="file"
               accept=".torrent,application/x-bittorrent"
-              required
-              onChange={(e) => setTorrent(e.target.files?.[0] || null)}
+              required={!torrent}
+              onChange={(e) => {
+                setTorrent(e.target.files?.[0] || null);
+                setDroppedFile(false);
+              }}
             />
+            {droppedFile && torrent && <span className="hint">Dropped: {torrent.name}</span>}
           </label>
         ) : (
           <label>

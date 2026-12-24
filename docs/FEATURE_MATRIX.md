@@ -71,7 +71,7 @@ Names from [`BRAND_IDENTITY.md`](BRAND_IDENTITY.md). Each is listed only for wha
 | Feature | Meaning | Status |
 |---|---|---|
 | FLUX Engine | The local engine | ✅ |
-| FLUX Capture | Browser extension and every other intake | ◐ extension, paste and `.torrent` import work; drop onto the window and opt-in clipboard detection are not built |
+| FLUX Capture | Browser extension and every other intake | ◐ extension, paste, `.torrent` import and dropping links or a `.torrent` file on Downloads work (`capture.test.ts`; checked in the browser); opt-in clipboard detection is not built |
 | FLUX Pulse | Live transfer readings | ◐ status bar readings, inspector graph and Graphs panel; no connections or disk-throughput readings yet |
 | FLUX Command | ⌘K command palette | ✅ actions, workspaces, views, themes, densities and transfers by name (`match.test.ts`; checked in the browser) |
 | FLUX Flow | Local rules and automation | ◐ RSS feeds and rules in the CLI only; no desktop UI |

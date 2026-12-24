@@ -6,7 +6,7 @@ Latest full run: 2026-12-24, branch `feat/kelex-next` at the commit that adds th
 
 Every run used a temporary `HOME`, temporary download folders, random loopback ports and local fixture servers. The owner's own folders were listed before and after the run and were unchanged.
 
-## Automated suite: 79 passed, 0 failed, 0 skipped
+## Automated suite: 82 passed, 0 failed, 0 skipped
 
 `HOME=$(mktemp -d) npm test` (about 42 s):
 
@@ -32,6 +32,7 @@ Every run used a temporary `HOME`, temporary download folders, random loopback p
 | `frontend/test/openable.test.ts` | 2 | The app and the shell refuse the same file types; what Open is offered for |
 | `frontend/test/nativeMenu.test.ts` | 3 | The menu bar's ids match the app's, FLUX Command's, the themes and densities; items disabled when they would do nothing or a dialog is open; check marks |
 | `frontend/test/tabs.test.ts` | 2 | Tab keys wrap, Home and End; panels labelled by their tab |
+| `frontend/test/capture.test.ts` | 3 | Links from a URI list (comments and repeats dropped) or from text (sentence punctuation cut, brackets kept when the link opens them, other schemes ignored); `.torrent` names; which drags are offered |
 | `frontend/test/history.test.ts` | 2 | A list refresh keeps known speed histories, never replaces one the engine sent, and keeps the same object when there is nothing to add |
 | `frontend/test/rangeSelection.test.ts` | 3 | Shift+arrow ranges grow, shrink, flip at the anchor and keep earlier selections |
 
@@ -59,6 +60,7 @@ Done against an isolated dev engine on port 3101 with a scratch download folder,
 - Tabs: the inspector, Appearance and layout, Media Studio and (at 640 px, where charts become tabs) the Graphs panel each expose a `tablist` with one tab stop; → ← wrap, Home returns to the first tab, the shown panel is a `tabpanel` labelled by the selected tab, and the selected look is unchanged.
 - Settings, against the dev engine: ⌘, opens the page and the gear shows it as current. Changing Transfers at once to 2, Automatic retries to 6 and turning on Tor for new downloads each announced the save, and `/system/config` then read `2 6 true`. A typed 750K limit saved on Enter, "fast" showed the alert, Escape put the old value back without saving. With `FLUX_MAX_CONCURRENT=4` the row showed 4, disabled, naming the variable. Against an engine from before this change, only the speed settings were offered and saving went through `/system/speed-limit`. Every control has an accessible name; at 900 × 600 nothing overflows. In demo, New download's Tor box starts checked once the default is on, and "settings privacy" in FLUX Command opens the Privacy tab.
 - Speed history after the list change, against the dev engine: the list carries no histories; opening a finished transfer drew its 60-reading graph ("Peak 871.2 KB/s · Last 60 readings") from one read of its record (two in development, where React runs effects twice).
+- Drops on Downloads, against the dev engine (synthetic drag events with a real `DataTransfer`): the hint shows while dragging; dropped text opened New download with its two links; a dropped trackerless `.torrent` opened it in torrent mode showing "Dropped: sample.torrent", and Add download imported it ("Torrent added to the queue."); a dropped `.mp4` showed the Media Studio sentence; a drop on the search field was left to the field. Real drags from Finder and a browser into the desktop app are not yet tried.
 - Shift+arrows on the demo queue: three Shift+↓ from the second row selected rows 2–4 with selection mode on ("3 selected"); Shift+↑ shrank the range one row at a time back to the anchor; a plain ↓ moved the current row and kept the selection.
 
 ## Not run, and why

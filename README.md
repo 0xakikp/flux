@@ -39,7 +39,7 @@ The bundle is named **FLUX Desktop**. A bare `FLUX.app` would collide with f.lux
 
 ## Using the app
 
-- **New download** takes one link or many. Paste a video link to see its title and the qualities the source reports before adding it.
+- **New download** takes one link or many. Paste a video link to see its title and the qualities the source reports before adding it. Dropping links or a `.torrent` file on Downloads opens it filled in; nothing starts until you add it.
 - **The queue** has tabs for All, Active, Queued, Paused, Completed and Failed, with counts, plus a file-type filter and search. Click a row to inspect it; right-click for every action on it.
 - **Selection:** ⌘/Ctrl-click and Shift-click select rows, and Shift+↑↓ extends a selection from the keyboard; Pause, Resume, Retry, Copy links and Remove act on the selection. Removing entries keeps downloaded files unless you choose to delete completed ones.
 - **Details pane:** live speed history, the engine log, the source, the save location and file actions. In the desktop app, **Open** opens a finished file with its default app. FLUX never opens programs, scripts or installers; it offers **Show in folder** for those instead.
