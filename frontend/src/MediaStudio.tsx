@@ -1,4 +1,4 @@
-import { useId, useRef, type PointerEvent as ReactPointerEvent } from 'react';
+import { lazy, Suspense, useId, useRef, type PointerEvent as ReactPointerEvent } from 'react';
 import { TabList } from './Tabs';
 import { tabPanel } from './tabModel';
 import {
@@ -19,8 +19,13 @@ import { ResizeHandle } from './ResizeHandle';
 import { useStudio, type Studio } from './useStudio';
 import { ratios, time, type Quality } from './studioModel';
 import type { Direction } from './explore/direction';
-import { StudioD } from './explore/StudioD';
 import './MediaStudio.css';
+
+// Review builds only: the condition folds to false in a release build, so the D layout is not bundled there.
+const StudioD =
+  import.meta.env.DEV || import.meta.env.VITE_FLUX_REVIEW === '1'
+    ? lazy(() => import('./explore/StudioD').then((m) => ({ default: m.StudioD })))
+    : null;
 
 const tools = [
   { name: 'Convert', icon: SlidersHorizontal },
@@ -48,15 +53,17 @@ export function MediaStudio(props: Props) {
     active: props.active,
     layout: d ? 'd' : 'baseline',
   });
-  return d ? (
-    <StudioD
-      studio={studio}
-      jobs={props.jobs}
-      folder={props.folder}
-      active={props.active}
-      shortLink={props.shortLink}
-      showJob={props.showJob}
-    />
+  return d && StudioD ? (
+    <Suspense fallback={<main className="studio xds" />}>
+      <StudioD
+        studio={studio}
+        jobs={props.jobs}
+        folder={props.folder}
+        active={props.active}
+        shortLink={props.shortLink}
+        showJob={props.showJob}
+      />
+    </Suspense>
   ) : (
     <BaselineStudio studio={studio} {...props} />
   );
