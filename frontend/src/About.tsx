@@ -4,8 +4,7 @@ import { Modal } from './Modal';
 import { request } from './api';
 import { demo } from './demo';
 import { FluxMark, FluxWordmark } from './brand';
-import { useShownDirection } from './explore/direction';
-import { AboutD } from './explore/DialogsD';
+import { versionsText } from './explore/dialogModel';
 
 type About = {
   engine: string;
@@ -14,9 +13,9 @@ type About = {
   tools: { aria2c: string | null; ytDlp: string | null; ffmpeg: string | null };
 };
 
-// Versions come from the running engine; nothing here is assumed.
+// Versions come from the running engine; nothing here is assumed. Copy versions puts them on the
+// clipboard as plain lines for a report.
 export function AboutDialog({ close }: { close: () => void }) {
-  const direction = useShownDirection();
   const [about, setAbout] = useState<About | null>(null);
   const [error, setError] = useState('');
   useEffect(() => {
@@ -31,37 +30,63 @@ export function AboutDialog({ close }: { close: () => void }) {
     ['Node.js', about?.node],
     ['Platform', about?.platform],
   ];
-  // Direction D (design review): the same readings, with a way to copy them for a report.
-  if (direction === 'd') return <AboutD close={close} rows={rows} loaded={!!about} error={error} />;
+  const loaded = !!about;
+  const [copied, setCopied] = useState('');
   return (
-    <Modal title="About FLUX" icon={<Info size={18} />} onClose={close} dismissable>
-      <div className="about">
-        <div className="about-lockup">
-          <FluxMark size={44} />
-          <FluxWordmark height={22} />
+    <Modal title="About FLUX" icon={<Info size={18} />} onClose={close} dismissable className="xd-dialog xd-about">
+      <div className="xa-lockup">
+        <FluxMark size={40} />
+        <div>
+          <FluxWordmark height={18} />
+          <p>Control the flow.</p>
         </div>
-        <p className="about-tagline">Control the flow.</p>
-        <p className="about-version">Version {__FLUX_VERSION__}</p>
-        {error ? (
-          <p className="hint">Engine details are unavailable: {error}</p>
-        ) : (
-          <dl className="about-components">
-            {rows.map(([name, value]) => (
-              <div key={name}>
-                <dt>{name}</dt>
-                <dd>{about ? value || 'Not installed' : '…'}</dd>
-              </div>
-            ))}
-          </dl>
-        )}
-        <p className="about-links">
+        <span className="xa-version">
+          <small>Version</small>
+          {__FLUX_VERSION__}
+        </span>
+      </div>
+      <h3 className="xa-label">Components</h3>
+      {error ? (
+        <p className="xa-unavailable">Engine details are unavailable: {error}</p>
+      ) : (
+        <dl className="xa-components">
+          {rows.map(([name, value]) => (
+            <div key={name}>
+              <dt>{name}</dt>
+              <dd className={loaded && !value ? 'missing' : undefined}>{loaded ? value || 'Not installed' : '…'}</dd>
+            </div>
+          ))}
+        </dl>
+      )}
+      <footer>
+        <span className="xa-links">
           <a href="https://github.com/0xakikp/flux" target="_blank" rel="noreferrer">
             Source on GitHub
           </a>
           <span aria-hidden="true">·</span>
           <span>Formerly Kelex</span>
-        </p>
-      </div>
+        </span>
+        <span className="xa-copied" role="status">
+          {copied}
+        </span>
+        {loaded && !error && (
+          <button
+            className="btn"
+            type="button"
+            onClick={() =>
+              navigator.clipboard.writeText(versionsText(__FLUX_VERSION__, rows)).then(
+                () => setCopied('Copied'),
+                (err: Error) => setCopied('Could not copy: ' + err.message),
+              )
+            }
+          >
+            Copy versions
+          </button>
+        )}
+        <button className="btn primary" type="button" data-autofocus onClick={close}>
+          Done
+        </button>
+      </footer>
     </Modal>
   );
 }

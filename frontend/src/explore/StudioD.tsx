@@ -1,9 +1,9 @@
-// Direction D · Media Studio (design review only). The same state as the shipped Studio
-// (useStudio), laid out as an editor: the source on the canvas with an adaptive preview and an
-// integrated timeline, and the output in an export inspector with presets and the engine's
-// export queue. Styles: explore/studio-d.css, loaded only in review builds.
+// Media Studio, laid out as an editor: the source on the canvas with an adaptive preview and an
+// integrated timeline, and the output in an export inspector with presets and the engine's export
+// queue. The state is useStudio's. Loaded on first use, so the Downloads window starts without it.
 import {
   useId,
+  useLayoutEffect,
   useRef,
   useState,
   type CSSProperties,
@@ -29,7 +29,7 @@ import {
 import { TabList } from '../Tabs';
 import { tabPanel } from '../tabModel';
 import { kind, size as bytes, type Job } from '../downloads';
-import type { Studio } from '../useStudio';
+import { useStudio, type Studio } from '../useStudio';
 import {
   bitRateLabel,
   channelsLabel,
@@ -60,6 +60,8 @@ import {
 } from '../studioModel';
 import { follow } from './pointerDrag';
 import { Timeline } from './StudioTimeline';
+import { ResizeHandle } from '../ResizeHandle';
+import { clamp, useViewport } from '../layout';
 
 const toolIcons = { Convert: SlidersHorizontal, 'Audio cutter': Scissors, Reframe: Crop } as const;
 const qualityNames: [Quality, string][] = [
@@ -69,14 +71,44 @@ const qualityNames: [Quality, string][] = [
 ];
 
 type Props = {
-  studio: Studio;
   jobs: Job[];
   folder?: string;
+  /** A finished download to open as the source. */
+  seed?: Job;
   active: boolean;
+  /** The canvas's share of the width; 0 keeps the inspector at its own width. */
+  share: number;
+  resize(share: number): void;
   shortLink(): void;
   showJob(id: string): void;
 };
-export function StudioD({ studio: s, jobs, folder, active, shortLink, showJob }: Props) {
+// The canvas and the export inspector never get narrower than this when the split is dragged.
+const minCanvas = 360;
+const minPanel = 300;
+const panelWidth = 352;
+
+/** The split between the canvas and the inspector: measured, and moved by a handle on the edge. */
+function useSplit(share: number) {
+  const ref = useRef<HTMLElement>(null);
+  const [width, setWidth] = useState(0);
+  useLayoutEffect(() => {
+    const el = ref.current;
+    if (!el) return;
+    const measure = () => setWidth(el.clientWidth);
+    measure();
+    const observer = new ResizeObserver(measure);
+    observer.observe(el);
+    return () => observer.disconnect();
+  }, []);
+  // Under 900 px the inspector moves below the canvas, and there is nothing to split.
+  const split = useViewport().width >= 900 && width >= minCanvas + minPanel;
+  const panel = split && share > 0 ? clamp(Math.round(width * (1 - share)), minPanel, width - minCanvas) : panelWidth;
+  return { ref, width, split, panel };
+}
+
+export function StudioD({ jobs, folder, seed, active, share, resize, shortLink, showJob }: Props) {
+  const s = useStudio({ jobs, folder, seed, active });
+  const split = useSplit(share);
   const tabs = useId();
   const source = s.source;
   const available = toolNames.filter((tool) => toolFits(tool, source));
@@ -126,8 +158,26 @@ export function StudioD({ studio: s, jobs, folder, active, shortLink, showJob }:
   };
 
   return (
-    <main className="studio xds" hidden={!active}>
+    <main
+      className="studio xds"
+      hidden={!active}
+      ref={split.ref}
+      style={{ '--xds-inspector': split.panel + 'px' } as CSSProperties}
+    >
       <h1 className="sr">Media Studio</h1>
+      {split.split && (
+        <div className="xds-split">
+          <ResizeHandle
+            label="Resize source and export"
+            axis="vertical"
+            min={minCanvas}
+            max={split.width - minPanel}
+            value={split.width - split.panel}
+            change={(px) => resize(Math.round((px / split.width) * 1000) / 1000)}
+            reset={() => resize(0)}
+          />
+        </div>
+      )}
       <section
         className={'xds-canvas' + (s.dragging ? ' dragging' : '')}
         aria-label="Source"

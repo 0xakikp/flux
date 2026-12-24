@@ -8,11 +8,28 @@
 }
 
 [data-direction='d'] .studio.xds:not([hidden]) {
+  position: relative;
   display: grid;
   grid-template-columns: minmax(0, 1fr) var(--xds-inspector);
+  width: 100%;
+  /* Layout › Window: the full width, or the page width centred. */
+  max-width: var(--page-width);
+  margin-inline: auto;
   overflow: hidden;
   background: var(--chrome);
   font-variant-numeric: tabular-nums;
+}
+/* The edge between the canvas and the inspector: drag it, or use the arrow keys. */
+[data-direction='d'] .xds-split {
+  position: absolute;
+  top: 0;
+  bottom: 0;
+  left: calc(100% - var(--xds-inspector) - 4px);
+  width: 8px;
+  z-index: 3;
+}
+[data-direction='d'] .xds-split .resize-handle {
+  inset: 0;
 }
 [data-direction='d'] .xds :focus-visible {
   outline: 2px solid var(--ink);
@@ -68,7 +85,8 @@
   gap: 14px;
   min-width: 0;
   min-height: 0;
-  padding: 0 24px 18px;
+  /* Layout › Window: the side margins, when the person set them. */
+  padding: 0 var(--studio-padding, 24px) 18px;
   background: var(--bg);
   border-top-right-radius: 12px;
 }

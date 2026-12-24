@@ -4,7 +4,6 @@ import { tabPanel } from './tabModel';
 import { ChevronUp, ChevronDown, PanelsTopLeft, RotateCcw } from 'lucide-react';
 import { Modal } from './Modal';
 import { isTauri } from './api';
-import { useShownDirection } from './explore/direction';
 import { themes, type Theme } from './theme';
 import {
   chartNames,
@@ -14,8 +13,10 @@ import {
   listFontRange,
   rowHeightRange,
   type Density,
+  type InspectorDock,
   type Layout,
   type ChangeLayout,
+  type Presentation,
 } from './layout';
 
 function OrderList<K extends string>({
@@ -111,7 +112,42 @@ function Slider({
     </label>
   );
 }
-const layoutTabs = ['Appearance', 'Queue', 'Charts', 'Activity', 'Status bar', 'Window'] as const;
+const layoutTabs = ['Appearance', 'Queue', 'Charts', 'Inspector', 'Status bar', 'Window'] as const;
+
+/** A few named choices as a radio group (the segmented control). */
+function Choice<T extends string>({
+  label,
+  options,
+  value,
+  set,
+}: {
+  label: string;
+  options: readonly (readonly [T, string])[];
+  value: T;
+  set: (value: T) => void;
+}) {
+  return (
+    <div className="layout-density">
+      <span>{label}</span>
+      <div className="segmented" role="radiogroup" aria-label={label}>
+        {options.map(([id, name]) => (
+          <button key={id} role="radio" aria-checked={value === id} onClick={() => set(id)}>
+            {name}
+          </button>
+        ))}
+      </div>
+    </div>
+  );
+}
+const presentationChoices = [
+  ['flow', 'Flow'],
+  ['table', 'Table'],
+] as const satisfies readonly (readonly [Presentation, string])[];
+const dockChoices = [
+  ['right', 'Right'],
+  ['bottom', 'Bottom'],
+  ['collapsed', 'One line'],
+] as const satisfies readonly (readonly [InspectorDock, string])[];
 
 export function LayoutDialog({
   layout,
@@ -142,16 +178,15 @@ export function LayoutDialog({
 }) {
   const [tab, setTab] = useState<(typeof layoutTabs)[number]>('Appearance');
   const tabs = useId();
-  // Direction D (design review): the sections become a column beside the options, as in Settings.
-  const d = useShownDirection() === 'd';
+  // The sections are a column beside the options, as in Settings.
   return (
     <Modal
       title="Appearance and layout"
       icon={<PanelsTopLeft size={18} />}
       onClose={close}
       dismissable
-      className={d ? 'xd-dialog xd-layout' : undefined}
-      subtitle={d ? 'Changes apply as you make them and are kept on this device.' : undefined}
+      className="xd-dialog xd-layout"
+      subtitle="Changes apply as you make them and are kept on this device."
     >
       <TabList
         id={tabs}
@@ -160,7 +195,7 @@ export function LayoutDialog({
         tabs={layoutTabs}
         selected={tab}
         select={setTab}
-        vertical={d}
+        vertical
       />
       <div {...tabPanel(tabs, tab)} className="layout-options">
         {tab === 'Appearance' && (
@@ -206,6 +241,12 @@ export function LayoutDialog({
         )}
         {tab === 'Queue' && (
           <>
+            <Choice
+              label="Presentation"
+              options={presentationChoices}
+              value={layout.presentation}
+              set={(presentation) => change({ presentation })}
+            />
             <div className="layout-density">
               <span>Density</span>
               <DensityPicker layout={layout} change={change} />
@@ -219,7 +260,7 @@ export function LayoutDialog({
               required="name"
             />
             <Slider
-              name="Row height"
+              name="Table row height"
               value={layout.rowHeight}
               min={rowHeightRange[0]}
               max={rowHeightRange[1]}
@@ -239,7 +280,7 @@ export function LayoutDialog({
                 checked={layout.thumbnails}
                 onChange={(e) => change({ thumbnails: e.target.checked })}
               />
-              Thumbnails instead of file icons
+              Thumbnails instead of file icons in Table
             </label>
             {/* The desktop window is never narrower than 900 px, where this cannot apply.
                 The stored choice is kept for the browser build, where it does. */}
@@ -255,7 +296,7 @@ export function LayoutDialog({
             )}
           </>
         )}
-        {tab === 'Activity' && (
+        {tab === 'Inspector' && (
           <>
             <label className="layout-check">
               <input
@@ -263,22 +304,20 @@ export function LayoutDialog({
                 checked={layout.paneOpen}
                 onChange={(e) => change({ paneOpen: e.target.checked })}
               />
-              Show details pane
+              Show the inspector
             </label>
+            <Choice
+              label="Position"
+              options={dockChoices}
+              value={layout.inspectorDock}
+              set={(inspectorDock) => change({ inspectorDock })}
+            />
             <Slider
-              name="Pane height"
+              name="Height at the bottom"
               min={108}
               max={maxPane}
               value={paneHeight}
               set={(paneHeight) => change({ paneHeight })}
-            />
-            <Slider
-              name="Transfer speed share"
-              min={18}
-              max={72}
-              value={layout.speedWidth}
-              unit="%"
-              set={(speedWidth) => change({ speedWidth })}
             />
           </>
         )}

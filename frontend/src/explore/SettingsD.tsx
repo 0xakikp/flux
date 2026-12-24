@@ -1,14 +1,15 @@
-// Direction D (design review): Settings as a workspace of its own. Sections sit in a column on the
-// chrome surface, like D's sidebar, with a search that finds any setting by name, explanation or
-// purpose. Each section opens with a line on what it covers, then its rows under small group
-// labels. Long explanations fold under "More". A setting an environment variable fixes says so
-// at the row, in the section's opening and beside the section's name. A change is confirmed at
+// Settings: the engine, privacy, the browser extension and appearance, as a workspace of its own.
+// Every control changes something real. Sections sit in a column on the chrome surface, like the
+// sidebar, with a search that finds any setting by name, explanation or purpose. Each section
+// opens with a line on what it covers, then its rows under small group labels. Long explanations
+// fold under "More". A setting an environment variable fixes says so at the row, in the section's
+// opening and beside the section's name. A change is sent the moment it is made and confirmed at
 // its row. The rows, their controls and the saving are settingRows.tsx's (settingRows,
-// useEngineSettings), shared with the current page, so nothing here holds a setting of its own.
+// useEngineSettings), so nothing here holds a setting of its own.
 import { useId, useRef, useState, type KeyboardEvent } from 'react';
 import { ArrowDownUp, Check, Gauge, Info, Lock, Palette, Puzzle, Search, Shield, X, type LucideIcon } from 'lucide-react';
 import { ConnectedBrowsers } from '../Pairing';
-import type { EngineSettings, SettingRow, SettingsProps } from '../settingRows';
+import { settingRows, useEngineSettings, type EngineSettings, type SettingRow, type SettingsProps } from '../settingRows';
 import {
   engineSections,
   groupRows,
@@ -113,14 +114,10 @@ function Groups({ rows, engine, query = '' }: { rows: SettingRow[]; engine: Engi
   ));
 }
 
-export function SettingsD({
-  section,
-  setSection,
-  config,
-  open,
-  rows,
-  engine,
-}: SettingsProps & { rows: SettingRow[]; engine: EngineSettings }) {
+export function SettingsD(props: SettingsProps) {
+  const { section, setSection, config, open } = props;
+  const engine = useEngineSettings(config, props.setConfig);
+  const rows = settingRows(props, engine);
   const tabs = useId();
   const [query, setQuery] = useState('');
   const results = useRef<HTMLDivElement>(null);

@@ -1,6 +1,6 @@
-// FLUX Pulse (design review): the live state of the queue in a small space. Every number is the
-// engine's own reading (the sum of the speeds aria2, curl and yt-dlp report), sampled once a
-// second while the window is visible. Nothing is drawn when nothing moves.
+// FLUX Pulse: the live state of the queue in a strip above it. Every number is the engine's own
+// reading (the sum of the speeds aria2, curl and yt-dlp report), sampled once a second while the
+// window is visible. It folds away when nothing moves.
 import { useId } from 'react';
 import { Activity } from 'lucide-react';
 import { speed, type Job } from '../downloads';
@@ -37,80 +37,31 @@ export function PulseLine({ history, width, height, label }: { history: number[]
 const chartLabel = (p: PulseReading) =>
   'Total download speed over the last ' + p.history.length + ' seconds, now ' + speed(p.down);
 
-/** Direction A: a reading in the status bar. */
-export function PulseInline({ jobs, online }: { jobs: Job[]; online: boolean }) {
-  const pulse = usePulse(jobs, online);
-  if (!pulse.live) return null;
-  return (
-    <span className="pulse-inline" title={chartLabel(pulse)}>
-      <PulseLine history={pulse.history} width={72} height={14} label={chartLabel(pulse)} />
-    </span>
-  );
-}
-
-/** Direction B: the sidebar's footer. */
-export function PulseMeter({
-  jobs,
-  online,
-  expanded,
-  expand,
-}: {
-  jobs: Job[];
-  online: boolean;
-  expanded: boolean;
-  expand: () => void;
-}) {
-  const pulse = usePulse(jobs, online);
-  const action = expanded ? 'Hide graphs' : 'Show graphs';
-  return (
-    <button
-      className={'pulse-meter' + (pulse.live ? ' live' : '')}
-      onClick={expand}
-      title={action}
-      aria-expanded={expanded}
-      aria-label={action + ': ' + (online ? (pulse.live ? speed(pulse.down) + ', ' : '') + pulse.active + ' active' : 'engine offline')}
-    >
-      <span className="pulse-meter-head">
-        <i className={'engine-dot' + (online ? ' on' : '')} aria-hidden="true" />
-        <span>{online ? (pulse.live ? 'Transferring' : 'Engine idle') : 'Engine offline'}</span>
-        {pulse.live && <strong className="pulse-rate">{speed(pulse.down)}</strong>}
-      </span>
-      {pulse.live && <PulseLine history={pulse.history} width={180} height={26} label={chartLabel(pulse)} />}
-      <span className="pulse-meter-foot">
-        {pulse.active} active · {pulse.queued} queued{pulse.failed ? ' · ' + pulse.failed + ' failed' : ''}
-      </span>
-    </button>
-  );
-}
-
 /**
- * Directions C and D: a strip under the title bar while anything moves; gone when the queue is
- * idle. In D its button opens the monitoring view (the activity charts).
+ * A strip above the queue while anything moves; gone when the queue is idle. Its Monitor button
+ * opens the activity charts under it.
  */
 export function PulseStrip({
   jobs,
   online,
   expanded,
   expand,
-  variant = 'c',
 }: {
   jobs: Job[];
   online: boolean;
   expanded: boolean;
   expand: () => void;
-  variant?: 'c' | 'd';
 }) {
   const pulse = usePulse(jobs, online);
-  const d = variant === 'd';
   return (
     <section
-      className={'pulse-strip' + (pulse.live ? ' live' : '') + (d ? ' xd-pulse' : '')}
+      className={'pulse-strip xd-pulse' + (pulse.live ? ' live' : '')}
       aria-label="FLUX Pulse"
       aria-hidden={!pulse.live}
     >
       <div className="pulse-strip-inner">
         <div className="pulse-figure">
-          <span className="pulse-label">{d ? 'Live transfer' : 'Moving'}</span>
+          <span className="pulse-label">Live transfer</span>
           <strong className="pulse-rate">{speed(pulse.down)}</strong>
           {pulse.up !== null && pulse.up > 0 && <span className="pulse-up">↑ {speed(pulse.up)}</span>}
         </div>
@@ -129,14 +80,8 @@ export function PulseStrip({
           )}
         </div>
         <button className="pulse-expand" aria-expanded={expanded} onClick={expand} tabIndex={pulse.live ? 0 : -1}>
-          {d && <Activity size={13} strokeWidth={1.8} aria-hidden="true" />}
-          {d ? (
-            <span className="pulse-expand-label">{expanded ? 'Hide monitor' : 'Monitor'}</span>
-          ) : expanded ? (
-            'Hide graphs'
-          ) : (
-            'Graphs'
-          )}
+          <Activity size={13} strokeWidth={1.8} aria-hidden="true" />
+          <span className="pulse-expand-label">{expanded ? 'Hide monitor' : 'Monitor'}</span>
         </button>
       </div>
     </section>

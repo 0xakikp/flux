@@ -35,7 +35,7 @@ const finishedAt = (iso?: string) => {
     ? date.toLocaleTimeString(undefined, { hour: 'numeric', minute: '2-digit' })
     : date.toLocaleDateString(undefined, { month: 'short', day: 'numeric' });
 };
-/** Design review (contextual rows): the quieter second line under the file name. */
+/** The quieter second line under the file name. */
 function rowSubline(job: Job, now: number) {
   if (job.status === 'error') return diagnosis(job.error).split('. ')[0];
   // Waiting for the network, with data or without: when the next check runs.
@@ -65,7 +65,7 @@ export const QueueRow = memo(function QueueRow({
   job,
   columns,
   thumbnails,
-  contextual = false,
+  stacked = true,
   hidden,
   selecting,
   selected,
@@ -82,8 +82,8 @@ export const QueueRow = memo(function QueueRow({
   job: Job;
   columns: Column[];
   thumbnails: boolean;
-  /** Design review: cells show only what matters in the transfer's state. */
-  contextual?: boolean;
+  /** Two lines, the name over a quieter line. Rows too short for two put the note beside the name. */
+  stacked?: boolean;
   hidden: Column[];
   selecting: boolean;
   selected: boolean;
@@ -144,7 +144,7 @@ export const QueueRow = memo(function QueueRow({
               <strong title={job.filename + '\n' + (job.importedTorrent ? 'Imported torrent' : host(job.url))}>
                 {job.filename}
               </strong>
-              {!contextual && note && (
+              {!stacked && note && (
                 <small
                   className={job.status === 'error' ? 'note-error' : undefined}
                   title={job.error ? diagnosis(job.error) : note}
@@ -153,7 +153,7 @@ export const QueueRow = memo(function QueueRow({
                 </small>
               )}
             </span>
-            {contextual && (
+            {stacked && (
               <small className={'file-sub' + (job.status === 'error' ? ' note-error' : '')} title={job.error ? diagnosis(job.error) : undefined}>
                 {rowSubline(job, now)}
               </small>
@@ -200,12 +200,12 @@ export const QueueRow = memo(function QueueRow({
       >
         {total
           ? sizePair(job.downloaded, job.size)
-          : contextual && !job.downloaded && !job.size
+          : !job.downloaded && !job.size
             ? null
             : size(job.downloaded || job.size)}
       </span>
     ),
-    progress: contextual && (job.status === 'completed' || job.status === 'error' || job.status === 'seeding' || (job.status === 'queued' && !pct)) ? (
+    progress: (job.status === 'completed' || job.status === 'error' || job.status === 'seeding' || (job.status === 'queued' && !pct)) ? (
       <div role="gridcell" className={'progress-context ' + job.status}>
         {job.status === 'completed' && <span>Finished {finishedAt(job.completedAt)}</span>}
         {job.status === 'seeding' && <span>Complete · sharing</span>}
@@ -241,14 +241,12 @@ export const QueueRow = memo(function QueueRow({
           </span>
         ) : job.status === 'downloading' || job.status === 'converting' ? (
           speed(job.speed)
-        ) : contextual ? null : (
-          <span className="cell-empty">—</span>
-        )}
+        ) : null}
       </span>
     ),
     eta: (
       <span role="gridcell" className="cell-num">
-        {left || (contextual ? null : <span className="cell-empty">—</span>)}
+        {left || null}
       </span>
     ),
   };
@@ -291,8 +289,8 @@ export const QueueRow = memo(function QueueRow({
         <Fragment key={k}>{cells[k]}</Fragment>
       ))}
       <div className="row-actions" role="gridcell">
-        {/* A contextual row already offers Retry in its progress cell; one button is enough. */}
-        {verb && !(contextual && verb === 'retry' && columns.includes('progress')) && (
+        {/* A failed row already offers Retry in its progress cell; one button is enough. */}
+        {verb && !(verb === 'retry' && columns.includes('progress')) && (
           <button
             className="icon-btn"
             tabIndex={tab}

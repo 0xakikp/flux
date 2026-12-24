@@ -1,139 +1,137 @@
-/* Direction C · FLUX Flow. A monochrome identity (accents only carry state), Geist for the
-   interface and Geist Mono only for live numbers, the queue grouped by what each transfer needs,
-   a Pulse strip that exists only while something moves, and a floating context panel. */
-:root[data-direction='c'] {
-  font-family: 'Geist Variable', Geist, -apple-system, BlinkMacSystemFont, system-ui, sans-serif;
-  font-size: 13px;
-  --mono: 'Geist Mono Variable', ui-monospace, 'SF Mono', Menlo, monospace;
-  --x-sub: 12px;
-  --xi-width: 360px;
-}
-:root[data-direction='c'][data-theme='obsidian'],
-:root[data-direction='c']:not([data-theme]) {
-  --chrome: #000000;
-  --raised: #0f0f11;
-  --row-hover: #0c0c0e;
-  --hover: #17171a;
-  --active: #202024;
-  --line: #19191d;
-  --line-soft: #101013;
-  --selected: rgb(255 255 255 / 0.06);
-  --ink: #f2f2f4;
-  --ink-soft: rgb(242 242 244 / 0.1);
-  --xi-bg: #0c0c0e;
-}
-:root[data-direction='c'][data-theme='graphite'] {
-  --raised: #202023;
-  --selected: rgb(255 255 255 / 0.06);
-  --ink: #f0f0f3;
-  --ink-soft: rgb(240 240 243 / 0.1);
-  --xi-bg: #1d1d20;
-}
-:root[data-direction='c'][data-theme='light'] {
-  --chrome: #ffffff;
-  --row-hover: #f6f6f8;
-  --selected: rgb(20 20 26 / 0.05);
-  --ink: #16161a;
-  --ink-soft: rgb(22 22 26 / 0.08);
-  --xi-bg: #ffffff;
-}
-:root[data-direction='c'] {
-  --pulse-stroke: var(--ink);
-  --pulse-fill: var(--ink-soft);
-  --xi-progress: var(--ink);
-  --xi-primary-bg: var(--ink);
-  --xi-primary-ink: var(--bg);
-  --xi-primary-hover: color-mix(in srgb, var(--ink) 86%, var(--bg));
-}
-
-/* Title bar: the mark alone, the workspaces as a quiet switch, one wide search, a round + */
-[data-direction='c'] .topbar {
-  background: var(--chrome);
-  border-bottom-color: var(--line);
-}
-[data-direction='c'] .topbar-inner {
-  height: 46px;
-  gap: 12px;
-  padding: 0 12px 0 16px;
-}
-[data-direction='c'] .native-mac .app-identity {
-  margin-left: 64px;
-}
-[data-direction='c'] .app-identity .flux-wordmark {
-  display: none;
-}
-[data-direction='c'] .flux-mark .lane-inner {
-  fill: var(--ink);
-  opacity: 0.55;
-}
-[data-direction='c'] .workspace-switch {
-  gap: 2px;
-  padding: 0;
-  border: 0;
-  background: none;
-}
-[data-direction='c'] .workspace-switch button {
-  height: 28px;
-  padding: 0 12px;
-  border-radius: 999px;
-  font-size: 13px;
-  font-weight: 500;
-}
-[data-direction='c'] .workspace-switch button svg {
-  display: none;
-}
-[data-direction='c'] .workspace-switch button[aria-current] {
-  background: var(--ink);
-  color: var(--bg);
-}
-[data-direction='c'] .topbar-spacer {
-  flex: 0.5;
-}
-[data-direction='c'] .search {
-  flex: 1;
-  width: auto;
-  max-width: 440px;
-  height: 32px;
-  padding: 0 10px 0 12px;
-  border: 0;
-  border-radius: 999px;
-  background: var(--hover);
-}
-[data-direction='c'] .search input {
-  font-size: 13px;
-}
-[data-direction='c'] .search kbd {
-  border: 0;
-}
-[data-direction='c'] .topbar-inner > .search + .new-download,
-[data-direction='c'] .new-download.btn {
-  width: 32px;
-  height: 32px;
-  min-height: 32px;
-  padding: 0;
-  justify-content: center;
-  border-radius: 50%;
-  background: var(--ink);
-  color: var(--bg);
-  margin-left: auto;
-}
-[data-direction='c'] .new-download.btn span {
-  position: absolute;
-  width: 1px;
-  height: 1px;
-  overflow: hidden;
-  clip-path: inset(50%);
-}
-[data-direction='c'] .new-download.btn:not(:disabled):hover {
-  background: color-mix(in srgb, var(--ink) 86%, var(--bg));
-}
-[data-direction='c'] .top-tools {
-  border-left: 0;
-}
-[data-direction='c'] .top-tools button {
+/* Sidebar, title, Pulse strip and Flow rows: the parts of the earlier explorations that Direction D
+   builds on (moved here from b.css and c.css, which are archived). */
+.xb-toggle {
+  display: grid;
+  place-items: center;
   width: 30px;
   height: 30px;
-  border-radius: 50%;
+  border-radius: 8px;
+  color: var(--muted);
+}
+.xb-toggle:hover {
+  background: var(--hover);
+  color: var(--text);
+}
+
+/* Sidebar */
+.xb-side {
+  display: flex;
+  flex-direction: column;
+  width: var(--side);
+  min-height: 0;
+  background: var(--chrome);
+  border-right: 1px solid var(--line);
+  overflow: hidden;
+  transition: width var(--m-panel) var(--m-standard);
+}
+.xb-side.collapsed {
+  width: 56px;
+}
+.xb-side-scroll {
+  flex: 1;
+  min-height: 0;
+  overflow: auto;
+  padding: 10px 10px 16px;
+  scrollbar-width: none;
+}
+.xb-group {
+  height: 30px;
+  display: flex;
+  align-items: flex-end;
+  padding: 0 10px 6px;
+  font-size: 11px;
+  font-weight: 600;
+  letter-spacing: 0.06em;
+  text-transform: uppercase;
+  color: var(--muted);
+  white-space: nowrap;
+  transition: opacity var(--m-change) var(--m-standard);
+}
+.xb-group:not(:first-child) {
+  margin-top: 14px;
+}
+.xb-side.collapsed .xb-group {
+  opacity: 0;
+  height: 14px;
+  padding: 0;
+}
+.xb-item {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  width: 100%;
+  height: 32px;
+  padding: 0 10px 0 9px;
+  border-radius: 8px;
+  color: var(--text-2);
+  font-size: 13.5px;
+  font-weight: 500;
+  white-space: nowrap;
+}
+.xb-item svg {
+  flex: none;
+  color: var(--muted);
+}
+.xb-item:hover {
+  background: var(--hover);
+  color: var(--text);
+}
+.xb-item[aria-current='page'],
+.xb-item[aria-pressed='true'] {
+  background: var(--active);
+  color: var(--text);
+}
+.xb-item[aria-current='page'] svg,
+.xb-item[aria-pressed='true'] svg {
+  color: var(--accent);
+}
+.xb-label {
+  flex: 1;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  text-align: left;
+  transition: opacity var(--m-change) var(--m-standard);
+}
+.xb-count {
+  flex: none;
+  font-size: 12px;
+  font-weight: 450;
+  color: var(--muted);
+  font-variant-numeric: tabular-nums;
+  transition: opacity var(--m-change) var(--m-standard);
+}
+.xb-item.alert .xb-count {
+  color: var(--coral);
+}
+.xb-side.collapsed .xb-item {
+  justify-content: center;
+  padding: 0;
+}
+.xb-side.collapsed .xb-label,
+.xb-side.collapsed .xb-count {
+  display: none;
+}
+
+.xb-title {
+  display: flex;
+  align-items: baseline;
+  gap: 8px;
+  margin-right: 6px;
+  font-size: 16px;
+  font-weight: 600;
+  letter-spacing: -0.015em;
+  white-space: nowrap;
+}
+.xb-title-type {
+  font-weight: 500;
+  color: var(--text-2);
+}
+.xb-title-count {
+  font-size: 13px;
+  font-weight: 450;
+  color: var(--muted);
+  font-variant-numeric: tabular-nums;
 }
 
 /* Pulse strip: present only while something moves. */
@@ -229,30 +227,6 @@
   .pulse-counts span:nth-child(2) {
     display: none;
   }
-}
-
-/* Toolbar */
-[data-direction='c'] .queue-toolbar {
-  min-height: 50px;
-  padding: 0 16px 0 16px;
-}
-[data-direction='c'] .nav-item {
-  height: 28px;
-  padding: 0 11px;
-  border-radius: 999px;
-  font-size: 13px;
-}
-[data-direction='c'] .nav-item[aria-current] {
-  background: var(--hover);
-}
-[data-direction='c'] .view-total {
-  font-family: var(--mono);
-  font-size: 11.5px;
-  font-weight: 400;
-}
-[data-direction='c'] .tool-btn {
-  font-size: 12.5px;
-  border-radius: 999px;
 }
 
 /* Flow list */
@@ -481,72 +455,4 @@
 .xf-row .row-check {
   display: flex;
   align-items: center;
-}
-
-/* Floating context panel */
-[data-direction='c'] .shell > main.downloads {
-  position: relative;
-}
-[data-direction='c'] .xi-right {
-  position: absolute;
-  top: 10px;
-  right: 10px;
-  bottom: 10px;
-  z-index: 5;
-  border: 0;
-  border-radius: 16px;
-  box-shadow: var(--shadow-pop), 0 0 0 1px var(--line);
-}
-/* Docked below, the panel takes its own row so it never covers the list. */
-[data-direction='c'] .xi-bottom {
-  border-top: 1px solid var(--line);
-  animation: x-fade-in var(--m-panel) var(--m-enter);
-}
-[data-direction='c'] .xi-collapsed {
-  position: absolute;
-  left: 50%;
-  bottom: 12px;
-  z-index: 5;
-  width: min(560px, calc(100% - 24px));
-  transform: translateX(-50%);
-  border: 0;
-  border-radius: 999px;
-  box-shadow: var(--shadow-pop), 0 0 0 1px var(--line);
-}
-[data-direction='c'] .xi-actions button,
-[data-direction='c'] .xi-secondary button {
-  border-radius: 999px;
-}
-[data-direction='c'] .xi-percent {
-  font-family: var(--mono);
-  font-weight: 400;
-  font-size: 30px;
-}
-[data-direction='c'] .xi-rate strong {
-  font-family: var(--mono);
-}
-/* Keep the floating panel from hiding the list's own numbers. */
-[data-direction='c'][data-dock='right'] .xf-scroll {
-  padding-right: calc(var(--xi-width) + 20px);
-}
-[data-direction='c'][data-dock='collapsed'] .xf-scroll {
-  padding-bottom: 72px;
-}
-[data-direction='c'] .statusbar {
-  background: var(--chrome);
-}
-
-/* While the Pulse strip is showing the rate and the graphs button, the status bar does not repeat them. */
-[data-direction='c']:has(.pulse-strip.live) .statusbar :is(.rate, .graphs-toggle) {
-  display: none;
-}
-
-/* Primary actions everywhere in C use ink, like the + button and the inspector; colour is kept for
-   state (failed, paused, finished). */
-[data-direction='c'] .btn.primary {
-  background: var(--ink);
-  color: var(--bg);
-}
-[data-direction='c'] .btn.primary:not(:disabled):hover {
-  background: var(--xi-primary-hover);
 }

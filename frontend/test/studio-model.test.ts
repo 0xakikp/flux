@@ -130,37 +130,9 @@ test('output sizes never upscale and match FFmpeg’s -2 rounding', () => {
   assert.deepEqual(outputSize(big, plan({ tool: 'Reframe', scale: 360 }), 'video'), { width: 360, height: 640 });
 });
 
-test('the shipped layout sends what it always sent', () => {
-  const trimmed = plan({ start: '2', end: '9' });
-  assert.deepEqual(exportBody(video, trimmed, formats, 'mp4', 'baseline'), {
-    sourceId: 'v',
-    outputFormat: 'mp4',
-    quality: 'medium',
-  });
-  assert.deepEqual(exportBody(video, plan({ tool: 'Audio cutter', start: '2', end: '9' }), formats, 'mp3', 'baseline'), {
-    sourceId: 'v',
-    outputFormat: 'mp3',
-    quality: 'medium',
-    start: 2,
-    end: 9,
-  });
-  const reframe = exportBody(video, plan({ tool: 'Reframe', scale: 360 }), formats, 'mp4', 'baseline');
-  assert.deepEqual(reframe, {
-    sourceId: 'v',
-    outputFormat: 'mp4',
-    quality: 'medium',
-    crop: { ratio: '9:16', zoom: 1, x: 0.5, y: 0.5 },
-  });
-  // An invalid range left in the cutter does not block Convert there.
-  assert.ok(canExport(video, plan({ start: '9', end: '2' }), 'mp4', 'baseline'));
-  assert.ok(!canExport(video, plan({ tool: 'Audio cutter', start: '9', end: '2' }), 'mp3', 'baseline'));
-  assert.ok(!canExport(audio, plan({ tool: 'Reframe' }), 'mp4', 'baseline'));
-  assert.ok(!canExport(undefined, plan(), 'mp4', 'baseline'));
-});
-
-test('D also sends the trimmed range and a smaller size with any export', () => {
+test('an export sends the trimmed range, the crop and a smaller size', () => {
   const big: Source = { ...video, width: 1920, height: 1080 };
-  assert.deepEqual(exportBody(big, plan({ start: '2', end: '9', scale: 720 }), formats, 'webm', 'd'), {
+  assert.deepEqual(exportBody(big, plan({ start: '2', end: '9', scale: 720 }), formats, 'webm'), {
     sourceId: 'v',
     outputFormat: 'webm',
     quality: 'medium',
@@ -169,15 +141,28 @@ test('D also sends the trimmed range and a smaller size with any export', () => 
     resolution: '-2:720',
   });
   // The whole file is sent without a range; a size the output cannot take is dropped.
-  assert.deepEqual(exportBody(video, plan({ scale: 1080 }), formats, 'mp4', 'd'), {
+  assert.deepEqual(exportBody(video, plan({ scale: 1080 }), formats, 'mp4'), {
     sourceId: 'v',
     outputFormat: 'mp4',
     quality: 'medium',
   });
-  assert.deepEqual(exportBody(big, plan({ tool: 'Reframe', scale: 360 }), formats, 'mp4', 'd').resolution, '360:-2');
-  assert.equal(exportBody(big, plan({ scale: 720 }), formats, 'mp3', 'd').resolution, undefined);
-  // D shows the range on every tool, so a range it cannot send blocks the export.
-  assert.ok(!canExport(video, plan({ start: '9', end: '2' }), 'mp4', 'd'));
+  assert.deepEqual(exportBody(big, plan({ tool: 'Reframe', scale: 360 }), formats, 'mp4').resolution, '360:-2');
+  assert.equal(exportBody(big, plan({ scale: 720 }), formats, 'mp3').resolution, undefined);
+  // The cutter always sends its range, and Reframe its crop.
+  assert.deepEqual(exportBody(video, plan({ tool: 'Audio cutter', start: '2', end: '9' }), formats, 'mp3'), {
+    sourceId: 'v',
+    outputFormat: 'mp3',
+    quality: 'medium',
+    start: 2,
+    end: 9,
+  });
+  assert.deepEqual(exportBody(video, plan({ tool: 'Reframe' }), formats, 'mp4').crop, { ratio: '9:16', zoom: 1, x: 0.5, y: 0.5 });
+  // The range is on every tool, so a range the Studio cannot send blocks the export.
+  assert.ok(!canExport(video, plan({ start: '9', end: '2' }), 'mp4'));
+  assert.ok(!canExport(video, plan({ tool: 'Audio cutter', start: '9', end: '2' }), 'mp3'));
+  assert.ok(!canExport(audio, plan({ tool: 'Reframe' }), 'mp4'));
+  assert.ok(!canExport(undefined, plan(), 'mp4'));
+  assert.ok(canExport(video, plan(), 'mp4'));
 });
 
 test('presets set real parameters, follow the tool and read as chosen only while they hold', () => {
