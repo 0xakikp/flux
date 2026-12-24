@@ -204,7 +204,7 @@ export async function frame(path: string, info: MediaInfo, at: number, maxWidth 
   return stdout;
 }
 /** Decodes the audio track at waveformRate into waveformPoints buckets of peak and rms. */
-export async function waveform(path: string, info: MediaInfo, signal?: AbortSignal) {
+export async function waveform(path: string, info: MediaInfo, signal?: AbortSignal, timeout = 120_000) {
   const points = waveformPoints;
   if (!info.audio || info.audioIndex === undefined) throw new Error('This source has no audio track.');
   // Every channel is kept (up to eight), so nothing is mixed down or cancelled out.
@@ -234,7 +234,7 @@ export async function waveform(path: string, info: MediaInfo, signal?: AbortSign
       's16le',
       'pipe:1',
     ],
-    { signal, timeout: 120_000 },
+    { signal, timeout },
   );
   let stderr = '';
   child.stdout.on('data', (chunk: Buffer) => reducer.push(chunk));
@@ -243,9 +243,13 @@ export async function waveform(path: string, info: MediaInfo, signal?: AbortSign
   });
   await new Promise<void>((resolve, reject) => {
     child.once('error', reject);
-    child.once('close', (code) =>
-      code === 0 ? resolve() : reject(new Error(stderr.trim() || 'FFmpeg could not decode the audio.')),
-    );
+    child.once('close', (code, killed) => {
+      if (code === 0) return resolve();
+      // Stopped by the time limit rather than by the engine closing.
+      if (killed && !signal?.aborted)
+        return reject(new Error(`Reading the audio took longer than ${Math.round(timeout / 1000)} s, so there is no waveform.`));
+      reject(new Error(stderr.trim() || 'FFmpeg could not decode the audio.'));
+    });
   });
   return { points, rate: waveformRate, duration: info.duration, ...reducer.result() };
 }

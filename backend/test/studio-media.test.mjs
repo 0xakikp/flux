@@ -55,6 +55,23 @@ test('waveform buckets hold the peak and rms of their samples, across split chun
   assert.deepEqual(short.result().peak.slice(1), [0, 0, 0, 0]);
 });
 
+test('a waveform decode that runs out of time says so', { timeout: 60000 }, async () => {
+  const { probe, waveform } = await import('../dist/services/media-studio.js');
+  const dir = await scratchDir('flux-studio-wave-');
+  const path = join(dir, 'tone.m4a');
+  execFileSync('ffmpeg', ['-v', 'error', '-nostdin', '-y', '-f', 'lavfi', '-i', 'sine=f=440:d=2', '-c:a', 'aac', path]);
+  const info = await probe(path, 'tone.m4a');
+  const levels = await waveform(path, info);
+  assert.equal(levels.points, 4000);
+  assert.ok(Math.abs(levels.frames - 16000) < 200, 'two seconds at 8 kHz, got ' + levels.frames);
+  // FFmpeg stopped by the time limit, not a decoding failure.
+  await assert.rejects(waveform(path, info, undefined, 1), /took longer than 0 s, so there is no waveform/);
+  // Stopped because the engine is closing: not reported as a time limit.
+  const closing = new AbortController();
+  closing.abort();
+  await assert.rejects(waveform(path, info, closing.signal), (err) => !/took longer/.test(err.message));
+});
+
 test(
   'Media Studio serves waveforms, metadata, thumbnails, sizes and stops exports',
   { timeout: 120000 },
