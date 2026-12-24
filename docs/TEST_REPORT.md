@@ -8,7 +8,7 @@ Every run used a temporary `HOME`, temporary download folders, random loopback p
 
 ## Automated suite: 185 passed, 0 failed, 0 skipped
 
-Latest count: 2026-12-24 on `feat/kelex-next` after merging Direction D's Media Studio, its Settings and dialogs and the extension redesign (175 tests, 10 of them with subtests: 185 results). `npm test` builds the engine, then runs everything in a scratch home with a scratch `TMPDIR`; about 57 s. The desktop lifecycle test (`desktop/test/engine-lifecycle.test.mjs`) needs a built app and runs on its own (`npm run test:desktop`).
+Latest count: 2026-12-24 on `feat/kelex-next` after merging Direction D's Media Studio, its Settings and dialogs and the extension redesign (175 tests, 10 of them with subtests: 185 results). `npm test` builds the engine, then runs everything in a scratch home, with the tests' temporary folders inside it (`TMPDIR`), and removes it afterwards; about 57 s. The desktop lifecycle test (`desktop/test/engine-lifecycle.test.mjs`) needs a built app and runs on its own (`npm run test:desktop`).
 
 | File | Tests | Covers |
 |---|---|---|
