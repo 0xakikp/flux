@@ -10,6 +10,8 @@ The owner runs FLUX on this machine. Their queue, files and settings live in `~/
 - Use ports other than 3001 and 3002 (the app's), set with `FLUX_PORT` and `PORT` together. The CLI reads only `FLUX_PORT`.
 - Do not stop processes you did not start, do not replace the installed app, and do not register login items or file associations.
 - Use only local fixtures or clearly public test content as download sources. Never use the owner's browser profiles, cookies or accounts.
+- **Debug builds of the desktop app are isolated on their own.** `npm run tauri dev`, `cd desktop && npm run dev` and `cargo run` start on a development profile (`desktop/.dev-profile`, or `FLUX_DEV_HOME`): the app and its engine get `HOME` and `DOWNLOAD_DIR` inside it, `FLUX_ISOLATED=1`, engine port 3311 (unless `PORT` is set) and a WebView profile of their own. A profile at or inside the account's home or FLUX folders is refused. Release builds are unchanged. See `desktop/src-tauri/src/dev_profile.rs`.
+- **`HOME` does not isolate a macOS app.** WebKit and AppKit resolve `~/Library` from the user database, so a packaged test app writes `~/Library/WebKit/<bundle id>`, `~/Library/Caches/<bundle id>`, `~/Library/HTTPStorages/<bundle id>` and `$TMPDIR/<bundle id>` in the real home whatever `HOME` says. Build test apps with a scratch identifier (`--config '{"identifier":"com.flux.<name>test"}'`), never `com.kelex.downloadengine`, and delete those folders afterwards. [`docs/verification/NATIVE_DESKTOP.md`](docs/verification/NATIVE_DESKTOP.md) lists the paths measured.
 
 ```bash
 S=$(mktemp -d)

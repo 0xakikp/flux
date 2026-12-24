@@ -10,3 +10,6 @@ downloads/
 
 # Local design review artifacts (screenshots, recordings, review board builds)
 design/review/
+
+# Development profile used by debug builds of the desktop app (desktop/src-tauri/src/dev_profile.rs)
+desktop/.dev-profile/
