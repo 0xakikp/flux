@@ -1,0 +1,63 @@
+# Design decisions
+
+Each entry records a decision, why it was made and what it rules out. Newest first. Change a decision by adding a new entry that replaces it, not by editing the old one.
+
+## D-15 · Faint grey is decoration only (2026-12-24)
+
+`--faint` failed 4.5:1 in every theme. Raising it to pass would have made it almost identical to `--muted` and flattened the hierarchy. Instead, text never uses `--faint`; it stays for dots and bars that always sit beside a text label. Form fields get their own `--control-line` border at 3:1.
+
+## D-14 · Selections survive filters (2026-12-24)
+
+A search or filter no longer removes hidden transfers from the selection. The toolbar shows "N selected · M hidden", and bulk actions apply only to the visible ones, so nothing off-screen is acted on unseen.
+
+## D-13 · Outside clicks close only read-only dialogs (2026-12-24)
+
+About, Browser extension, and Appearance and layout (which applies changes live) close on an outside click. New download, Engine settings, Torrent limits, Remove and the pairing prompt do not. Their input is lost or their decision is consequential. The press must also start outside, so a text selection dragged out of a field never closes anything.
+
+## D-12 · "Download again" adds a new record (2026-12-24)
+
+The context menu used to reset the finished record in place, losing its history and orphaning the old file. Both entry points now add a new transfer (an imported `.torrent`, which has no URL, restarts in place).
+
+## D-11 · Windowing above 120 rows, fixed row height (2026-12-24)
+
+Rows are memoized, and above 120 rows only the visible window plus 10 rows either side is rendered. Row height comes from the density setting, so no measuring is needed. Below 120 rows every row is rendered, so find-in-page and simple scrolling behave as usual. Numbers are in [`PERFORMANCE_REPORT.md`](PERFORMANCE_REPORT.md).
+
+## D-10 · Token on every request; the extension pairs (2026-12-24)
+
+Any local program could control the engine. Every request now needs the engine token. The desktop app and the CLI read it from an owner-only file after checking the engine's proof. The extension cannot read files, so it pairs with a code the user confirms in FLUX. See [`SECURITY_REVIEW.md`](SECURITY_REVIEW.md) F-01 and F-06.
+
+## D-09 · Bundle ID and folder names stay (2026-12-24)
+
+The app is "FLUX Desktop", but the bundle ID stays `com.kelex.downloadengine` and existing `.kelex` folders are used in place. Changing them would install a second app beside the old one and strand the user's queue. See [`BRAND_MIGRATION.md`](BRAND_MIGRATION.md).
+
+## D-08 · The CLI is `flx` (2026-12-24)
+
+`flux` is taken by Flux CD, which many developers have installed. The CLI is `flx`, with `fluxctrl` as a longer alias and `kelex` kept for existing scripts. A `flux` link is only created when the user asks for it. The CLI reads `FLUX_PORT`, not `PORT`, so a variable meant for another program cannot redirect it.
+
+## D-07 · "Media Studio", not "FLUX Studio" (2026-12-24)
+
+The workspace name says what it does. Feature names with the FLUX prefix are kept for the engine (FLUX Engine) and the extension (FLUX Capture).
+
+## D-06 · Four themes, System by default (2026-12-24)
+
+Obsidian (true black), Graphite (neutral dark) and Light, plus System, which follows macOS between Obsidian and Light. Themes share one token set, so a component cannot look right in one theme and wrong in another without a token being wrong.
+
+## D-05 · Density presets, adjustable values (2026-12-24)
+
+Compact, Balanced and Relaxed set row height and list font together. Both remain adjustable, and a stored custom value is never replaced by a new default.
+
+## D-04 · Monochrome file glyphs (2026-12-24)
+
+File types are told apart by shape, not color. Rainbow file icons compete with the status colors, which are the only colors that carry meaning in the list. Thumbnails are an opt-in alternative.
+
+## D-03 · Inspector docked at the bottom (2026-12-24)
+
+The selected transfer's activity and details sit in a dock under the queue. That keeps the full width for columns, and the dock collapses to one line that still names the selection.
+
+## D-02 · No sidebar (owner decision, 2026-12-24)
+
+A left sidebar for views was tried and rejected by the owner. Views are text tabs with counts in the toolbar, and workspaces (Downloads, Media Studio) are a segmented switch in the top bar. Do not reintroduce a sidebar without asking.
+
+## D-01 · One surface, rules instead of boxes (2026-12-24)
+
+The earlier interface wrapped every region in a bordered card, which the owner described as heavy and disorganized. Regions are now separated by 1 px rules and small changes in surface tone, with shadows only on things that float (menus, dialogs).

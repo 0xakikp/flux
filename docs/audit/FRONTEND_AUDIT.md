@@ -32,6 +32,7 @@ The findings below describe the code at `7e922ae` and are kept as written. This 
 | Bug 13: bare `select {` leak | Fixed: scoped to `.modal select` | `App.css` |
 | Bug 14: version drift | Fixed in the 3.0.0 version work | |
 | Bugs 15, 16 (CLI torrent, CLI remove deletes files) | Fixed in `362b9f4` | |
+| Bug 17: CLI prints a fixed quality list | Fixed: lists the qualities the source reports; `--quality` and `--format` added | `cli/qualities.ts` |
 | A9: `--faint` text and control borders | Fixed: text uses `--muted` (≥ 4.5:1); form fields use `--control-line` (≥ 3:1) | `index.css`, `App.css` |
 | A10: text below 11 px | Fixed: 10.5 px rules raised to 11 px | `App.css`, `Activity.css` |
 | A12: fixed `modal-heading` id | Fixed: `useId()` | `Dialogs.tsx` |
