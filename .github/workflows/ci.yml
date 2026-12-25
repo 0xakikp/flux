@@ -114,6 +114,7 @@ jobs:
           [ -f frontend/dist/index.html ] || echo '<!doctype html><title>FLUX</title>' > frontend/dist/index.html
           triple=$(rustc -vV | sed -n 's/^host: //p')
           touch "desktop/src-tauri/binaries/flux-engine-$triple"
+          mkdir -p desktop/.sidecar && touch desktop/.sidecar/THIRD_PARTY_NOTICES.txt
       - name: Formatting
         run: cd desktop/src-tauri && cargo fmt --check
       - name: Lint
@@ -164,6 +165,7 @@ jobs:
           triple=$(rustc -vV | sed -n 's/^host: //p')
           ext=$([ "$RUNNER_OS" = Windows ] && echo .exe || true)
           touch "desktop/src-tauri/binaries/flux-engine-$triple$ext"
+          mkdir -p desktop/.sidecar && touch desktop/.sidecar/THIRD_PARTY_NOTICES.txt
       - name: Release build compiles
         shell: bash
         run: cd desktop/src-tauri && cargo check --locked --release

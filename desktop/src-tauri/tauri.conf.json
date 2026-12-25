@@ -47,7 +47,7 @@
     "homepage": "https://github.com/0xakikp/flux",
     "category": "Utility",
     "shortDescription": "Downloads, torrents, media processing and local automation",
-    "resources": { "../../extension/": "extension/" },
+    "resources": { "../../extension/": "extension/", "../.sidecar/THIRD_PARTY_NOTICES.txt": "THIRD_PARTY_NOTICES.txt" },
     "externalBin": ["binaries/flux-engine"],
     "icon": [
       "icons/32x32.png",

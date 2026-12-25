@@ -7,7 +7,8 @@
   "scripts": {
     "build:ui": "npm --prefix ../frontend run build",
     "build:sidecar": "node scripts/build-sidecar.mjs",
-    "prepare:app": "npm run build:ui && npm run build:sidecar",
+    "notices": "node ../scripts/release-tools/notices.mjs",
+    "prepare:app": "npm run build:ui && npm run build:sidecar && npm run notices",
     "icons": "tauri icon src-tauri/icons/source.svg",
     "dev": "tauri dev",
     "build": "tauri build",
