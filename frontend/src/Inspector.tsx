@@ -4,31 +4,16 @@
 // (route, stream, limits, the full source and save paths) are one click away. It docks on the
 // right or at the bottom, where it can be resized, or collapses to a single line.
 import { useState, type ReactNode } from 'react';
-import {
-  ArrowDownToLine,
-  ChevronDown,
-  ChevronRight,
-  Clapperboard,
-  Copy,
-  FolderOpen,
-  Minimize2,
-  Pause,
-  Play,
-  RotateCw,
-  SquareArrowOutUpRight,
-  Trash2,
-  X,
-  PanelBottom,
-  PanelRight,
-} from 'lucide-react';
-import { isTauri, openFile, reveal } from './api';
-import { canOpen } from './openable';
+import { ChevronRight, Minimize2, X, PanelBottom, PanelRight } from 'lucide-react';
+import { openFile, reveal } from './api';
+import { actionEnabled, actionGroup, actionLabel, actionTitle, type ActionId } from './actionModel';
+import { actionIcons, jobActions, platform } from './transferActions';
 import { diagnosis, downloadAgain, host, isActive, isWaiting, kind, remaining, size, speed, statusLabel, waitingDetail, waitingNote, type Job } from './downloads';
 import { useNow } from './useNow';
 import FilePreview from './FilePreview';
-import { EngineLog, SpeedHistory } from './TransferActivity';
+import { EngineLog } from './TransferActivity';
+import { TransferSpeed } from './LiveChart';
 import { useHistory } from './useHistory';
-import { transferAction } from './queueSelection';
 import { ResizeHandle } from './ResizeHandle';
 import type { InspectorDock } from './layout-model';
 
@@ -144,7 +129,6 @@ export function Inspector({
   const waiting = isWaiting(job);
   const now = useNow(waiting);
   const pct = Math.min(100, Math.max(0, job.progress || 0));
-  const media = ['Videos', 'Audio'].includes(kind(job));
   const source = job.importedTorrent ? 'Imported torrent' : host(job.url);
   const fail = (err: unknown) => notify(String((err as Error)?.message ?? err));
   async function again() {
@@ -165,12 +149,37 @@ export function Inspector({
       () => notify('Could not copy the link.'),
     );
 
+  const fold = (name: InspectorSection) => (
+    <button
+      aria-expanded={section === name}
+      aria-controls={'inspector-' + name.toLowerCase()}
+      onClick={() => {
+        setSection(section === name ? null : name);
+        // An opened section is brought into view, also when the body has scrolled away from it.
+        if (section !== name)
+          requestAnimationFrame(() =>
+            document.getElementById('inspector-' + name.toLowerCase())?.scrollIntoView({ block: 'nearest' }),
+          );
+      }}
+    >
+      <ChevronRight size={12} aria-hidden="true" />
+      {name}
+    </button>
+  );
+  // At the bottom the folds sit in the head, so a short dock never hides them below its content.
+  const folds = (
+    <div className="inspector-folds" role="group" aria-label="Inspector sections">
+      {fold('Activity')}
+      {fold('Details')}
+    </div>
+  );
   const head = (
     <header className="inspector-head">
       <span className={'inspector-state status ' + job.status + (isWaiting(job) ? ' waiting' : '')}>
         <i aria-hidden="true" />
         {statusLabel(job)}
       </span>
+      {dock === 'bottom' && folds}
       {dock === 'collapsed' && (
         <span className="inspector-mini" title={job.filename}>
           <strong>{job.filename}</strong>
@@ -200,30 +209,43 @@ export function Inspector({
     </header>
   );
 
+  // The transfer's actions (actionModel.ts): the first line holds what you do with it, the first of
+  // them in ink; the quieter line holds the rest, Remove last. Rows and the menu use the same list.
+  const actions = jobActions(job);
+  const runAction = (id: ActionId) => {
+    if (id === 'pause' || id === 'resume' || id === 'retry') act(id);
+    else if (id === 'open') openFile(job.outputPath!).catch(fail);
+    else if (id === 'reveal') reveal(job.outputPath).catch(fail);
+    else if (id === 'copy-link') void copy();
+    else if (id === 'again') void again();
+    else if (id === 'studio') studio(job);
+    else remove();
+  };
+  const button = (id: ActionId, primary = false) => {
+    const Icon = actionIcons[id];
+    return (
+      <button
+        key={id}
+        className={primary ? 'inspector-primary' : id === 'remove' ? 'danger-text' : undefined}
+        title={actionTitle(id, platform)}
+        disabled={!actionEnabled(id, job) || (id === 'again' && busy)}
+        onClick={() => runAction(id)}
+      >
+        <Icon size={14} aria-hidden="true" />
+        {actionLabel(id, platform)}
+      </button>
+    );
+  };
+  const first = actions.filter((id) => actionGroup[id] === 'primary');
+  const rest = actions.filter((id) => actionGroup[id] !== 'primary');
+  const primaryRow = first.length > 0 && <div className="inspector-actions">{first.map((id, i) => button(id, i === 0))}</div>;
+  const secondaryRow = rest.length > 0 && <div className="inspector-secondary">{rest.map((id) => button(id))}</div>;
+
   let body: ReactNode;
   if (job.status === 'completed') {
     body = (
       <>
-        <div className="inspector-actions">
-          {isTauri && canOpen(job) && (
-            <button className="inspector-primary" onClick={() => openFile(job.outputPath!).catch(fail)}>
-              <SquareArrowOutUpRight size={14} />
-              Open
-            </button>
-          )}
-          {isTauri && (
-            <button onClick={() => reveal(job.outputPath).catch(fail)}>
-              <FolderOpen size={14} />
-              Show in folder
-            </button>
-          )}
-          {media && (
-            <button onClick={() => studio(job)}>
-              <Clapperboard size={14} />
-              Media Studio
-            </button>
-          )}
-        </div>
+        {primaryRow}
         <dl className="inspector-facts">
           <Fact label="Size">{size(job.size || job.downloaded)}</Fact>
           {when(job.completedAt) && <Fact label="Finished">{when(job.completedAt)}</Fact>}
@@ -235,24 +257,7 @@ export function Inspector({
           )}
           {job.format && <Fact label="Format">{job.format.toUpperCase()}</Fact>}
         </dl>
-        <div className="inspector-secondary">
-          {job.type !== 'convert' && (
-            <button disabled={busy} onClick={again}>
-              <ArrowDownToLine size={14} />
-              Download again
-            </button>
-          )}
-          {/^(https?:|magnet:)/i.test(job.url) && (
-            <button onClick={copy}>
-              <Copy size={14} />
-              Copy link
-            </button>
-          )}
-          <button className="danger-text" onClick={remove}>
-            <Trash2 size={14} />
-            Remove
-          </button>
-        </div>
+        {secondaryRow}
       </>
     );
   } else if (job.status === 'error') {
@@ -262,24 +267,8 @@ export function Inspector({
           <strong>Couldn’t finish this download</strong>
           <p>{diagnosis(job.error)}</p>
         </div>
-        <div className="inspector-actions">
-          {transferAction(job) === 'retry' && (
-            <button className="inspector-primary" onClick={() => act('retry')}>
-              <RotateCw size={14} />
-              Retry
-            </button>
-          )}
-          {/^(https?:|magnet:)/i.test(job.url) && (
-            <button onClick={copy}>
-              <Copy size={14} />
-              Copy link
-            </button>
-          )}
-          <button className="danger-text" onClick={remove}>
-            <Trash2 size={14} />
-            Remove
-          </button>
-        </div>
+        {primaryRow}
+        {secondaryRow}
         <dl className="inspector-facts">
           <Fact label="Source">{source}</Fact>
           {job.downloaded > 0 && <Fact label="Received">{size(job.downloaded)}{job.size ? ' of ' + size(job.size) : ''}</Fact>}
@@ -343,25 +332,9 @@ export function Inspector({
           )}
           <Fact label="Source">{source}</Fact>
         </dl>
-        {moving && <SpeedHistory job={charted} />}
-        <div className="inspector-actions">
-          {transferAction(job) === 'pause' && (
-            <button className="inspector-primary" onClick={() => act('pause')}>
-              <Pause size={14} />
-              Pause
-            </button>
-          )}
-          {transferAction(job) === 'resume' && (
-            <button className="inspector-primary" onClick={() => act('resume')}>
-              <Play size={14} />
-              Resume
-            </button>
-          )}
-          <button className="danger-text" disabled={job.status === 'converting'} onClick={remove}>
-            <Trash2 size={14} />
-            Remove
-          </button>
-        </div>
+        {moving && <TransferSpeed job={charted} online={online} />}
+        {primaryRow}
+        {secondaryRow}
       </>
     );
   }
@@ -371,12 +344,6 @@ export function Inspector({
   // A moving transfer draws its speed in the body; any other keeps its readings under Activity.
   const movingNow = !waiting && (job.status === 'downloading' || job.status === 'converting' || job.status === 'seeding');
   const readings = !movingNow && (!!charted.speedHistory?.length || !!charted.uploadHistory?.length);
-  const fold = (name: InspectorSection) => (
-    <button aria-expanded={section === name} aria-controls={'inspector-' + name.toLowerCase()} onClick={() => setSection(section === name ? null : name)}>
-      {section === name ? <ChevronDown size={12} /> : <ChevronRight size={12} />}
-      {name}
-    </button>
-  );
   return (
     <aside className={'inspector inspector-' + dock} id="transfer-inspector" tabIndex={-1} aria-label={'Inspector: ' + job.filename}>
       {dock === 'bottom' && (
@@ -412,13 +379,10 @@ export function Inspector({
           )}
           {body}
           <div className="inspector-log">
-            <div className="inspector-folds">
-              {fold('Activity')}
-              {fold('Details')}
-            </div>
+            {dock !== 'bottom' && folds}
             {section === 'Activity' && (
               <div id="inspector-activity" className="inspector-activity">
-                {readings && <SpeedHistory job={charted} />}
+                {readings && <TransferSpeed job={charted} online={online} />}
                 <EngineLog job={job} online={online} />
               </div>
             )}

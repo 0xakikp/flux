@@ -1,62 +1,98 @@
-/* The sidebar (Sidebar.tsx): the transfer views, then the file types in the queue. It collapses
-   to a 56 px rail and can be hidden; the title bar's toggle brings it back. */
+/* The sidebar (Sidebar.tsx): the transfer views, then the file types in the queue, then the
+   engine's state at the foot. Expanded (232 px), a 56 px rail, or hidden: the three are widths of
+   one element, so a change is a transition that can turn back halfway. Icons keep one column
+   (centred in the rail) in every mode; labels and counts fade rather than reflow. */
 
 .sidebar-toggle {
   display: grid;
   place-items: center;
-  width: 30px;
-  height: 30px;
-  border-radius: 8px;
+  width: 32px;
+  height: 32px;
+  border-radius: var(--radius-pill);
   color: var(--muted);
 }
 .sidebar-toggle:hover {
   background: var(--hover);
   color: var(--text);
 }
-/* Sidebar */
 
 .sidebar {
+  grid-area: side;
   display: flex;
   flex-direction: column;
   width: var(--sidebar-width);
   min-height: 0;
   background: var(--chrome);
   overflow: hidden;
-  transition: width var(--m-panel) var(--m-standard);
+  transition:
+    width var(--m-panel) var(--m-standard),
+    visibility 0s linear 0s;
 }
 .sidebar.collapsed {
   width: 56px;
 }
+/* Hidden: no width, then out of reach once the transition has finished (inert from the start). */
+.sidebar.gone {
+  width: 0;
+  visibility: hidden;
+  transition:
+    width var(--m-panel) var(--m-standard),
+    visibility 0s linear var(--m-panel);
+}
 .sidebar-scroll {
   flex: 1;
   min-height: 0;
-  overflow: auto;
+  overflow: hidden auto;
   scrollbar-width: none;
+  padding: var(--space-1) 10px var(--space-3);
 }
+
+/* Section labels: small, quiet, uppercase, and the most space above them, so the two groups read
+   as two lists. In the rail they fade and keep their height, so nothing below moves. */
 .sidebar-group {
   display: flex;
   align-items: flex-end;
+  height: 28px;
+  padding: 0 10px 6px;
+  font-size: var(--text-xs);
+  font-weight: var(--weight-medium);
+  letter-spacing: var(--tracking-label);
+  line-height: 1;
   text-transform: uppercase;
   white-space: nowrap;
+  color: var(--muted);
   transition: opacity var(--m-change) var(--m-standard);
 }
-.sidebar.collapsed .sidebar-group {
-  opacity: 0;
-  height: 14px;
-  padding: 0;
+.sidebar-group:not(:first-child) {
+  margin-top: var(--space-5);
 }
+
+/* Items: a 16 px icon slot, the label, and the count right-aligned in tabular figures. */
 .sidebar-item {
+  position: relative;
   display: flex;
   align-items: center;
+  gap: 10px;
   width: 100%;
+  height: 32px;
+  padding: 0 10px;
+  border-radius: var(--radius-lg);
   white-space: nowrap;
+  color: var(--text-2);
+  font-size: var(--text-md);
+  font-weight: var(--weight-book);
 }
 .sidebar-item svg {
   flex: none;
   color: var(--muted);
+  transition: color var(--m-press) var(--m-standard);
 }
 .sidebar-item:hover {
+  background: var(--hover);
   color: var(--text);
+}
+.sidebar-item:hover svg {
+  color: var(--text-2);
 }
 .sidebar-label {
   flex: 1;
@@ -68,63 +104,34 @@
 }
 .sidebar-count {
   flex: none;
-  font-variant-numeric: tabular-nums;
+  min-width: 2ch;
+  text-align: right;
+  font-size: var(--text-sm);
+  font-weight: var(--weight-regular);
+  color: var(--muted);
   transition: opacity var(--m-change) var(--m-standard);
 }
-.sidebar.collapsed .sidebar-item {
-  justify-content: center;
-  padding: 0;
+.sidebar-item.alert .sidebar-count {
+  color: var(--state-fail);
+  font-weight: var(--weight-medium);
 }
-.sidebar.collapsed .sidebar-label,
-.sidebar.collapsed .sidebar-count {
-  display: none;
-}
-.sidebar {
-  grid-area: side;
-}
-/* ── Proportions. The current view carries the lane. ── */
-
-.sidebar {
-  border-right: 0;
-}
-.sidebar .sidebar-scroll {
-  padding: 6px 10px 12px;
-}
-.sidebar .sidebar-group {
-  height: 28px;
-  padding: 0 10px 6px;
-  font-size: 11px;
-  font-weight: 500;
-  letter-spacing: 0.08em;
-  color: var(--muted);
-}
-.sidebar .sidebar-group:not(:first-child) {
-  margin-top: 16px;
-}
-.sidebar .sidebar-item {
-  position: relative;
-  height: 32px;
-  gap: 11px;
-  padding: 0 10px;
-  border-radius: 8px;
-  color: var(--text-2);
-  font-size: 13px;
-  font-weight: 450;
-}
-.sidebar .sidebar-item:hover {
-  background: var(--hover);
-}
-.sidebar .sidebar-item[aria-current='page'],
-.sidebar .sidebar-item[aria-pressed='true'] {
+/* The current view: the raised surface and the ink lane at the sidebar's edge. A file type that
+   filters the list takes the surface only; the lane stays with the view. */
+.sidebar-item[aria-current='page'],
+.sidebar-item[aria-pressed='true'] {
   background: var(--surface-hover);
   color: var(--text);
-  font-weight: 500;
+  font-weight: var(--weight-medium);
 }
-.sidebar .sidebar-item[aria-current='page'] svg,
-.sidebar .sidebar-item[aria-pressed='true'] svg {
+.sidebar-item[aria-current='page'] svg,
+.sidebar-item[aria-pressed='true'] svg {
   color: var(--text);
 }
-.sidebar .sidebar-item[aria-current='page']::before {
+.sidebar-item[aria-current='page'] .sidebar-count,
+.sidebar-item[aria-pressed='true'] .sidebar-count {
+  color: var(--text-2);
+}
+.sidebar-item[aria-current='page']::before {
   content: '';
   position: absolute;
   left: -10px;
@@ -134,54 +141,73 @@
   border-radius: 0 2px 2px 0;
   background: var(--ink);
 }
-.sidebar .sidebar-count {
-  font-size: 12px;
-  font-weight: 400;
-  color: var(--muted);
+
+/* The rail: labels and counts fade out where they are; the icons do not move. Failures that need
+   attention keep a small coral mark on their icon. */
+.sidebar.collapsed .sidebar-group,
+.sidebar.collapsed .sidebar-label,
+.sidebar.collapsed .sidebar-count {
+  opacity: 0;
 }
-.sidebar .sidebar-item.alert .sidebar-count {
-  color: var(--state-fail);
+.sidebar.collapsed .sidebar-item.alert::after {
+  content: '';
+  position: absolute;
+  left: 23px;
+  top: 7px;
+  width: 6px;
+  height: 6px;
+  border-radius: 50%;
+  background: var(--state-fail);
+  box-shadow: 0 0 0 2px var(--chrome);
 }
-.sidebar.collapsed .sidebar-item {
-  width: 36px;
-  margin-inline: auto;
+.sidebar.collapsed .sidebar-item.alert:hover::after {
+  box-shadow: 0 0 0 2px var(--hover);
 }
-.sidebar.collapsed .sidebar-item[aria-current='page']::before {
-  left: -10px;
-}
+
+/* The foot: the engine's state in the icon column, its label in the label column, and Hide. */
 .sidebar-foot {
   flex: none;
   display: flex;
   align-items: center;
-  gap: 8px;
+  gap: 10px;
   height: 44px;
   padding: 0 10px 0 20px;
 }
 .sidebar.collapsed .sidebar-foot {
   flex-direction: column;
+  align-items: flex-start;
   justify-content: center;
   height: auto;
-  gap: 10px;
-  padding: 10px 0 12px;
+  gap: var(--space-2);
+  padding: var(--space-2) 0 var(--space-3) 14px;
 }
 .sidebar-engine {
   display: flex;
   align-items: center;
-  gap: 8px;
+  gap: 10px;
   min-width: 0;
   flex: 1;
-  font-size: 12px;
+  font-size: var(--text-sm);
   color: var(--muted);
+  white-space: nowrap;
 }
 .sidebar.collapsed .sidebar-engine {
   flex: none;
+  padding-left: 6px;
+}
+.sidebar-slot {
+  display: grid;
+  place-items: center;
+  flex: none;
+  width: 16px;
+  height: 16px;
 }
 .sidebar-hide {
   display: grid;
   place-items: center;
   width: 28px;
   height: 28px;
-  border-radius: 8px;
+  border-radius: var(--radius-pill);
   color: var(--muted);
 }
 .sidebar-hide:hover {
