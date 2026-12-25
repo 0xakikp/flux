@@ -3,13 +3,13 @@
 // internet. The desktop shell refuses the same list, and executable files whatever their name
 // (PROGRAM_TYPES in desktop/src-tauri/src/main.rs; test/openable.test.ts keeps the lists equal).
 export const programTypes = [
-  'action', 'app', 'applescript', 'application', 'appimage', 'appref-ms', 'appx', 'appxbundle',
-  'bash', 'bat', 'cmd', 'com', 'command', 'cpl', 'csh', 'deb', 'desktop', 'dmg', 'exe', 'fileloc',
-  'fish', 'flatpakref', 'gadget', 'hta', 'inetloc', 'inf', 'jar', 'jnlp', 'js', 'jse', 'kext',
-  'ksh', 'lnk', 'mpkg', 'msc', 'msi', 'msix', 'msixbundle', 'osax', 'pif', 'pkg', 'pl', 'plugin',
-  'prefpane', 'ps1', 'psm1', 'py', 'pyw', 'rb', 'reg', 'rpm', 'run', 'scpt', 'scptd', 'scr', 'sh',
-  'snap', 'tcsh', 'terminal', 'tool', 'url', 'vbe', 'vbs', 'webloc', 'workflow', 'wsf', 'wsh',
-  'zsh',
+  'action', 'afploc', 'app', 'appimage', 'applescript', 'application', 'appref-ms', 'appx',
+  'appxbundle', 'bash', 'bat', 'cmd', 'com', 'command', 'cpl', 'csh', 'deb', 'desktop', 'dmg',
+  'exe', 'fileloc', 'fish', 'flatpakref', 'ftploc', 'gadget', 'hta', 'inetloc', 'inf', 'jar',
+  'jnlp', 'js', 'jse', 'kext', 'ksh', 'lnk', 'mobileconfig', 'mpkg', 'msc', 'msi', 'msix',
+  'msixbundle', 'osax', 'pif', 'pkg', 'pl', 'plugin', 'prefpane', 'ps1', 'psm1', 'py', 'pyw', 'rb',
+  'reg', 'rpm', 'run', 'saver', 'scpt', 'scptd', 'scr', 'sh', 'shortcut', 'snap', 'tcsh',
+  'terminal', 'tool', 'url', 'vbe', 'vbs', 'vncloc', 'webloc', 'workflow', 'wsf', 'wsh', 'zsh',
 ];
 
 /** Whether the file's name marks it as a program (a leading dot alone is not an extension). */

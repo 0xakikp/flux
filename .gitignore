@@ -13,3 +13,6 @@ design/review/
 
 # Development profile used by debug builds of the desktop app (desktop/src-tauri/src/dev_profile.rs)
 desktop/.dev-profile/
+
+# Installers collected by scripts/release-tools/package.mjs
+release-assets/

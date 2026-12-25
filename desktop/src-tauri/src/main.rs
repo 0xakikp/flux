@@ -12,11 +12,12 @@
 // 3001 cannot pose as FLUX and collect what the UI sends.
 #![cfg_attr(not(debug_assertions), windows_subsystem = "windows")]
 
-use std::fs::{self, File, OpenOptions};
+use std::fs;
 use std::io::{BufRead, BufReader, Read, Write};
 use std::net::{SocketAddr, TcpStream};
 use std::path::{Path, PathBuf};
 use std::process::{Child, Command, Stdio};
+use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, Mutex};
 use std::thread;
 use std::time::{Duration, Instant};
@@ -26,14 +27,22 @@ use tauri::{Manager, RunEvent};
 
 #[cfg(debug_assertions)]
 mod dev_profile;
+mod engine_log;
 mod menu;
+mod updates;
 // Site logins in the Keychain (docs/design/CREDENTIAL_STORE.md). Off unless built with
 // `--features keychain`; compiled for tests either way.
 #[cfg(all(unix, any(test, feature = "keychain")))]
 mod vault;
 
 const DEFAULT_PORT: u16 = 3001;
+/// The engine's exit status when its data folder is in use by another engine (engine-lock.ts).
+const LOCKED_EXIT: i32 = 75;
 const STARTUP_TIMEOUT: Duration = Duration::from_secs(30);
+
+/// Set once FLUX is quitting, so the window closes for good instead of hiding.
+#[derive(Default)]
+struct Quitting(AtomicBool);
 
 #[derive(Default)]
 struct Backend {
@@ -45,6 +54,9 @@ struct Backend {
 
 impl Backend {
     fn stop(&self) {
+        // Taken first, so the vault's folder goes however this returns.
+        #[cfg(all(target_os = "macos", feature = "keychain"))]
+        let _vault = self.vault.lock().unwrap().take();
         let Some(mut child) = self.child.lock().unwrap().take() else {
             return;
         };
@@ -60,9 +72,21 @@ impl Backend {
         }
         let _ = child.kill();
         let _ = child.wait();
-        #[cfg(all(target_os = "macos", feature = "keychain"))]
-        drop(self.vault.lock().unwrap().take());
     }
+}
+
+/// Installs the update the last check found, once its signature checks out, and starts the new
+/// version. The engine is stopped first, so nothing replaces it while it runs.
+#[tauri::command]
+async fn install_update(
+    app: tauri::AppHandle,
+    pending: tauri::State<'_, updates::Pending>,
+) -> Result<(), String> {
+    let handle = app.clone();
+    updates::install(&pending, move || handle.state::<Backend>().stop()).await?;
+    // Windows has exited into its installer by now; macOS and Linux start the new copy.
+    app.state::<Quitting>().0.store(true, Ordering::SeqCst);
+    app.restart()
 }
 
 #[tauri::command]
@@ -77,7 +101,7 @@ async fn engine_connection(app: tauri::AppHandle) -> Result<serde_json::Value, S
     .map_err(|e| e.to_string())?
 }
 
-#[derive(Clone, Copy, PartialEq)]
+#[derive(Clone, Copy, PartialEq, Debug)]
 enum EngineStatus {
     Ready,
     /// A FLUX or Kelex engine from before token authentication.
@@ -230,22 +254,57 @@ fn engine_path() -> String {
     parts.join(":")
 }
 
-fn pipe_to_log<R: Read + Send + 'static>(reader: R, log: Arc<Mutex<File>>) {
+fn pipe_to_log<R: Read + Send + 'static>(reader: R, log: Arc<Mutex<engine_log::EngineLog>>) {
     thread::spawn(move || {
-        for line in BufReader::new(reader).lines().map_while(Result::ok) {
-            let _ = writeln!(log.lock().unwrap(), "{line}");
+        // Bytes, not lines of text: a line that is not UTF-8 must not end the reading, or the
+        // engine's output would stop reaching the log.
+        let mut reader = BufReader::new(reader);
+        let mut line = Vec::new();
+        while matches!(reader.read_until(b'\n', &mut line), Ok(n) if n > 0) {
+            let text = String::from_utf8_lossy(&line);
+            let _ = log
+                .lock()
+                .unwrap()
+                .write_line(text.trim_end_matches(['\r', '\n']));
+            line.clear();
         }
     });
+}
+
+/// The engine's port: FLUX_PORT, then PORT, as the engine itself reads them, else 3001.
+fn engine_port(var: impl Fn(&str) -> Option<String>) -> u16 {
+    ["FLUX_PORT", "PORT"]
+        .iter()
+        .find_map(|name| var(name).and_then(|p| p.parse::<u16>().ok()))
+        .filter(|p| *p > 0 && *p < u16::MAX)
+        .unwrap_or(DEFAULT_PORT)
+}
+
+/// Where to start an engine when neither port has a ready one. An older engine on either port
+/// is refused first: it would share the download folder with a new one on the other port.
+fn choose_port(ports: [u16; 2], statuses: [EngineStatus; 2]) -> Result<u16, String> {
+    if statuses.contains(&EngineStatus::Outdated) {
+        return Err(
+            "An older FLUX Engine is running. Quit it (flx server stop), then open FLUX again."
+                .into(),
+        );
+    }
+    statuses
+        .iter()
+        .position(|s| *s == EngineStatus::Free)
+        .map(|i| ports[i])
+        .ok_or_else(|| {
+            format!(
+                "Ports {} and {} are in use by other programs. FLUX could not start its engine.",
+                ports[0], ports[1]
+            )
+        })
 }
 
 fn connect_backend(backend: &Backend, log_dir: &Path) -> Result<String, String> {
     // Serialize boot and reconnect attempts from this window.
     let mut owned = backend.child.lock().unwrap();
-    let port = std::env::var("PORT")
-        .ok()
-        .and_then(|p| p.parse::<u16>().ok())
-        .filter(|p| *p > 0 && *p < u16::MAX)
-        .unwrap_or(DEFAULT_PORT);
+    let port = engine_port(|name| std::env::var(name).ok());
     let ports = [port, port + 1];
     let statuses = ports.map(engine_status);
     if let Some(index) = statuses.iter().position(|s| *s == EngineStatus::Ready) {
@@ -260,34 +319,20 @@ fn connect_backend(backend: &Backend, log_dir: &Path) -> Result<String, String> 
         }
         *owned = None;
     }
-    let port = statuses
-        .iter()
-        .position(|s| *s == EngineStatus::Free)
-        .map(|i| ports[i])
-        .ok_or_else(|| {
-            if statuses.contains(&EngineStatus::Outdated) {
-                "An older FLUX Engine is running. Quit it (flx server stop), then open FLUX again.".to_string()
-            } else {
-                format!(
-                    "Ports {} and {} are in use by other programs. FLUX could not start its engine.",
-                    ports[0], ports[1]
-                )
-            }
-        })?;
-    fs::create_dir_all(log_dir).map_err(|e| e.to_string())?;
-    let log_file = log_dir.join("engine.log");
+    let port = choose_port(ports, statuses)?;
+    // Owner-only, rotated and redacted (engine_log.rs).
+    let log = engine_log::EngineLog::open(log_dir)
+        .map_err(|e| format!("cannot open the engine log in {}: {e}", log_dir.display()))?;
+    let log_file = log.path().to_path_buf();
 
     let mut child = {
         let path = sidecar_path()?;
-        let log = OpenOptions::new()
-            .create(true)
-            .append(true)
-            .open(&log_file)
-            .map_err(|e| format!("cannot open {}: {e}", log_file.display()))?;
         let log = Arc::new(Mutex::new(log));
 
         let mut cmd = Command::new(&path);
+        // The engine reads FLUX_PORT before PORT: both name the port the app then waits on.
         cmd.env("PORT", port.to_string())
+            .env("FLUX_PORT", port.to_string())
             .env("NODE_ENV", "production")
             .env("PATH", engine_path())
             .env("HOST", "127.0.0.1")
@@ -334,6 +379,10 @@ fn connect_backend(backend: &Backend, log_dir: &Path) -> Result<String, String> 
             return Ok(format!("http://127.0.0.1:{port}"));
         }
         if let Some(status) = child.try_wait().map_err(|e| e.to_string())? {
+            // backend/src/utils/engine-lock.ts: another engine uses the same download folder.
+            if status.code() == Some(LOCKED_EXIT) {
+                return Err("Another FLUX Engine is already using your downloads folder. Quit it (flx server stop), then open FLUX again.".into());
+            }
             return Err(format!(
                 "The engine exited ({status}). See {}",
                 log_file.display()
@@ -388,10 +437,11 @@ fn open_path(path: &Path) -> Result<(), String> {
 /// "Open" for the same list (frontend/src/openable.ts; a test keeps the two equal).
 const PROGRAM_TYPES: &[&str] = &[
     "action",
+    "afploc",
     "app",
+    "appimage",
     "applescript",
     "application",
-    "appimage",
     "appref-ms",
     "appx",
     "appxbundle",
@@ -409,6 +459,7 @@ const PROGRAM_TYPES: &[&str] = &[
     "fileloc",
     "fish",
     "flatpakref",
+    "ftploc",
     "gadget",
     "hta",
     "inetloc",
@@ -420,6 +471,7 @@ const PROGRAM_TYPES: &[&str] = &[
     "kext",
     "ksh",
     "lnk",
+    "mobileconfig",
     "mpkg",
     "msc",
     "msi",
@@ -439,10 +491,12 @@ const PROGRAM_TYPES: &[&str] = &[
     "reg",
     "rpm",
     "run",
+    "saver",
     "scpt",
     "scptd",
     "scr",
     "sh",
+    "shortcut",
     "snap",
     "tcsh",
     "terminal",
@@ -450,6 +504,7 @@ const PROGRAM_TYPES: &[&str] = &[
     "url",
     "vbe",
     "vbs",
+    "vncloc",
     "webloc",
     "workflow",
     "wsf",
@@ -573,6 +628,13 @@ fn main() {
     }
 
     let builder = tauri::Builder::default().manage(Backend::default());
+    // Only a build that carries the release key takes updates (updates.rs); without it the
+    // plugin is not registered and the interface shows no update controls.
+    let builder = if updates::configured(context.config()) {
+        builder.plugin(tauri_plugin_updater::Builder::new().build())
+    } else {
+        builder
+    };
     #[cfg(target_os = "macos")]
     let builder = builder.menu(|handle| {
         let (bar, items) = menu::build(handle)?;
@@ -582,13 +644,32 @@ fn main() {
     #[cfg(not(target_os = "macos"))]
     let builder = builder.manage(menu::MenuItems::default());
     let app = builder
+        .manage(Quitting::default())
+        .manage(updates::Pending::default())
         .on_menu_event(menu::on_event)
+        // macOS: closing the window (its button, ⌘W) hides it and FLUX keeps transferring, as Mac
+        // apps do; the Dock icon brings it back, and Quit (⌘Q) stops the engine.
+        .on_window_event(|window, event| {
+            #[cfg(target_os = "macos")]
+            if let tauri::WindowEvent::CloseRequested { api, .. } = event {
+                if !window.state::<Quitting>().0.load(Ordering::SeqCst) {
+                    api.prevent_close();
+                    let _ = window.hide();
+                }
+            }
+            #[cfg(not(target_os = "macos"))]
+            let _ = (window, event);
+        })
         .invoke_handler(tauri::generate_handler![
             engine_connection,
             reveal_download,
             open_download,
             show_extension,
-            menu::menu_state
+            menu::menu_state,
+            menu::open_repository,
+            updates::update_support,
+            updates::check_update,
+            install_update
         ])
         .build(context)
         .expect("error while building FLUX");
@@ -597,6 +678,17 @@ fn main() {
         #[cfg(target_os = "macos")]
         if let RunEvent::Ready = event {
             set_dock_icon();
+        }
+        // The person chose the Dock icon (or opened FLUX again): show the window it hid.
+        #[cfg(target_os = "macos")]
+        if let RunEvent::Reopen { .. } = event {
+            if let Some(window) = app.get_webview_window("main") {
+                let _ = window.show();
+                let _ = window.set_focus();
+            }
+        }
+        if let RunEvent::ExitRequested { .. } = event {
+            app.state::<Quitting>().0.store(true, Ordering::SeqCst);
         }
         if let RunEvent::Exit = event {
             app.state::<Backend>().stop();
@@ -622,6 +714,43 @@ mod tests {
             expected_proof(&"a".repeat(64), 3001, "00112233445566778899aabbccddeeff"),
             "83c983ba5d2c0601e13f5b399f80aead750275b8e1f19dee6f5ea206ab8fc761"
         );
+    }
+
+    #[test]
+    fn the_port_comes_from_flux_port_then_port() {
+        let vars = |pairs: &'static [(&'static str, &'static str)]| {
+            move |name: &str| {
+                pairs
+                    .iter()
+                    .find(|(k, _)| *k == name)
+                    .map(|(_, v)| v.to_string())
+            }
+        };
+        assert_eq!(engine_port(vars(&[])), 3001);
+        assert_eq!(engine_port(vars(&[("PORT", "3412")])), 3412);
+        assert_eq!(
+            engine_port(vars(&[("FLUX_PORT", "3411"), ("PORT", "3412")])),
+            3411
+        );
+        assert_eq!(
+            engine_port(vars(&[("FLUX_PORT", "x"), ("PORT", "3412")])),
+            3412
+        );
+        assert_eq!(engine_port(vars(&[("FLUX_PORT", "0")])), 3001);
+    }
+
+    #[test]
+    fn an_older_engine_on_either_port_is_refused_before_a_free_one_is_used() {
+        use EngineStatus::*;
+        assert_eq!(choose_port([3001, 3002], [Free, Free]), Ok(3001));
+        assert_eq!(choose_port([3001, 3002], [Occupied, Free]), Ok(3002));
+        for statuses in [[Outdated, Free], [Free, Outdated], [Outdated, Occupied]] {
+            let refused = choose_port([3001, 3002], statuses).unwrap_err();
+            assert!(refused.contains("older FLUX Engine"), "{statuses:?}");
+        }
+        assert!(choose_port([3001, 3002], [Occupied, Occupied])
+            .unwrap_err()
+            .contains("in use by other programs"));
     }
 
     #[test]

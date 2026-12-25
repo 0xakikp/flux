@@ -27,21 +27,25 @@ await build({
   target: 'node22',
   // Optional native accelerators of `ws`, and pino's pretty transport (not used in production).
   external: ['bufferutil', 'utf-8-validate', 'pino-pretty'],
-  define: { 'import.meta.url': '__fluxImportMetaUrl' },
+  // The engine is always in production here: its development logger loads pino-pretty, which the
+  // bundle leaves out, so without this the engine would depend on whoever starts it to say so.
+  define: { 'import.meta.url': '__fluxImportMetaUrl', 'process.env.NODE_ENV': '"production"' },
   banner: { js: "const __fluxImportMetaUrl = require('url').pathToFileURL(__filename).href;" },
   logLevel: 'warning',
 });
 
 // 2. Produce the SEA blob.
+// Paths relative to the work folder, so the blob names its script "backend.cjs" and not the
+// build machine's folders (stack traces show it).
 const blob = join(work, 'backend.blob');
 const seaConfig = join(work, 'sea-config.json');
 writeFileSync(seaConfig, JSON.stringify({
-  main: bundle,
-  output: blob,
+  main: 'backend.cjs',
+  output: 'backend.blob',
   disableExperimentalSEAWarning: true,
   useCodeCache: false,
 }));
-run(process.execPath, ['--experimental-sea-config', seaConfig]);
+execFileSync(process.execPath, ['--experimental-sea-config', 'sea-config.json'], { stdio: 'inherit', cwd: work });
 
 // 3. Copy the running node binary and inject the blob.
 const triple = execFileSync('rustc', ['-vV']).toString().match(/host: (\S+)/)[1];
@@ -50,14 +54,16 @@ const out = join(binDir, `flux-engine-${triple}${ext}`);
 copyFileSync(process.execPath, out);
 chmodSync(out, 0o755);
 
-const postject = join(desktop, 'node_modules', '.bin', process.platform === 'win32' ? 'postject.cmd' : 'postject');
+// postject's own script, run with this Node: Windows refuses to start the .cmd shim without a
+// shell (Node's fix for CVE-2024-27980), and no shell is needed anywhere else either.
+const postject = (args) => run(process.execPath, [join(desktop, 'node_modules', 'postject', 'dist', 'cli.js'), ...args]);
 const fuse = 'NODE_SEA_FUSE_fce680ab2cc467b6e072b8b5df1996b2';
 if (process.platform === 'darwin') {
   run('codesign', ['--remove-signature', out]);
-  run(postject, [out, 'NODE_SEA_BLOB', blob, '--sentinel-fuse', fuse, '--macho-segment-name', 'NODE_SEA']);
+  postject([out, 'NODE_SEA_BLOB', blob, '--sentinel-fuse', fuse, '--macho-segment-name', 'NODE_SEA']);
   run('codesign', ['--sign', '-', out]);
 } else {
-  run(postject, [out, 'NODE_SEA_BLOB', blob, '--sentinel-fuse', fuse]);
+  postject([out, 'NODE_SEA_BLOB', blob, '--sentinel-fuse', fuse]);
 }
 
 console.log(`✔ sidecar built: ${out}`);

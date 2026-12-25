@@ -53,6 +53,12 @@ pub fn menu_state(
 }
 
 const REPOSITORY: &str = "https://github.com/0xakikp/flux";
+
+/// About › Source on GitHub. The window opens no new windows, so the link asks for this.
+#[tauri::command]
+pub fn open_repository() {
+    open_url(REPOSITORY);
+}
 const ISSUES: &str = "https://github.com/0xakikp/flux/issues";
 
 pub fn on_event(app: &AppHandle, event: MenuEvent) {
@@ -95,7 +101,9 @@ pub fn build(app: &AppHandle) -> tauri::Result<(tauri::menu::Menu<Wry>, MenuItem
 
     let mut items = MenuItems::default();
     let mut item = |id: &str, text: &str, accelerator: Option<&str>| {
-        let mut builder = MenuItemBuilder::with_id(id, text);
+        // Off until the interface reports what applies (menu_state): before it is ready, or when
+        // the engine failed to start, an item would do nothing.
+        let mut builder = MenuItemBuilder::with_id(id, text).enabled(false);
         if let Some(keys) = accelerator {
             builder = builder.accelerator(keys);
         }
@@ -119,7 +127,7 @@ pub fn build(app: &AppHandle) -> tauri::Result<(tauri::menu::Menu<Wry>, MenuItem
     let select = item("select", "Select Transfers", None)?;
 
     let mut check = |id: &str, text: &str, accelerator: Option<&str>| {
-        let mut builder = CheckMenuItemBuilder::with_id(id, text);
+        let mut builder = CheckMenuItemBuilder::with_id(id, text).enabled(false);
         if let Some(keys) = accelerator {
             builder = builder.accelerator(keys);
         }
