@@ -72,6 +72,8 @@
   /* Regions */
   --sidebar-width: 232px;
   --inspector-width: 352px;
+  /* The inspector's head, and all of it when collapsed to one line. */
+  --inspector-head: 44px;
 
   /* Motion */
   --ease: cubic-bezier(0.2, 0.7, 0.2, 1);
@@ -82,8 +84,8 @@
   /* Workspace motion: presses, changes of state, panels and shared movement. */
   --m-press: 90ms;
   --m-change: 160ms;
-  --m-panel: 220ms;
-  --m-shared: 280ms;
+  --m-panel: 200ms;
+  --m-shared: 240ms;
   --m-exit: 120ms;
   --m-enter: cubic-bezier(0.2, 0.8, 0.2, 1);
   --m-standard: cubic-bezier(0.2, 0, 0, 1);
