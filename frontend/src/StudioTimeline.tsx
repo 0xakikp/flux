@@ -267,7 +267,7 @@ function Shortcuts({ source, rate }: { source: Source; rate: number }) {
         aria-controls={open ? id : undefined}
         onClick={() => setOpen(!open)}
       >
-        <Keyboard size={15} />
+        <Keyboard size={14} />
       </button>
       {open && (
         <div id={id} className="studio-keys-list" role="group" aria-label="Keyboard shortcuts">
