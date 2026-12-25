@@ -73,6 +73,7 @@ The engine listens on loopback only, answers only requests addressed to this mac
 
 ## Fixed in 3.0 development
 
+- Media Studio treated any refused `play()` as a codec the window cannot play and switched to FFmpeg's frames for good. Pressing Space and then a frame step while playback still waited for data (just after a seek) did it to an ordinary H.264 MP4. Now only `NotSupportedError` does; an interrupted play (`AbortError`) or one not yet allowed (`NotAllowedError`) leaves the player in place (`cannotPlay` in `studioModel.ts`, `studio-model.test.ts`; reproduced in headless Chrome before the fix, 2026-12-25).
 - A refused request showed Fastify's status name ("Not Found", "Bad Request") instead of the engine's sentence wherever the engine used its HTTP errors, for example "The engine no longer has this source open…". Both request helpers now read the sentence first (`refusal.ts`, `refusal.test.ts`).
 - The RSS routes answered before `rss.json` had been read at startup. The feed list looked empty for a moment, and a feed added then would have been saved over the file with only itself. Seen once, as a failure of `network-routing.test.mjs` under load. The routes now wait for the file to load, and no save runs before it.
 - In demonstration builds the amber "Demo data" badge reached 3.49:1 on Light's status bar. It now mixes a little text colour into the amber and passes 4.5:1; the contrast audit of 21 rendered states found no text under 4.5:1 (2026-12-25).

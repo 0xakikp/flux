@@ -19,6 +19,7 @@ import {
   trimOut,
   allowedFormats,
   canExport,
+  cannotPlay,
   channelsLabel,
   clipValid,
   codecName,
@@ -323,4 +324,15 @@ test('the ruler never lets labels meet or run off the end, and fills in minor ti
     for (let i = 1; i < minor.length; i++) assert.ok(((minor[i] - minor[i - 1]) / duration) * width >= 5.9);
   }
   assert.deepEqual(rulerTicks(2, 400, 72).minor.slice(0, 4), [0.05, 0.1, 0.15, 0.2]);
+});
+
+test('only a source the window cannot decode turns playback into frames', () => {
+  const refusal = (name: string) => Object.assign(new Error(name), { name });
+  assert.equal(cannotPlay(refusal('NotSupportedError')), true);
+  // A play() interrupted by a pause or frame step while it waited for data, or by a new source.
+  assert.equal(cannotPlay(refusal('AbortError')), false);
+  // Playback the window does not allow before a gesture: the source itself plays.
+  assert.equal(cannotPlay(refusal('NotAllowedError')), false);
+  assert.equal(cannotPlay(undefined), false);
+  assert.equal(cannotPlay('NotSupportedError'), false);
 });
