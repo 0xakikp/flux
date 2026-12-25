@@ -252,18 +252,18 @@ The biggest gaps, by the owner's own priorities:
 | Choose a source from Downloads | Verified | Browser (CSP check opened an engine-streamed video, ready state 4). |
 | Drop a file to import | Not verified | `onDrop` in `MediaStudio.tsx`. |
 | Video preview | Verified | Browser; not tried in the packaged app. |
-| Audio playback | Not verified | |
+| Audio playback | Verified | Browser: an AAC source plays through the Studio's audio element, with the canvas waveform as the timeline (`rc/studio/after/`). Not tried in the packaged app. |
 | Frame scrubbing | Verified | Engine frames (`media-studio.test.mjs`); range slider in the UI. |
-| Timeline | Verified | A ruler, a filmstrip from the engine's frames, the waveform, trim handles and a playhead (`StudioTimeline.tsx`, `studio-model.test.ts`; browser captures in `design/review/kelex-next/d/studio/` and `rc/consolidation/`). |
-| Waveform from real audio | Verified | The engine route `GET /convert/source/:id/waveform` (peak and RMS per bucket from one FFmpeg decode) is verified by `studio-media.test.mjs`, and Media Studio draws it under the filmstrip. |
-| Trim handles | Verified | Handles on the timeline that are the cutter's start and end, moved with the pointer or the arrow keys, plus Start here and End here. |
+| Timeline | Verified | A ruler, a filmstrip from the engine's frames, the waveform, trim handles and a playhead (`StudioTimeline.tsx`). The ruler's labels never meet or run past the end at any width, with minor ticks where there is room (`studio-model.test.ts`); the transport folds to icons under 640 px. There is no zoom. Browser captures at 900, 1280 and 1440 px in `design/review/kelex-next/rc/studio/after/`. |
+| Waveform from real audio | Verified | The engine route `GET /convert/source/:id/waveform` (peak and RMS per bucket from one FFmpeg decode) is verified by `studio-media.test.mjs`. Media Studio draws it on a canvas at the device pixel ratio from two cached layers, redrawn in an animation frame; no long tasks while dragging a handle or the split ([`PERFORMANCE_REPORT.md`](PERFORMANCE_REPORT.md)). |
+| Trim handles | Verified | Frame-accurate: trim points are boundaries of the source's frames at ffprobe's exact rate (hundredths for audio). I and O at the playhead, Start and End typed as seconds or m:ss, handles with 24 px targets that snap to the playhead, never cross and keep a 0.1 s minimum. Every preset's export is within one frame of a 90-frame trim at 30000/1001 (`studio-presets.test.mjs`, `studio-model.test.ts`; browser run in `rc/studio/work/`). |
 | Crop and reposition with aspect presets (9:16, square and others) | Verified | `media-studio.test.mjs` (reframe); drag and zoom in the UI. |
 | Resolution and quality settings | Not verified | `quality` and `resolution` in the export schema. |
 | Output size estimate | Missing | |
-| Export progress | Verified | Media Studio lists the engine's conversions with their FFmpeg progress and a Stop that ends FFmpeg and removes the partial output (`studio-media.test.mjs`); the export also runs as a transfer in Downloads. |
+| Export progress | Verified | FFmpeg's progress (`out_time` over the clip's length), the time taken and the bytes written, with Stop, which ends FFmpeg's process group and removes the partial file; a stopped, failed or interrupted export offers Retry (`studio-media.test.mjs`, `studio-presets.test.mjs`; browser recording `rc/studio/work/studio-trim-export-cancel.mp4`). The export also runs as a transfer in Downloads. |
 | Export history | Partial | Exports appear in Downloads, and Media Studio lists the engine's conversions with Show in Downloads and Open as source. |
 | Batch conversion | Missing | |
-| Reusable export presets | Partial | Media Studio offers presets that fit the source and tool, each a real format, quality and size (`studio-model.test.ts`). They are fixed; people cannot save their own. |
+| Reusable export presets | Partial | Media Studio offers presets that fit the source and tool, each a real format, quality and size. Each of the 11 is exported in `studio-presets.test.mjs` and checked with ffprobe: container, codecs, picture size, crop ratio and length. They are fixed; people cannot save their own. |
 | Video compression | Partial | Quality levels and resolution only. No compression to a target size. |
 | Audio extraction | Verified | `media-studio.test.mjs` audio exports. |
 | Video to GIF | Missing | |

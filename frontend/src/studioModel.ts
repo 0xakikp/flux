@@ -113,6 +113,87 @@ export function trimValue(seconds: number, duration: number) {
   return String(Math.max(0, Math.round(seconds * 100) / 100));
 }
 
+// Frame-accurate trim. A video steps and snaps by its own frame rate, as ffprobe reports it; a
+// source without one (audio, or a video that does not say) by hundredths of a second, the
+// precision of the timecode. Trim points are frame boundaries: the In point is the first frame
+// kept, the Out point the end of the last one, so the clip is (out − in) × rate frames long.
+/** Steps per second: the video's frame rate, or 100 when there is none. */
+export function stepRate(source?: Pick<Source, 'video' | 'fps'>) {
+  return source?.video && source.fps && source.fps > 0 ? source.fps : 100;
+}
+/** The frame (or hundredth) that is showing at `t`. */
+export function frameAt(t: number, rate: number) {
+  return Math.max(0, Math.floor(t * rate + 1e-6));
+}
+/** The last frame that starts inside the source. */
+export function lastFrame(duration: number, rate: number) {
+  return Math.max(0, Math.ceil(duration * rate - 1e-6) - 1);
+}
+/**
+ * Where to seek to show frame `k`: just after its start, so the player never lands on the
+ * boundary and shows the frame before it.
+ */
+export function frameSeek(k: number, rate: number) {
+  return k / rate + Math.min(0.001, 0.25 / rate);
+}
+/** The playhead moved by whole frames (or by seconds, landing on the frame showing then). */
+export function stepFrom(t: number, rate: number, duration: number, frames = 0, seconds = 0) {
+  const k = seconds ? frameAt(t + seconds, rate) : frameAt(t, rate) + frames;
+  return frameSeek(Math.max(0, Math.min(lastFrame(duration, rate), k)), rate);
+}
+/** The shortest clip the trim allows: a tenth of a second, in whole frames, and never more than the source. */
+export function minClip(rate: number, duration: number) {
+  return Math.min(duration, Math.max(1, Math.ceil(0.1 * rate - 1e-9)) / rate);
+}
+/**
+ * A boundary as the trim fields hold it: milliseconds rounded down, so the engine's cut never
+ * starts after the frame it should keep; the exact duration at the end.
+ */
+export function boundaryValue(t: number, duration: number) {
+  if (t >= duration - 1e-6) return String(duration);
+  return String(Math.max(0, Math.floor(t * 1000 + 1e-6) / 1000));
+}
+export type Trim = { start: number; end: number };
+/** A new In point at boundary `t` (seconds), kept before the Out point by at least minClip. */
+export function trimIn(t: number, trim: Trim, rate: number, duration: number) {
+  const b = Math.round(t * rate) / rate;
+  return Math.max(0, Math.min(b, trim.end - minClip(rate, duration) + 1e-9));
+}
+/** A new Out point at boundary `t`, kept after the In point by at least minClip. */
+export function trimOut(t: number, trim: Trim, rate: number, duration: number) {
+  const b = t >= duration - 0.5 / rate ? duration : Math.round(t * rate) / rate;
+  return Math.min(duration, Math.max(b, trim.start + minClip(rate, duration) - 1e-9));
+}
+/** I: the frame showing becomes the first one kept. */
+export const inAtPlayhead = (at: number, trim: Trim, rate: number, duration: number) =>
+  trimIn(frameAt(at, rate) / rate, trim, rate, duration);
+/** O: the frame showing becomes the last one kept. */
+export const outAtPlayhead = (at: number, trim: Trim, rate: number, duration: number) =>
+  trimOut((frameAt(at, rate) + 1) / rate, trim, rate, duration);
+/** Where End goes: the last frame inside the trim. */
+export function lastKept(trim: Trim, rate: number) {
+  return frameSeek(Math.max(Math.round(trim.start * rate), Math.ceil(trim.end * rate - 1e-6) - 1), rate);
+}
+/** Where Home goes: the first frame kept. */
+export const firstKept = (trim: Trim, rate: number) => frameSeek(Math.round(trim.start * rate), rate);
+/** The modifier key's name in shortcut hints: ⌘ on a Mac, Ctrl elsewhere. */
+export const modKey = (platform: string) => (/^(Mac|iPhone|iPad)/.test(platform) ? '⌘' : 'Ctrl+');
+/** Frames between two boundaries. */
+export function framesBetween(start: number, end: number, rate: number) {
+  return Math.max(0, Math.round((end - start) * rate));
+}
+/**
+ * A time typed into a trim field: seconds ("83.5"), minutes and seconds ("1:23.5") or hours too
+ * ("1:02:03.25"); a comma works as the decimal mark. Null when it is not a time.
+ */
+export function parseTime(text: string): number | null {
+  const parts = text.trim().replace(',', '.').split(':');
+  if (parts.length > 3 || parts.some((p) => !/^\d*\.?\d*$/.test(p) || p === '' || p === '.')) return null;
+  if (parts.slice(0, -1).some((p) => p.includes('.'))) return null;
+  const value = parts.reduce((total, p) => total * 60 + Number(p), 0);
+  return Number.isFinite(value) ? value : null;
+}
+
 // Output size (D). Steps are the short side, so a vertical 1080 is 1080 × 1920.
 export const scaleSteps = [2160, 1440, 1080, 720, 480, 360];
 /** Sizes smaller than the output; FLUX never offers to upscale. */
@@ -339,17 +420,46 @@ export function resample(values: readonly number[], count: number, mode: 'max' |
   }
   return out;
 }
-const steps = [0.1, 0.2, 0.5, 1, 2, 5, 10, 15, 30, 60, 120, 300, 600, 900, 1800, 3600, 7200];
+const steps = [0.01, 0.02, 0.05, 0.1, 0.2, 0.5, 1, 2, 5, 10, 15, 30, 60, 120, 300, 600, 900, 1800, 3600, 7200, 14400, 28800];
 /** The smallest round interval that keeps ruler labels at least `gap` pixels apart. */
 export function rulerStep(duration: number, width: number, gap = 72) {
   if (duration <= 0 || width <= 0) return 1;
   return steps.find((step) => (step / duration) * width >= gap) ?? steps[steps.length - 1];
 }
+/** A ruler label: the time, with tenths or hundredths when the step needs them. */
+export function rulerLabel(t: number, step: number) {
+  const hundredths = Math.round(t * 100);
+  const whole = time(Math.floor(hundredths / 100));
+  if (step >= 1) return whole;
+  const fraction = String(hundredths % 100).padStart(2, '0');
+  return whole + '.' + (step < 0.1 ? fraction : fraction[0]);
+}
+/** Ruler labels are 11 px Geist Mono, 7 px from their tick: this many pixels wide. */
+export const labelWidth = (label: string) => 7 + label.length * 6.7;
+/**
+ * The ruler for a width: labelled ticks at a round step whose labels never meet, minor ticks
+ * between them where there is room (6 px or more apart), and no label that would run past the
+ * end of the track.
+ */
 export function rulerTicks(duration: number, width: number, gap = 72) {
   const step = rulerStep(duration, width, gap);
   const ticks: number[] = [];
   for (let t = 0; t <= duration + 1e-9; t = Math.round((t + step) * 1000) / 1000) ticks.push(t);
-  return { step, ticks };
+  const px = (t: number) => (duration > 0 ? (t / duration) * width : 0);
+  const labelled = ticks.map((t) => px(t) + labelWidth(rulerLabel(t, step)) <= width + 0.5);
+  // Minor ticks: the largest count of round parts of the step that keeps them 6 px apart.
+  let minor: number[] = [];
+  const divisions = [10, 6, 5, 4, 3, 2].find((n) => {
+    const part = step / n;
+    return steps.some((s) => Math.abs(s - part) < 1e-9) && px(part) >= 6;
+  });
+  if (divisions) {
+    const part = step / divisions;
+    for (let i = 1, t = part; t < duration - 1e-9; i++, t = Math.round(i * part * 1000) / 1000)
+      if (i % divisions) minor.push(t);
+  }
+  if (minor.length > 4000) minor = [];
+  return { step, ticks, labelled, minor };
 }
 /** Where to take `count` evenly spread thumbnails: the middle of each slot, inside the file. */
 export function thumbTimes(count: number, duration: number) {
