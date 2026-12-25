@@ -1,9 +1,132 @@
 # FLUX Capture verification
 
-The browser extension was checked twice on 2026-12-24, both times loaded in a real Chrome, connected to a FLUX engine and driven through every flow it offers:
+The browser extension was checked three times, each time loaded in a real Chrome, connected to a FLUX engine and driven through every flow it offers:
 
-- the **Direction D redesign** of the popup and review window, recorded first below;
-- the **first pass**, on the design before it. That record is kept as it was, under [First pass](#first-pass-before-the-redesign).
+- the **pairing stepper and refusals** on 2026-12-25, recorded first below, with FLUX's side of pairing;
+- the **Direction D redesign** of the popup and review window on 2026-12-24;
+- the **first pass** on 2026-12-24, on the design before it. That record is kept as it was, under [First pass](#first-pass-before-the-redesign).
+
+## Pairing stepper and refusals (2026-12-25)
+
+The third check, on `worktree-agent-a8a61da536debe3ab` (from `feat/kelex-next` at `20297cc`), after the connect flow was rebuilt on both sides and the engine's refusals were given a place in the popup. Everything else in the extension is as in the Direction D redesign below, and its checks were run again.
+
+### What changed
+
+- **One stepper on both sides.** The popup's connect view and FLUX's "Set up browser capture" dialog show the same three steps.
+  - In the popup: open FLUX, choose Connect to FLUX, compare the code and allow it.
+  - In FLUX: the extensions page with Developer mode, Load unpacked (with Show extension folder in the desktop app), then connect.
+  - Each step reads as done (a green check), current (ink), waiting, or failed (a coral ring). The steps follow the engine: FLUX found, request sent, request pending, allowed, denied or expired.
+- **The code sits in the last step**, under "Code to compare", with "Expires in m:ss" counted down from the engine's `expiresAt`. A denied or expired code is struck through ("Not allowed in FLUX", "Expired") and Try again asks for a new one. While the request is being made, the button reads "Connecting…" and is disabled.
+- **FLUX's side is live.** The setup dialog's third step waits for the extension's request, then shows its code, countdown, origin, and Allow and Deny in place. Once allowed it names the browser as connected. "Connect a browser?" opens on its own when the dialog is closed, with focus on Allow. An expired request offers Dismiss, which takes focus. Connected browsers are listed with Disconnect in the dialog and in Settings › Browser.
+- **Refusals stay on screen.** When FLUX declines a link in its own words, the popup shows them in a notice until dismissed: "FLUX did not add this torrent", "FLUX did not add this link" or "Some links were not added". This replaces a toast that disappeared after a few seconds. A torrent under the Tor default is one such refusal. The context menu's notification is titled "FLUX did not add this" and carries the same words. The extension offers no way round a refusal and no direct-connection choice: a route is chosen in FLUX only. The notice is used for any 4xx answer the engine gives with a message (401 still means pair again). This branch's engine answers such a torrent with 400; the 409 that `RouteRefusal` gets on other routes is handled the same way.
+- **Light coral is `#c4372f`**, the app's value (it was `#d4443f`).
+
+Pairing itself is unchanged: the token, its capture scope, the engine proof, the origin check and the two-minute expiry are the engine's. No permission, dependency or build step was added. The tracked extension files went from 234,456 to 239,564 bytes (22 files). Without fonts and icons they went from 104,523 to 109,631 bytes, an increase of 5,108 bytes.
+
+### Environment
+
+| | |
+|---|---|
+| Browser | Google Chrome 159.0.8154.113, `--headless=new`, a new throwaway profile in a scratch folder, deleted afterwards |
+| Engine | This branch's `backend/dist` on 3721 and then 3722 (for the reconnection check), `FLUX_ISOLATED=1`, `HOME` and `DOWNLOAD_DIR` in the scratch folder. Its "Data folders" log line named only scratch paths |
+| Sources | The fixture site on 3723 (`127.0.0.1` and `localhost`), with the media and HLS streams of the redesign check |
+| Interface | For FLUX's side of pairing: the interface from Vite on 5721 against a scratch engine on 3721, in headless Chrome with its own scratch profile, Obsidian and Light |
+
+The harness is a copy of the redesign check's `verify.mjs` with the ports moved and four steps added: the connecting state, the Tor-default refusal, contrast and the stepper's states. The refusal check turns the Tor default on in the scratch engine before it sends any magnet and turns it off again afterwards. The magnet names a made-up hash, so nothing could connect. `torDefault` was never `false` while a magnet was sent, and no direct choice was sent from the browser.
+
+### Results
+
+55 checks: 54 verified, 1 partial.
+
+| Area | Check | Result |
+|---|---|---|
+| Branding | Manifest name, action title, permissions unchanged | Verified |
+| Branding | Context menu titles | Verified |
+| Branding | chrome://extensions entry | Verified |
+| Connection recovery | Engine offline: notice, backoff and countdown | Verified |
+| Connection recovery | Retry now looks for FLUX at once | Verified |
+| States | Offline, this tab | Verified |
+| States | Offline, transfers | Verified |
+| Isolation | Engine data folders are scratch only | Verified |
+| Pairing | Not paired: connect view with the stepper (FLUX found, so step 1 is done) | Verified |
+| Pairing | Connecting: the button waits, step 2 is current | Verified |
+| Pairing | Code matches FLUX, expiry counts down from the engine's time | Verified |
+| Pairing | Denied in FLUX | Verified |
+| Pairing | Approving in FLUX connects the popup | Verified |
+| Media detection | No media detected on this page | Verified |
+| States | Settings, connected | Verified |
+| Link capture | Paste a link in the popup | Verified |
+| Link capture | Context menu "Download with FLUX" on a link | Verified |
+| Batch capture | Context menu on a selection with two links | Verified |
+| Batch capture | Paste several links into the popup | Verified |
+| Transfer status | Header rate and row figures equal the engine's readings | Verified |
+| Transfer status | Grouped transfers (lifecycle groups) | Verified |
+| Transfer status | Header sparkline from the engine's total rate | Verified |
+| Transfer status | Rows: in motion, attention, finished | Verified |
+| Transfer status | Pause and Resume from the popup | Verified |
+| Errors | A failed transfer reads as a diagnosis, with the engine message kept and Retry | Verified |
+| Media detection | Video, audio and two HLS streams on a page | Verified |
+| Media detection | Media found | Verified |
+| Download review | Review of a detected file | Verified |
+| Download review | Add download from the review window | Verified |
+| Errors | Review of a source that cannot be read | Verified |
+| Download review | Reading a source: no choices until FLUX answers | Verified |
+| Download review | Cancel closes the review window without adding | Verified |
+| Download review | HLS stream inspected by yt-dlp, a version chosen, added | Verified |
+| Recording | Capture flow recording | Verified |
+| Media detection | Player button over a video | Verified |
+| Link capture | Capture file links: an ordinary click on a .zip link | Verified |
+| Link capture | Capture file links: <a download> link | Verified |
+| Link capture | Non-file links are left to the browser | Verified |
+| Link capture | Engine unavailable: the click falls back to the browser | Verified |
+| Connection recovery | The engine returns (on 3722): the popup reconnects on its next try | Verified |
+| Pairing | Disconnected in FLUX: the extension asks to connect again | Verified |
+| Cookie consent | Share site session off: no cookies leave the browser | Verified |
+| Cookie consent | Turning on Share site session requests the optional cookies permission | **Partial** |
+| Cookie consent | With consent: only the link's own host's cookie | Verified |
+| Cookie consent | Turning it off stops sharing and gives the permission back | Verified |
+| Themes | Appearance choice: System, Dark, Light | Verified |
+| Site access | Site access "On click": FLUX still reachable, page detection waits for access | Verified |
+| Tor default | A magnet from the popup under the Tor default: the engine refuses, the popup shows its words | Verified |
+| Tor default | Dismiss clears the notice | Verified |
+| Tor default | Context menu on a magnet under the Tor default: the notification carries the engine's message | Verified |
+| Themes | Light coral is the app's #c4372f; text reaches 4.5:1 on the popup's surfaces in both themes | Verified |
+| Pairing | An unanswered request expires | Verified |
+| Isolation | Hosts contacted | Verified |
+| Identity | Fonts come from the package only | Verified |
+| Identity | Every captured state: 11 px minimum, named controls, Geist, the theme's canvas | Verified |
+
+FLUX's side of pairing, against the scratch engine (`pairing.mjs`, in both themes):
+
+| Check | Result |
+|---|---|
+| Setup dialog before a request: steps current, waiting, waiting; "Open FLUX Capture and choose Connect to FLUX…" | Verified |
+| A request arrives: steps done, done, current; the code equals the engine's; "Expires in 1:59"; no second dialog over the setup dialog | Verified |
+| Allow: steps done, done, done; "FLUX Capture (Chrome) is connected"; the browser listed | Verified |
+| "Connect a browser?" with the setup dialog closed: name, code, "Expires in 1:59", focus on Allow | Verified |
+| Deny: the engine reports the request `denied` | Verified |
+| Disconnect: the list is empty ("None yet. Choose Connect to FLUX in the extension.") | Verified |
+| Expiry: "Expired", the code struck through, Dismiss closes the dialog | Verified |
+| Expiry: focus moves to Dismiss when the request expires | Not verified yet |
+
+Contrast was measured in the popup itself as WCAG ratios of `--coral` on each surface (`contrast.json`). Light `#c4372f`: canvas 5.34, chrome 4.94, surface 4.86, hover 4.57. Dark `#f2766b`: 7.58, 7.18, 6.91, 6.51.
+
+### Not verified, and why
+
+As in the redesign check (below), and:
+
+- **A direct choice from a paired browser.** The extension cannot make one. The engine's refusal of `useTor: false` from a paired browser ("…can be chosen only in FLUX itself") is not in this branch's engine. It should be checked again after a merge. To avoid starting a real torrent, no magnet was sent with `useTor: false`.
+- **The Connecting state as it happens.** It lasts only as long as one local request. It was captured by rendering that state of the popup, with the button and step 2 checked.
+- **Disconnect in Settings › Browser.** It uses the same list as the setup dialog, where Disconnect was checked.
+
+### Evidence
+
+All in `design/review/kelex-next/rc/extension/`, which git ignores:
+
+- every state of the redesign check, plus `connecting`, `torrent-refused` and the stepper's states, each as `-dark` and `-light`;
+- `desktop/`: `setup-waiting`, `setup-request`, `setup-connected` and `pair-prompt` (each also `-light`), and `pair-expired`;
+- the recordings (`capture-flow.mp4`, `pairing.mp4`, `transfers-pause-resume.mp4`, `reconnect.mp4`);
+- `results.json`, `contrast.json`, `requests-extension.jsonl` and `request-hosts.json`.
 
 ## Direction D redesign
 
