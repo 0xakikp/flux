@@ -155,6 +155,12 @@ export async function convertRoutes(app: FastifyInstance) {
       }
     },
   );
+  // Whether the engine still has a source open, and what it is: the Studio asks after the engine
+  // reconnects, and opens the source again if a restart forgot it.
+  app.get<{ Params: { id: string } }>('/source/:id', async (req) => {
+    const s = get(req.params.id);
+    return { id: s.id, ...s.info };
+  });
   app.delete<{ Params: { id: string } }>('/source/:id', async (req) => {
     const s = get(req.params.id);
     s.released = true;
