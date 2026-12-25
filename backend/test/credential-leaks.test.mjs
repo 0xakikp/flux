@@ -11,6 +11,7 @@ import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import http from 'node:http';
 import { execFileSync } from 'node:child_process';
+import { readFileSync } from 'node:fs';
 import { chmod, mkdir, readdir, readFile, stat, utimes, writeFile } from 'node:fs/promises';
 import { join } from 'node:path';
 import { setTimeout as delay } from 'node:timers/promises';
@@ -286,9 +287,17 @@ function watchTools(root) {
     });
     for (const pid of below) {
       try {
-        const args = execFileSync('ps', ['-ww', '-o', 'args=', '-p', String(pid)], { encoding: 'utf8' }).trim();
-        const withEnv = execFileSync('ps', ['-E', '-ww', '-o', 'args=', '-p', String(pid)], { encoding: 'utf8' }).trim();
-        if (args) seen.set(pid + ' ' + args, { pid, args, env: withEnv.slice(args.length) });
+        let args;
+        let env;
+        if (process.platform === 'linux') {
+          // procps has no -E; Linux shows the same thing in /proc to the same account.
+          args = readFileSync(`/proc/${pid}/cmdline`, 'utf8').split('\0').filter(Boolean).join(' ');
+          env = ' ' + readFileSync(`/proc/${pid}/environ`, 'utf8').split('\0').filter(Boolean).join(' ');
+        } else {
+          args = execFileSync('ps', ['-ww', '-o', 'args=', '-p', String(pid)], { encoding: 'utf8' }).trim();
+          env = execFileSync('ps', ['-E', '-ww', '-o', 'args=', '-p', String(pid)], { encoding: 'utf8' }).trim().slice(args.length);
+        }
+        if (args) seen.set(pid + ' ' + args, { pid, args, env });
       } catch {
         /* ended between the two reads */
       }

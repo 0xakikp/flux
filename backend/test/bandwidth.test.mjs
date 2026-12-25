@@ -615,7 +615,9 @@ test('transfers through the gate still refuse an untrusted certificate', async (
   const failed = await until(async () => (await call('/downloads/' + job.id)).body, (j) => j.status === 'error', 'Expected a certificate failure');
   assert.match(failed.error, /certificate|ssl/i);
   const logs = (await call('/downloads/' + job.id + '/logs')).body.logs.join('\n');
-  assert.match(logs, /SSL\/TLS handshake failure: self-signed certificate/, 'aria2 refused it');
+  // aria2 built with OpenSSL (Homebrew) says "self-signed certificate"; with GnuTLS (Debian,
+  // Ubuntu) "not signed by known authorities". Either way it refused the certificate.
+  assert.match(logs, /SSL\/TLS handshake failure: +(self-signed certificate|`not signed by known authorities)/, 'aria2 refused it');
   assert.match(logs, /curl: \(60\)/, 'then curl refused it');
   assert.ok(connections >= 2, 'both tools reached the source: ' + connections);
 });
