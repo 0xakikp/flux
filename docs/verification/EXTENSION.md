@@ -8,7 +8,7 @@ The browser extension was checked three times, each time loaded in a real Chrome
 
 ## Pairing stepper and refusals (2026-12-25)
 
-The third check, on `worktree-agent-a8a61da536debe3ab` (from `feat/kelex-next` at `20297cc`), after the connect flow was rebuilt on both sides and the engine's refusals were given a place in the popup. Everything else in the extension is as in the Direction D redesign below, and its checks were run again.
+The third check came after the connect flow was rebuilt on both sides and the popup was given a place for the engine's refusals. It ran on the extension branch (from `feat/kelex-next` at `20297cc`), and again with the same results after `feat/kelex-next` at `092bd54` had been merged into it, which brought the per-transfer direct choice for torrents into the engine. Everything else in the extension is as in the Direction D redesign below, and its checks were run again.
 
 ### What changed
 
@@ -107,7 +107,7 @@ FLUX's side of pairing, against the scratch engine (`pairing.mjs`, in both theme
 | Deny: the engine reports the request `denied` | Verified |
 | Disconnect: the list is empty ("None yet. Choose Connect to FLUX in the extension.") | Verified |
 | Expiry: "Expired", the code struck through, Dismiss closes the dialog | Verified |
-| Expiry: focus moves to Dismiss when the request expires | Not verified yet |
+| Expiry: focus moves to Dismiss when the request expires | Verified |
 
 Contrast was measured in the popup itself as WCAG ratios of `--coral` on each surface (`contrast.json`). Light `#c4372f`: canvas 5.34, chrome 4.94, surface 4.86, hover 4.57. Dark `#f2766b`: 7.58, 7.18, 6.91, 6.51.
 
@@ -115,7 +115,7 @@ Contrast was measured in the popup itself as WCAG ratios of `--coral` on each su
 
 As in the redesign check (below), and:
 
-- **A direct choice from a paired browser.** The extension cannot make one. The engine's refusal of `useTor: false` from a paired browser ("…can be chosen only in FLUX itself") is not in this branch's engine. It should be checked again after a merge. To avoid starting a real torrent, no magnet was sent with `useTor: false`.
+- **A direct choice from a paired browser.** The extension cannot make one. The engine refuses `useTor: false` from a paired browser with 403 ("…can be chosen only in FLUX itself"); `torrent-direct.test.mjs` covers that. The harness did not send one, so that no torrent could start.
 - **The Connecting state as it happens.** It lasts only as long as one local request. It was captured by rendering that state of the popup, with the button and step 2 checked.
 - **Disconnect in Settings › Browser.** It uses the same list as the setup dialog, where Disconnect was checked.
 
