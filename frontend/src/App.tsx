@@ -44,8 +44,8 @@ import { AddDownload, Integration, RemoveTransfers, TorrentLimits } from './Dial
 import { SettingsPage } from './SettingsPage';
 import type { SettingsSection } from './settingsModel';
 import { TransferMenu, type MenuAction } from './TransferMenu';
-import { actionFacts, actionIcons, jobActions, platform } from './transferActions';
-import { actionEnabled, actionLabel, actionShortcut, hasLink, transferActions, type ActionId } from './actionModel';
+import { actionIcons, jobActions, jobChoices, platform } from './transferActions';
+import { actionLabel, type Choice } from './actionModel';
 import ActivityCards from './Activity';
 import QueueTable, { SortButton } from './QueueTable';
 import { comparator, defaultSort, menuSorts, parseSort, sameSort, sortName, sortValue, type Sort } from './sortModel';
@@ -78,7 +78,7 @@ import { QueueRow, type RowEvents } from './QueueRow';
 import { useVirtualRows } from './virtualRows';
 import { useAnnouncements } from './announce';
 import { CommandPalette } from './CommandPalette';
-import { buildCommands, findTransfers, queueActions, type CommandContext } from './commands';
+import { buildCommands, queueActions, type CommandContext } from './commands';
 import { useNativeMenu } from './nativeMenu';
 import { droppedLinks, isTorrentFile, offersCapture } from './capture';
 import './App.css';
@@ -519,102 +519,78 @@ function App() {
       notify('Clipboard access was denied.');
     }
   }
-  const menuJob = jobs.find((j) => j.id === menu?.id);
-  const menuActions: MenuAction[] = [];
-  if (menuJob) {
-    const targets = selection.ids?.has(menuJob.id) && selected.length > 1 ? selected : [menuJob];
-    const single = targets.length === 1;
-    // The transfer's own actions (actionModel.ts), in their order and groups, then what only the
-    // menu offers, each beside the group it belongs to.
-    const own = single ? transferActions(actionFacts(menuJob), platform) : [];
-    const item = (id: ActionId, run: () => void, extra: Partial<MenuAction> = {}): MenuAction => ({
-      label: actionLabel(id, platform),
-      icon: actionIcons[id],
-      shortcut: single ? actionShortcut(id, platform) : undefined,
-      disabled: !actionEnabled(id, menuJob),
-      danger: id === 'remove',
-      run,
-      ...extra,
-    });
-    const groups: MenuAction[][] = [[], [], [], [], []];
-    if (single) {
-      for (const verb of ['pause', 'resume', 'retry'] as const)
-        if (own.includes(verb))
-          groups[0].push(
-            item(verb, () => {
-              showJob(menuJob.id);
-              void action(menuJob.id, verb);
-            }),
-          );
-      if (menuJob.status === 'queued')
-        groups[0].push({
-          label: 'Download next',
-          run: () => void action(menuJob.id, 'prioritize', 'POST', 'Moved to the front of the queue.'),
-        });
-      if (own.includes('open')) groups[0].push(item('open', () => openJob(menuJob)));
-      if (own.includes('reveal'))
-        groups[0].push(item('reveal', () => void reveal(menuJob.outputPath).catch((e) => notify(String(e)))));
-      if (own.includes('copy-link')) groups[1].push(item('copy-link', () => void copyLinks([menuJob.url])));
-      if (menuJob.outputPath && menuJob.status === 'completed')
-        groups[1].push({ label: 'Copy file path', run: () => void copyText(menuJob.outputPath!, 'File path copied.') });
-      if (menuJob.error) groups[1].push({ label: 'Copy error', run: () => void copyText(menuJob.error!, 'Error copied.') });
-      groups[1].push({
-        label: 'Copy activity log',
-        run: async () => {
+  // The transfer's actions: one set of rules (actionModel.ts) for its row menu, FLUX Command's
+  // Selection group, the rows and the inspector; the menu and Command run them here.
+  function runChoice(job: Job, choice: Choice<Job>) {
+    const { targets } = choice;
+    switch (choice.id) {
+      case 'open':
+        return openJob(job);
+      case 'reveal':
+        return void reveal(job.outputPath).catch((e) => notify(String(e)));
+      case 'activity':
+      case 'details': {
+        const tab = choice.id === 'activity' ? 'Activity' : 'Details';
+        showJob(job.id, tab);
+        // A one-line inspector has no room for the section: it opens to the side again.
+        if (dock === 'collapsed') setDock('right');
+        requestAnimationFrame(() =>
+          document.getElementById('inspector-' + tab.toLowerCase())?.scrollIntoView({ block: 'nearest' }),
+        );
+        return;
+      }
+      case 'review':
+        setReviewSource(job);
+        return setModal('add');
+      case 'studio':
+        return openStudio(job);
+      case 'limits':
+        return setLimitJob(job);
+      case 'again':
+        return void downloadAgain(job).then(showAdded, (err) => notify((err as Error).message));
+      case 'next':
+        return void action(job.id, 'prioritize', 'POST', 'Moved to the front of the queue.');
+      case 'pause':
+      case 'resume':
+      case 'retry':
+        if (choice.bulk) return void batch(choice.id, targets);
+        showJob(job.id);
+        return void action(job.id, choice.id);
+      case 'copy-link':
+        return void copyLinks(targets.map((j) => j.url));
+      case 'copy-path':
+        return void copyText(job.outputPath!, 'File path copied.');
+      case 'copy-error':
+        return void copyText(job.error!, 'Error copied.');
+      case 'copy-log':
+        return void (async () => {
           try {
-            const { logs } = await request<{ logs: string[] }>(jobPath(menuJob.id, 'logs'));
+            const { logs } = await request<{ logs: string[] }>(jobPath(job.id, 'logs'));
             if (logs.length) await copyText(logs.join('\n'), 'Activity log copied.');
             else notify('No activity recorded in this session.');
           } catch (err) {
             notify((err as Error).message);
           }
-        },
-      });
-      if (own.includes('again'))
-        groups[2].push(
-          item('again', () => void downloadAgain(menuJob).then(showAdded, (err) => notify((err as Error).message))),
-        );
-      if (['http', 'youtube'].includes(menuJob.type))
-        groups[2].push({
-          label: menuJob.type === 'youtube' ? 'Choose quality…' : 'Review download…',
-          run: () => {
-            setReviewSource(menuJob);
-            setModal('add');
-          },
-        });
-      if (own.includes('studio')) groups[2].push(item('studio', () => openStudio(menuJob)));
-      if (menuJob.type === 'torrent' || menuJob.type === 'magnet')
-        groups[2].push({ label: 'Torrent limits…', run: () => setLimitJob(menuJob) });
-      for (const tab of ['Activity', 'Details'] as const)
-        groups[3].push({
-          label: 'Show ' + tab.toLowerCase(),
-          run: () => {
-            showJob(menuJob.id, tab);
-            // A one-line inspector has no room for the section: it opens to the side again.
-            if (dock === 'collapsed') setDock('right');
-            requestAnimationFrame(() =>
-              document.getElementById('inspector-' + tab.toLowerCase())?.scrollIntoView({ block: 'nearest' }),
-            );
-          },
-        });
-      groups[4].push(item('remove', () => setDeletion([menuJob])));
-    } else {
-      for (const verb of ['pause', 'resume', 'retry'] as const) {
-        const eligible = targets.filter((j) => transferAction(j) === verb);
-        if (eligible.length)
-          groups[0].push(item(verb, () => void batch(verb, eligible), { label: actionLabel(verb, platform) + ' (' + eligible.length + ')', disabled: batchBusy }));
-      }
-      const linked = targets.filter((j) => hasLink(j.url));
-      if (linked.length)
-        groups[1].push(item('copy-link', () => void copyLinks(linked.map((j) => j.url)), { label: 'Copy links (' + linked.length + ')' }));
-      const removable = targets.filter((j) => actionEnabled('remove', j));
-      groups[4].push(item('remove', () => setDeletion(removable), { label: 'Remove selected…', disabled: !removable.length }));
-    }
-    for (const group of groups.filter((g) => g.length)) {
-      if (menuActions.length) group[0].divider = true;
-      menuActions.push(...group);
+        })();
+      case 'remove':
+        return setDeletion(targets);
     }
   }
+  /** The selection a transfer belongs to: every selected transfer when it is one of several. */
+  const choiceTargets = (job: Job) => (selection.ids?.has(job.id) && selected.length > 1 ? selected : [job]);
+  const menuJob = jobs.find((j) => j.id === menu?.id);
+  const menuActions: MenuAction[] = (menuJob ? jobChoices(menuJob, choiceTargets(menuJob), batchBusy) : []).map(
+    (choice, i, all) => ({
+      label: choice.label,
+      icon: choice.id in actionIcons ? actionIcons[choice.id as keyof typeof actionIcons] : undefined,
+      shortcut: choice.shortcut,
+      disabled: !choice.enabled,
+      danger: choice.danger,
+      // A rule between the menu's groups.
+      divider: i > 0 && all[i - 1].group !== choice.group,
+      run: () => runChoice(menuJob!, choice),
+    }),
+  );
   const queueShortcut = useEffectEvent((event: KeyboardEvent) => {
     if (!downloadsShown || menu || event.defaultPrevented || document.querySelector('dialog[open]')) return;
     if (filters && event.key === 'Escape') return;
@@ -826,6 +802,13 @@ function App() {
 
   /** What FLUX Command and the menu bar act through: the same functions as the toolbar. */
   function commandContext(): CommandContext {
+    // FLUX Command's Selection: the selected transfers, else the one picked or shown in the inspector.
+    const chosen = selection.selecting && selected.length ? selected : null;
+    const current = chosen
+      ? (chosen.find((j) => j.id === detailJob?.id) ?? chosen[0])
+      : detail || inspecting
+        ? detailJob
+        : undefined;
     return {
       jobs,
       workspace,
@@ -835,12 +818,24 @@ function App() {
       viewCounts: Object.fromEntries(
         navigation.map((name) => [name, jobs.filter((j) => matchesView(j, name)).length]),
       ),
-      canReveal: isTauri,
+      desktop: isTauri,
+      current,
+      targets: current ? choiceTargets(current) : [],
+      sidebar: sideMode,
+      settings: { section: settingsSection, setSection: setSettingsSection, config, setConfig, tor, theme, setTheme, layout, change, open: setModal },
       newDownload: () => setModal('add'),
+      addLinks: (links) => {
+        setDropped({ links });
+        setModal('add');
+      },
       open: (dialog) => setModal(dialog),
       openSettings,
       goDownloads: () => setWorkspace('Downloads'),
-      goStudio: () => openStudio(),
+      goStudio: (job) => openStudio(job),
+      shortLink: () => {
+        setShortLink(true);
+        setModal('add');
+      },
       focusSearch: () => {
         setWorkspace('Downloads');
         requestAnimationFrame(() => search.current?.focus());
@@ -851,6 +846,11 @@ function App() {
       },
       setTheme,
       change,
+      toggleSidebar: toggleSide,
+      hideSidebar: () => {
+        setSideHidden(true);
+        requestAnimationFrame(() => sideToggle.current?.focus());
+      },
       pauseAll: () => void action(null, 'pause-all', 'POST', 'Queue paused.'),
       resumeAll: () => void action(null, 'resume-all', 'POST', 'Paused downloads resumed.'),
       retry: (targets) => void batch('retry', targets),
@@ -863,7 +863,9 @@ function App() {
         setRevealId(job.id);
       },
       act: (job, verb) => void action(job.id, verb),
+      openFile: openJob,
       reveal: (job) => void reveal(job.outputPath).catch((err) => notify(String(err))),
+      runChoice,
     };
   }
   // The macOS menu bar: its items are FLUX Command entries, plus Open, Show in Finder,
@@ -906,7 +908,7 @@ function App() {
       else if (id === 'open' && detailJob) openJob(detailJob);
       else if (id === 'reveal' && detailJob?.outputPath)
         void reveal(detailJob.outputPath).catch((err) => notify(String(err)));
-      else buildCommands(commandContext()).find((command) => command.id === id)?.run();
+      else buildCommands(commandContext()).find((command) => command.id === id)?.run?.();
     },
   );
   const emptyState = (
@@ -1513,14 +1515,10 @@ function App() {
         />
       )}
       {limitJob && <TorrentLimits job={limitJob} close={() => setLimitJob(null)} notify={notify} />}
-      {modal === 'extension' && <Integration close={() => setModal(null)} />}
+      {modal === 'extension' && <Integration close={() => setModal(null)} notify={notify} />}
       {modal === 'about' && <AboutDialog close={() => setModal(null)} />}
       {palette && (
-        <CommandPalette
-          commands={buildCommands(commandContext())}
-          find={(query) => findTransfers(commandContext(), query)}
-          close={() => setPalette(false)}
-        />
+        <CommandPalette ctx={commandContext()} close={() => setPalette(false)} />
       )}
       <PairingPrompt notify={notify} />
       <footer className="statusbar" aria-label="Status bar">

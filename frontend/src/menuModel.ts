@@ -13,6 +13,22 @@ export const menuItems = [
   'density-compact', 'density-balanced', 'density-relaxed',
 ];
 
+/**
+ * The menu bar's keyboard shortcuts (the accelerators in menu.rs), by item id. FLUX Command shows
+ * them beside its entries (commandModel.ts); test/command-model.test.ts keeps the lists equal.
+ */
+export const menuAccelerators: Record<string, string> = {
+  settings: 'CmdOrCtrl+,',
+  new: 'CmdOrCtrl+N',
+  open: 'CmdOrCtrl+O',
+  reveal: 'Alt+CmdOrCtrl+R',
+  'select-all': 'CmdOrCtrl+A',
+  search: 'CmdOrCtrl+F',
+  command: 'CmdOrCtrl+K',
+  'go-downloads': 'CmdOrCtrl+1',
+  'go-studio': 'CmdOrCtrl+2',
+};
+
 export interface MenuFacts {
   /** A dialog is open, so only text editing applies. */
   blocked: boolean;

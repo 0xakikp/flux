@@ -1,11 +1,13 @@
-import { useState } from 'react';
-import { FolderOpen, Puzzle, SlidersHorizontal, Trash2 } from 'lucide-react';
+import { useEffect, useRef, useState } from 'react';
+import { Check, FolderOpen, Puzzle, SlidersHorizontal, Trash2 } from 'lucide-react';
 import { isTauri, jobPath, request } from './api';
 import { size, statusLabel, type Job } from './downloads';
 import { limitMeaning, limitTiming } from './dialogModel';
 import { NewDownload } from './NewDownload';
 import { Modal } from './Modal';
-import { ConnectedBrowsers } from './Pairing';
+import { ConnectedBrowsers, PairingDecision } from './Pairing';
+import { refreshPairing, useInlinePairing, usePairing } from './pairingStore';
+import { setupSteps } from './pairingModel';
 import { useAddDownload, type AddDownloadProps } from './useAddDownload';
 
 export { Modal };
@@ -109,45 +111,125 @@ export function RemoveTransfers({
   );
 }
 
-export function Integration({ close }: { close: () => void }) {
+/**
+ * Setting up FLUX Capture as a stepper: the browser's extensions page, Load unpacked, then
+ * connect. The last step is live: it waits for the extension's request (GET /clients, and the
+ * engine's pair.request message) and then shows the code to compare, with Allow and Deny.
+ */
+export function Integration({ close, notify }: { close: () => void; notify: (message: string) => void }) {
   const [error, setError] = useState('');
+  const { pending, clients, reachable } = usePairing();
+  useInlinePairing();
+  const [allowed, setAllowed] = useState('');
+  const known = useRef<Set<string> | null>(null);
+  // The engine is asked again every few seconds while the dialog is open, so a browser connected
+  // or a request answered elsewhere (flx clients) shows here too.
+  useEffect(() => {
+    void refreshPairing();
+    const timer = setInterval(() => void refreshPairing(), 3000);
+    return () => clearInterval(timer);
+  }, []);
+  // A browser that appears while the dialog is open was just allowed: the last step is done.
+  useEffect(() => {
+    if (!clients) return;
+    if (known.current) {
+      const added = clients.find((c) => !known.current!.has(c.id));
+      if (added) setAllowed(added.name);
+    }
+    known.current = new Set(clients.map((c) => c.id));
+  }, [clients]);
+  const request = pending[0];
+  const steps = setupSteps({ reachable: !!reachable, pending: !!request, connected: clients?.length ?? 0, allowed: !!allowed });
+  const step = (n: 0 | 1 | 2) => ({ 'data-state': steps[n], 'aria-current': steps[n] === 'current' ? ('step' as const) : undefined });
   return (
-    <Modal title="Browser extension" icon={<Puzzle size={20} />} onClose={close} dismissable>
-      <p className="dialog-intro">Send files and videos from Brave, Chrome or Edge to this queue.</p>
-      <ol className="install-steps">
-        <li>
-          Open your browser’s Extensions page and turn on <b>Developer mode</b>.
+    <Modal
+      title="Browser extension"
+      className="dialog-extension"
+      subtitle="FLUX Capture sends links and videos from Brave, Chrome or Edge to this queue."
+      icon={<Puzzle size={20} />}
+      onClose={close}
+      dismissable={!request}
+    >
+      <ol className="setup-steps">
+        <li {...step(0)}>
+          <span className="setup-mark" aria-hidden="true">
+            {steps[0] === 'done' ? <Check size={12} /> : 1}
+          </span>
+          <div className="setup-body">
+            <h3>Open your browser’s extensions page</h3>
+            <p>
+              Go to <code>chrome://extensions</code>, <code>brave://extensions</code> or <code>edge://extensions</code>{' '}
+              and turn on <b>Developer mode</b>.
+            </p>
+          </div>
         </li>
-        <li>
-          Choose <b>Load unpacked</b> and select the FLUX <b>extension</b> folder.
+        <li {...step(1)}>
+          <span className="setup-mark" aria-hidden="true">
+            {steps[1] === 'done' ? <Check size={12} /> : 2}
+          </span>
+          <div className="setup-body">
+            <h3>Load unpacked</h3>
+            <p>
+              Choose <b>Load unpacked</b> and select FLUX’s <b>extension</b> folder.
+            </p>
+            {isTauri && (
+              <button
+                className="btn small"
+                type="button"
+                onClick={async () => {
+                  setError('');
+                  try {
+                    const { invoke } = await import('@tauri-apps/api/core');
+                    await invoke('show_extension');
+                  } catch (err) {
+                    setError(String(err));
+                  }
+                }}
+              >
+                <FolderOpen size={14} />
+                Show extension folder
+              </button>
+            )}
+            {error && <p className="form-error">{error}</p>}
+          </div>
         </li>
-        <li>
-          Open the extension and choose <b>Connect to FLUX</b>. Allow the request here when its code matches.
-        </li>
-        <li>
-          Hover over a playing video and click <b>Download with FLUX</b>, or open the extension to choose a detected source. In extension settings, enable <b>Capture file links</b> to send file clicks to the desktop queue.
+        <li {...step(2)}>
+          <span className="setup-mark" aria-hidden="true">
+            {steps[2] === 'done' ? <Check size={12} /> : 3}
+          </span>
+          <div className="setup-body">
+            <h3>Connect</h3>
+            {request ? (
+              <>
+                <p>
+                  <b>{request.name}</b> asks to send links to FLUX
+                  {pending.length > 1 ? ' (1 of ' + pending.length + ' requests)' : ''}.
+                </p>
+                <PairingDecision pairing={request} notify={notify} />
+              </>
+            ) : allowed ? (
+              <p className="setup-live" data-state="done" role="status">
+                {allowed} is connected. Hover over a playing video and choose <b>Download with FLUX</b>, or open the
+                extension to send what the page found.
+              </p>
+            ) : reachable === false ? (
+              <p className="setup-live" data-state="offline" role="status">
+                FLUX’s engine is not answering, so the extension cannot connect yet.
+              </p>
+            ) : (
+              <p className="setup-live" data-state="waiting" role="status">
+                Open FLUX Capture and choose <b>Connect to FLUX</b>. Its request appears here with a code to compare.
+              </p>
+            )}
+          </div>
         </li>
       </ol>
       <ConnectedBrowsers />
-      {error && <p className="form-error">{error}</p>}
+      <p className="hint setup-capture">
+        To send ordinary clicks on file links to FLUX, turn on <b>Capture file links</b> in the extension’s settings.
+      </p>
       <footer>
-        {isTauri && (
-          <button
-            className="btn"
-            onClick={async () => {
-              try {
-                const { invoke } = await import('@tauri-apps/api/core');
-                await invoke('show_extension');
-              } catch (err) {
-                setError(String(err));
-              }
-            }}
-          >
-            <FolderOpen size={16} />
-            Show extension folder
-          </button>
-        )}
-        <button className="btn primary" onClick={close}>
+        <button className="btn primary" onClick={close} data-autofocus={!request || undefined}>
           Done
         </button>
       </footer>

@@ -147,12 +147,13 @@ The biggest gaps, by the owner's own priorities:
 
 | Capability | Status | Evidence and notes |
 |---|---|---|
-| ⌘K palette with keyboard-first navigation | Verified | Browser check; `match.test.ts`. |
-| Add, search, workspaces, pause and resume all, retry failed, settings sections, themes, densities | Verified | Browser ("fedora", "theme light", "settings privacy"); `commands.tsx`. |
-| Per-transfer actions: show, pause, resume, retry, show in folder | Verified | Browser (↵ shows and focuses the row). |
+| ⌘K command field with keyboard-first navigation | Verified | Rebuilt on 2026-12-25: groups with headers, ranking, per-group caps and Show all; ↑ ↓, PageUp/PageDown, Home/End, Tab between groups, Escape clears, then leaves a scope, then closes; Backspace on an empty field leaves a scope; focus trapped and returned; combobox, listbox and `aria-activedescendant` with a polite result count. 25 checks in headless Chrome with CDP keys ([`design/DIRECTION_D.md`](design/DIRECTION_D.md#flux-command)); `command-model.test.ts`, `match.test.ts`. |
+| Add, search, workspaces, pause and resume all, retry failed, settings sections and single settings, views, Flow/Table, inspector dock, sidebar, themes, densities | Verified | Browser: a single setting opens Settings with focus on its control ("transfers at once"); a pasted link offers Add as a download, which opens New download without adding it; `commands.tsx`. |
+| Selection and transfer actions: pause, resume, retry, open, show in Finder, copy link, download again, Media Studio, remove | Verified | The row menu's choices from the one action model (D-26: `actionModel.ts`; `actionModel.test.ts`, `command-model.test.ts`). Transfers are found by name, address and status with their live state, progress and speed; ↵ shows the transfer in Flow or Table with the inspector, ⌘↵ runs its main action (browser). |
 | Change bandwidth profiles | Missing | There are no profiles, and no speed-limit command. |
-| Open finished files | Partial | The palette offers Show in folder, not Open. |
-| Destructive commands keep their confirmation | Verified | The palette has no remove command, and ⌘⌫ opens the Remove dialog (browser). |
+| Open finished files | Partial | Open is offered in the desktop app for a finished file, as in the context menu (`command-model.test.ts`). The desktop app was not built in this pass, so it was not seen there. |
+| Destructive commands keep their confirmation | Verified | Remove… in the Selection group opens the Remove dialog ("Remove 1 transfer?"), and Escape leaves the queue unchanged (browser). |
+| Keyboard shortcuts view | Verified | `?` in the command field lists the shortcuts from the menu's own accelerators (`menuAccelerators`, checked against `menu.rs` by `command-model.test.ts`) and the queue's keys (browser). |
 
 ### FLUX Flow
 
@@ -278,7 +279,7 @@ The biggest gaps, by the owner's own priorities:
 
 ## 8. Browser extension (FLUX Capture)
 
-Extension rows were checked on 2026-12-24 in a scratch Chrome profile against a scratch engine ([`verification/EXTENSION.md`](verification/EXTENSION.md)).
+Extension rows were checked on 2026-12-24 in a scratch Chrome profile against a scratch engine, and again on 2026-12-25 after the pairing stepper and refusal notice (55 checks: 54 verified, 1 partial) ([`verification/EXTENSION.md`](verification/EXTENSION.md)).
 
 | Capability | Status | Evidence and notes |
 |---|---|---|
@@ -291,6 +292,8 @@ Extension rows were checked on 2026-12-24 in a scratch Chrome profile against a 
 | Format selection | Partial | Quality and MP3 only. |
 | Batch link selection | Verified | A selection or a pasted list queues every link (fixed in `b2e2278`; `extension-handoff.test.mjs`). Collecting every link on a page is not offered. |
 | Desktop handoff only to a proven, paired engine | Verified | `extension-handoff.test.mjs` tests 39–42. |
+| Pairing: connect stepper in the popup and in FLUX's setup dialog, code and expiry from the engine, Allow, Deny, expiry, Disconnect | Verified | Scratch Chrome and the interface against a scratch engine, both themes ([`verification/EXTENSION.md`](verification/EXTENSION.md#pairing-stepper-and-refusals-2026-12-25)). Disconnect was exercised in the setup dialog; Settings › Browser uses the same list. |
+| Links FLUX refuses (a torrent under the Tor default) | Verified | The popup keeps FLUX's own words in a notice until dismissed, and the context menu's notification carries them. The extension offers no direct-connection choice. |
 | Engine discovery (3001, then 3002; answers `flux` or `kelex`) | Verified | `extension-handoff.test.mjs` test 40. |
 | Engine unavailable state and reconnection | Verified | Scratch Chrome: engine down, then reconnected on the second port within 0.5 s. |
 | Transfer status in the popup | Verified | Pause, resume and retry from the popup (`verification/EXTENSION.md`). |
@@ -496,7 +499,7 @@ The brief "FLUX — Direction D: Adaptive Flow". The owner adopted D as the only
 | Media Studio as an editor: timeline, waveform, trim, crop, presets, export summary, export queue with Stop | Verified | `studio-model.test.ts` (10), `studio-media.test.mjs` (3); captures in `d/studio/`. The summary sits beside Export (`c61ad04`), and the split between source and inspector can be dragged and is stored (`studioShare`). |
 | Settings: section navigation, groups, search, settings fixed by a variable named, Saved beside the row | Verified | `settingsModel.test.ts`; 19 of 19 interactions against a scratch engine (values survive a reload); captures in `d/settings/`. |
 | New download in three stages; Remove, Torrent limits, Appearance and layout and About rebuilt | Verified | `newDownloadModel.test.ts`, `dialogModel.test.ts`; New download inspected a fixture link and added it with ⌘↵; captures in `d/settings/`. |
-| FLUX Command, the extension setup and pairing in D | Partial | Restyled only: their structure already fits D ([`design/DIRECTION_D.md`](design/DIRECTION_D.md)). |
+| FLUX Command, the extension setup and pairing in D | Verified | Rebuilt on 2026-12-25: a contextual command field, a live setup stepper and the pairing decision ([`design/DIRECTION_D.md`](design/DIRECTION_D.md#flux-command), [`verification/EXTENSION.md`](verification/EXTENSION.md#pairing-stepper-and-refusals-2026-12-25)). |
 | Browser extension redesign, dark and light | Verified | See section 8. |
 | D as a packaged desktop app on isolated data | Verified | Review builds `com.flux.dreviewtest` (Flow at 1280 × 820, Table at 1080 × 760) with scratch `HOME`, download folder and port; captured window-only, with an outage and recovery ([`verification/NATIVE_DESKTOP.md`](verification/NATIVE_DESKTOP.md)).. These were review builds, before the consolidation. |
 | D in release builds | Partial | D is the only interface (D-24): the review switch, its build variables, `?direction=` and the A, B and C code are gone, and the release bundle has no review strings (grep of `frontend/dist`). Browser-checked against scratch engines; the consolidated app has not yet been run as a packaged app. |

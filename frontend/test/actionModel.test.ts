@@ -97,8 +97,8 @@ test('the menu bar says and keys what the model says', () => {
   assert.equal(keys(reveal[2]), actionShortcut('reveal', mac));
 });
 
-test('rows, the inspector and the menu take their actions from the model', () => {
-  for (const file of ['Flow.tsx', 'QueueRow.tsx', 'Inspector.tsx', 'App.tsx']) {
+test('rows, the inspector, the menu and FLUX Command take their actions from the model', () => {
+  for (const file of ['Flow.tsx', 'QueueRow.tsx', 'Inspector.tsx', 'App.tsx', 'commands.tsx', 'CommandPalette.tsx']) {
     const source = read('../src/' + file);
     for (const label of ['Show in folder', 'Show in Finder', 'Copy source link', 'Copy link', 'Download again', 'Open in Media Studio', 'Remove…', 'Remove'])
       for (const spelled of ["'" + label + "'", '>' + label + '<', '"' + label + '"'])
