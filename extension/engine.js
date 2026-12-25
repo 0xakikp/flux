@@ -88,8 +88,14 @@ async function engineRequest(path, body) {
     await forgetPairing();
     throw new PairingRequired(base);
   }
-  if (!res.ok)
-    throw new Error(data.message || data.error || 'The engine could not complete this request.');
+  if (!res.ok) {
+    const error = new Error(data.message || data.error || 'The engine could not complete this request.');
+    // FLUX answered and declined the link in its own words (a torrent under the Tor default is
+    // refused rather than sent another way): the popup keeps that answer on screen.
+    error.status = res.status;
+    error.refused = res.status >= 400 && res.status < 500 && !!(data.message || data.error);
+    throw error;
+  }
   return data;
 }
 
