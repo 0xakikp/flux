@@ -1513,7 +1513,7 @@ function App() {
         />
       )}
       {limitJob && <TorrentLimits job={limitJob} close={() => setLimitJob(null)} notify={notify} />}
-      {modal === 'extension' && <Integration close={() => setModal(null)} />}
+      {modal === 'extension' && <Integration close={() => setModal(null)} notify={notify} />}
       {modal === 'about' && <AboutDialog close={() => setModal(null)} />}
       {palette && (
         <CommandPalette ctx={commandContext()} close={() => setPalette(false)} />
