@@ -6,7 +6,8 @@ For the owner before a FLUX release. Only the owner merges into `main`, tags or 
 
 - [ ] `feat/kelex-next` is reviewed and merged into `main` by the owner.
 - [ ] `HOME=$(mktemp -d) npm test` passes with no skipped tests.
-- [ ] `npm run test:desktop` passes against the built app.
+- [ ] `npm run test:desktop` passes against the built app (it starts the executable directly, so run it at a machine nobody is using, or launch with `open -g` as in [`verification/NATIVE_DESKTOP.md`](verification/NATIVE_DESKTOP.md)).
+- [ ] The checks that need a person are done: [`verification/MANUAL_CHECKLIST.md`](verification/MANUAL_CHECKLIST.md).
 - [ ] `cargo test --offline` and `cargo fmt --check` pass in `desktop/src-tauri`.
 - [ ] `npm audit` is clean in `backend` (production dependencies), `frontend` and the root.
 - [ ] The version is the same in every package (`version.test.mjs` checks this).
@@ -42,7 +43,7 @@ On a test account or a machine with a copy of real data, never the only copy:
 - [ ] Every theme at 900 × 600, 1280 × 800, 1440 × 900 and 1920 × 1080: nothing clipped or overlapping.
 - [ ] Keyboard only: add, select, pause, resume, remove and open settings without the mouse.
 - [ ] VoiceOver reads the transfer name and status for a row.
-- [ ] A design direction is chosen by the owner and consolidated, or the release ships the current design. Either way the release build has no direction switch, review fonts or review styles (in `frontend/dist`, `grep -l review-switch assets/*.js` lists nothing and `assets` holds no `.woff2` file).
+- [ ] The release build holds only Direction D (approved, D-24): no direction switch, explorations or review styles. In `frontend/dist`, `grep -lE 'review-switch|DirectionSwitcher|data-direction' assets/*.js` lists nothing, and the only `.woff2` files are D's bundled Geist and Geist Mono.
 
 ## Package
 
