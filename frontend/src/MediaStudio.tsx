@@ -986,7 +986,7 @@ function Queue({ studio: s, jobs, showJob }: { studio: Studio; jobs: Job[]; show
                     disabled={!!s.busy || !s.online}
                     onClick={() => void s.retry(job.id)}
                   >
-                    <RotateCw size={13} />
+                    <RotateCw size={14} />
                   </button>
                 ) : (
                   <span />
