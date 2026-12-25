@@ -18,7 +18,7 @@
   align-items: center;
   gap: var(--space-6);
   /* The left edge lines up with the view title and the first column of the queue. */
-  padding: 0 var(--space-5) 0 var(--space-6);
+  padding: 0 var(--space-6);
   overflow: hidden;
 }
 .pulse-strip.live .pulse-strip-inner {

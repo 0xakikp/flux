@@ -987,7 +987,8 @@ input[type='checkbox']:disabled {
   padding: 1px 6px;
   border: 1px solid var(--amber);
   border-radius: 4px;
-  color: var(--amber);
+  /* Amber alone reaches only 3.49:1 on Light's status bar; a little text colour keeps the hue and passes. */
+  color: color-mix(in oklab, var(--amber) 72%, var(--text));
   font-size: var(--text-xs);
   font-weight: var(--weight-strong);
 }
