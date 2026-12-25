@@ -389,9 +389,15 @@ export function findSettings(ctx: CommandContext, rows: readonly SettingRow[], q
     group: 'Settings',
     label: row.label,
     order,
-    // A match in the name counts in full, in its group or section less; one found only in the
-    // explanation still shows, after the rest.
-    score: Math.max(score(row.label), score(row.group + ' ' + row.section) * 0.67, 0.34),
+    // A match in the name counts in full, in its group or section less, in its own explanation or
+    // search words at half (as a command's keywords do); one found only through its section's
+    // words still shows, after the rest.
+    score: Math.max(
+      score(row.label),
+      score(row.group + ' ' + row.section) * 0.67,
+      score((row.note ?? '') + ' ' + (row.keywords ?? '')) / 2,
+      0.3,
+    ),
     detail: row.section + ' › ' + row.group,
     icon: icon(Settings2),
     verb: 'Go to setting',
