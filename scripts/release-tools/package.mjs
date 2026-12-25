@@ -77,6 +77,13 @@ function binaryIsClean(file) {
   check('the app binary carries no paths of the build machine', leaked.length === 0, leaked.join(', '));
 }
 
+/** The third-party notices (scripts/release-tools/notices.mjs) are in the package and complete. */
+function notices(file) {
+  const text = existsSync(file) ? readFileSync(file, 'utf8') : '';
+  const covers = ['Node.js', 'tauri ', 'react ', 'fastify ', 'Geist'].filter((name) => !text.includes(name));
+  check('the third-party notices are included', text.length > 100000 && covers.length === 0, covers.length ? `missing ${covers.join(', ')}` : `${Math.round(text.length / 1024)} KB`);
+}
+
 function interfaceIsClean() {
   const assets = join(root, 'frontend/dist/assets');
   const demoMarkers = ['Fedora-Workstation-Live-x86_64-41.iso', 'Blender-4.3.2-macos-arm64.dmg'];
@@ -181,6 +188,7 @@ if (platform.startsWith('macos')) {
   }
   binaryIsClean(join(app, 'Contents/MacOS/flux-desktop'));
   check('the browser extension is inside the app', existsSync(join(app, 'Contents/Resources/extension/manifest.json')));
+  notices(join(app, 'Contents/Resources/THIRD_PARTY_NOTICES.txt'));
   await engineWorks(join(app, 'Contents/MacOS/flux-engine'));
 
   const dmg = one(join(bundle, 'dmg'), '.dmg', 'the disk image');
@@ -207,6 +215,7 @@ if (platform === 'windows-x64') {
   const exe = join(target, 'release', 'flux-desktop.exe');
   check('the app was built', existsSync(exe), exe);
   binaryIsClean(exe);
+  notices(join(root, 'desktop/.sidecar/THIRD_PARTY_NOTICES.txt'));
   await engineWorks(join(target, 'release', 'flux-engine.exe'));
   const setup = one(join(bundle, 'nsis'), '-setup.exe', 'the Windows installer');
   if (setup) {
@@ -227,6 +236,8 @@ if (platform === 'linux-x64') {
     const bin = join(unpacked, 'usr/bin');
     check('the package holds the app and its engine', existsSync(join(bin, 'flux-desktop')) && existsSync(join(bin, 'flux-engine')), readdirSync(bin).join(', '));
     binaryIsClean(join(bin, 'flux-desktop'));
+    const resources = run('dpkg-deb', ['-c', deb]);
+    check('the package holds the third-party notices', /THIRD_PARTY_NOTICES\.txt/.test(resources));
     await engineWorks(join(bin, 'flux-engine'));
     assets.push([deb, `flux_${version}_amd64.deb`]);
   }
