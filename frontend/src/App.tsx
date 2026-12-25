@@ -1454,6 +1454,7 @@ function App() {
             share={layout.studioShare}
             resize={(studioShare) => change({ studioShare })}
             active={studio}
+            online={online}
             seed={studioSource}
             jobs={jobs}
             folder={config?.downloadDir}
