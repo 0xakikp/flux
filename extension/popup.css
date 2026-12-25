@@ -87,7 +87,7 @@
   --ink-soft: rgb(20 20 24 / 0.07);
   --green: #1c9a5a;
   --amber: #b5761b;
-  --coral: #d4443f;
+  --coral: #c4372f;
   --raise: 0 1px 2px rgb(0 0 0 / 0.08);
   --scrollbar: #cfcfd6;
 }
@@ -111,7 +111,7 @@
     --ink-soft: rgb(20 20 24 / 0.07);
     --green: #1c9a5a;
     --amber: #b5761b;
-    --coral: #d4443f;
+    --coral: #c4372f;
     --raise: 0 1px 2px rgb(0 0 0 / 0.08);
     --scrollbar: #cfcfd6;
   }
@@ -584,7 +584,8 @@ main {
   color: var(--muted);
 }
 
-/* ── FLUX is away: one notice with the next try and a way to try now ── */
+/* ── FLUX is away: one notice with the next try and a way to try now. The same notice carries a
+   link FLUX refused, in the engine's own words. ── */
 .notice {
   margin: 0 0 18px;
   padding: 13px 14px 14px;
@@ -601,6 +602,9 @@ main {
 }
 .notice-head .dot {
   background: var(--coral);
+}
+.notice.refused .notice-text {
+  color: var(--text-2);
 }
 .notice-text {
   margin: 4px 0 12px 16px;
@@ -751,38 +755,90 @@ main {
   color: var(--coral);
 }
 .steps {
-  display: grid;
-  gap: 10px;
   margin: 0 2px 18px;
   padding: 0;
   list-style: none;
-  counter-reset: step;
 }
-.steps li {
-  display: flex;
-  gap: 10px;
+/* The same stepper as FLUX's setup dialog: numbered marks joined by a 2 px line, a check on a
+   done step, ink on the current one. */
+.steps > li {
+  position: relative;
+  display: grid;
+  grid-template-columns: 22px minmax(0, 1fr);
+  column-gap: 11px;
+  padding-bottom: 14px;
   font-size: 12.5px;
   line-height: 1.45;
   color: var(--text-2);
-  counter-increment: step;
 }
-.steps li::before {
-  content: counter(step);
+.steps > li:last-child {
+  padding-bottom: 0;
+}
+.steps > li:not(:last-child)::after {
+  content: '';
+  position: absolute;
+  left: 10px;
+  top: 26px;
+  bottom: 3px;
+  width: 2px;
+  border-radius: 1px;
+  background: var(--line-strong);
+}
+.steps > li[data-state='done']:not(:last-child)::after {
+  background: var(--ink-soft);
+}
+.step-mark {
   display: grid;
   place-items: center;
-  flex: none;
-  width: 20px;
-  height: 20px;
+  width: 22px;
+  height: 22px;
   border-radius: 50%;
   background: var(--hover);
+  color: var(--text);
   font-size: 11px;
   font-weight: 600;
-  line-height: 1;
+  font-variant-numeric: tabular-nums;
+}
+.step-mark svg {
+  display: none;
+  width: 13px;
+  height: 13px;
+  stroke-width: 2.2;
+}
+li[data-state='done'] > .step-mark {
+  color: var(--green);
+}
+li[data-state='done'] > .step-mark svg {
+  display: block;
+}
+li[data-state='done'] > .step-mark span {
+  display: none;
+}
+li[data-state='current'] > .step-mark {
+  background: var(--ink);
+  color: var(--bg);
+}
+li[data-state='failed'] > .step-mark {
+  box-shadow: inset 0 0 0 1.5px var(--coral);
+  background: none;
+  color: var(--coral);
+}
+li[data-state='done'] > .step-text {
+  color: var(--muted);
+}
+li[data-state='current'] > .step-text {
   color: var(--text);
 }
+.step-text {
+  min-width: 0;
+  padding-top: 2px;
+}
+.step-text b {
+  font-weight: 600;
+}
 .pair {
-  margin: 0 0 14px;
-  padding: 14px 16px 13px;
+  margin: 10px 0 0;
+  padding: 12px 14px 12px;
   border-radius: var(--radius);
   background: var(--surface);
   box-shadow: inset 0 0 0 1px var(--line-soft);
@@ -791,10 +847,21 @@ main {
   margin-bottom: 2px;
 }
 .pair-code {
-  margin: 0 0 10px;
-  font: 500 26px/1.15 var(--mono);
+  margin: 0 0 8px;
+  font: 500 24px/1.15 var(--mono);
   letter-spacing: 0.12em;
   color: var(--ink);
+}
+.pair:is([data-state='denied'], [data-state='expired']) .pair-code {
+  color: var(--muted);
+  text-decoration: line-through;
+  text-decoration-thickness: 1.5px;
+}
+.pair:is([data-state='denied'], [data-state='expired']) .pair-wait .dot {
+  animation: none;
+}
+.pair[data-state='denied'] .pair-wait .dot {
+  background: var(--coral);
 }
 .pair-wait {
   display: flex;

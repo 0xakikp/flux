@@ -90,7 +90,24 @@ All dialogs in D: a 16 px radius and no border, the title with a one-line subtit
 - **Torrent limits** (`TorrentLimits`): the file name as subtitle; each limit as a field with its unit (KiB/s), choices for Engine default and Unlimited, and a line that says what the value means (`limitMeaning`: "2.5 MiB/s", or "Engine default: the limit set in Settings › Speed"); then when the limits apply, from the torrent's state (`limitTiming`).
 - **Appearance and layout** (`LayoutDialog.tsx`): its sections (Appearance, Queue, Charts, Inspector, Status bar, Window) are a vertical tab list beside the options, in a wider dialog that keeps one height while switching sections. Queue has the presentation, density, row height, list font, columns and thumbnails; Inspector has whether it shows, where it sits and its height at the bottom.
 - **About** (`About.tsx`): the mark and wordmark, the version, the components (a missing one in amber, as something waiting), and Copy versions, which puts them on the clipboard as plain lines (`versionsText`) for a report.
-- **FLUX Command, the browser extension and pairing** keep their structure, which already fits D. They take D's surfaces and type: in FLUX Command the current option carries the lane, and the extension's setup steps read as a numbered stepper.
+- **Set up browser capture** (`Integration` in `Dialogs.tsx`, rules in `pairingModel.ts`) is a three-step stepper: open the extensions page with Developer mode, Load unpacked (with Show extension folder in the desktop app), then connect. The last step is live: it waits for the extension's request, then shows the code, its countdown from the engine's expiry, and Allow and Deny in place; once allowed, the browser is named as connected. Each step reads as done, current, waiting or failed. Connected browsers are listed with Disconnect, here and in Settings › Browser.
+- **Connect a browser?** (`PairingPrompt` in `Pairing.tsx`, state in `pairingStore.ts`) opens when a request arrives while the setup dialog is closed: the browser's name, "Code to compare", the code, "Expires in m:ss" from the engine's expiry, the asking origin, and Deny and Allow (Allow has focus). An expired request says so, strikes the code through and offers Dismiss. Token, scope, engine proof and expiry are the engine's, unchanged.
+
+### FLUX Command
+
+`CommandPalette.tsx`, `commands.tsx`, rules in `commandModel.ts` and, for transfers, `actionModel.ts` (D-26), tested in `command-model.test.ts` and `actionModel.test.ts`. A command field rather than a search dialog: it reads the context and offers what can be done with it.
+
+- **Groups, in this order when the field is empty:** Selection (what the selected or inspected transfers allow, named in the header), Media Studio (in Studio: recent finished audio and video, and Download a short video…), Actions, Go to (workspaces, views, Layout, browser setup, About, Keyboard shortcuts), Transfers, Settings, Appearance (themes, Flow/Table, inspector dock, graphs, sidebar, density). In Settings its sections lead; in Media Studio its entries do.
+- **Selection** has Pause, Resume, Retry, Open, Show in Finder (Show in folder outside macOS), Copy link, Download again, Open in Media Studio and Remove…, with the labels, rules and enabled states of the row menu, the rows and the inspector: Command lists the row menu's own choices (`transferChoices` in `actionModel.ts`), those that can run now, in its own order (`commandOrder`). Remove opens the Remove dialog.
+- **Ranking.** A match in a name counts in full, in search words and the group at half; a transfer is matched by name, by status (0.9) and by address (0.5). With a query, groups sort by their best match, ties keep the order above. Each group shows a few (Selection 6, Media Studio 5, Transfers 6, others 5) and ends in Show all, which opens it as a scope.
+- **Transfers** show their live state, progress, speed and time left, with a progress lane. ↵ shows the transfer in Flow or Table with the inspector; ⌘↵ runs its main action (Open when finished in the desktop app, otherwise Pause, Resume or Retry, else Show in Finder).
+- **Settings** has each section and each single setting (`searchSettings`): a setting opens Settings with focus on its control. A link typed or pasted offers Add as a download, which opens New download with it and adds nothing.
+- **Keys.** ↑ ↓ (wrapping), PageUp and PageDown, Home and End, Tab and Shift+Tab between groups, ↵ and ⌘↵. Escape clears the field, then leaves a scope, then closes; Backspace on an empty field leaves a scope; `?` on an empty field opens Keyboard shortcuts, listed from the menu's own accelerators (`menuAccelerators`, checked against `menu.rs`) and the queue's keys; ⌘K closes.
+- **Focus.** The field keeps focus throughout (the dialog is modal and the list never takes focus); on close it returns to what had it. A pointer resting over the list does not move the current row as the list changes under it; only real movement does.
+- **Accessibility.** The field is a combobox controlling a listbox, with `aria-activedescendant` on the current option and grouped options; the number of results is announced politely.
+- **D look.** The dialog surface, group headers in the small capitals of D's labels, and the ink lane on the current option; status dots in the state colours.
+
+Checked on 2026-12-25 in headless Chrome with a scratch profile against `?demo`, driven only by CDP key and pointer events: 25 checks, all verified (opening with focus and ARIA, the announced count, every key above, Tab between groups with focus kept, hover only on real movement, the shortcuts list, scopes and Escape's steps, focus returned on close, a transfer's live line and lane, ↵ and ⌘↵, Selection first, a link opening New download without adding it, a single setting's deep link, Settings and Media Studio leading in their workspaces, no page errors), and Remove… opening the Remove dialog with the queue unchanged after Escape. Captures and an 18.6 s recording (`command.mp4`) are in `design/review/kelex-next/rc/command/` (local).
 
 ## Media Studio
 
@@ -111,11 +128,14 @@ No control is decorative: each one changes what the engine is asked to do, or wh
 
 ## Browser extension (FLUX Capture)
 
-`extension/popup.*`, `extension/present.js`, `extension/theme.js`, `extension/review.*`. The popup and the review window are redesigned in D's language for everyone who installs the extension; it has no separate review build. [`verification/EXTENSION.md`](../verification/EXTENSION.md) records the checks (50: 49 verified, 1 partial).
+`extension/popup.*`, `extension/present.js`, `extension/theme.js`, `extension/review.*`. The popup and the review window are redesigned in D's language for everyone who installs the extension; it has no separate review build. [`verification/EXTENSION.md`](../verification/EXTENSION.md) records the checks (2026-12-24: 50, 49 verified and 1 partial; 2026-12-25: 55, 54 verified and 1 partial).
 
 - **Dark and light.** Both complete; the extension follows the system unless Dark or Light is chosen in its settings, and open popups and review windows follow a change live.
 - **The queue in lifecycle groups**, as in Flow, with each transfer's state as a sentence and the engine's message turned into the same diagnosis the app uses. A header line draws the engine's total rate, one reading per poll, never interpolated.
 - **Detected media** shows its kind, size and a short format name before it is sent.
+- **Connecting** uses the same three steps as FLUX's setup dialog (open FLUX, ask to connect, compare the code and allow it), each done, current, waiting or failed; the code sits in the last step with its expiry. Denied and expired requests strike the code through and offer Try again.
+- **Refusals stay on screen.** When FLUX declines a link in its own words, such as a torrent under the Tor default, the popup shows those words in a notice until dismissed; the context menu's notification carries them too. The extension offers no way round a refusal: a connection route is chosen in FLUX only.
+- Light coral is the app's `#c4372f`.
 - Nothing is loaded from the network (fonts are packaged with their licence), and no permission was added.
 
 ## Production changes that came with D
@@ -140,6 +160,5 @@ D became the only interface in five steps on `feat/kelex-next`: the layout's ver
 
 ## Not covered yet
 
-- FLUX Command, the extension's setup dialog and pairing are restyled only (see above).
 - D's Table has no column menu of its own. Column visibility is in the Layout dialog, as it was before D.
 - The consolidated interface has not yet been run as a packaged app; the packaged checks above were of review builds ([`KNOWN_ISSUES.md`](../KNOWN_ISSUES.md)).

@@ -70,6 +70,7 @@ function setEngine(state, text) {
   engineState = state;
   $('engine').dataset.state = state;
   setText($('engine-text'), text);
+  renderSteps();
 }
 function drawPulse(stats) {
   // A line needs a few readings to say anything; until then the figure stands alone.
@@ -172,7 +173,12 @@ async function send(url, currentTab, button, media = false, page = false) {
       media,
       page,
     });
+    if (result && !result.success && result.refused) {
+      showRefused(url, result.error);
+      return false;
+    }
     if (!result?.success) throw new Error(result?.error || 'Open FLUX and try again.');
+    showRefused();
     if (result.review) return true;
     message(result.duplicate ? 'Already in your queue' : 'Added to FLUX');
     changeView('transfers');
@@ -189,7 +195,13 @@ async function sendList(text, button) {
   button.disabled = true;
   try {
     const result = await chrome.runtime.sendMessage({ action: 'sendLinks', text, tab: null });
-    if (!result?.success) throw new Error(result?.summary || result?.error || 'Open FLUX and try again.');
+    const refused = result?.outcome?.failed.find((f) => f.refused);
+    if (refused) showRefused(refused.link, result.summary, result.success);
+    else showRefused();
+    if (!result?.success) {
+      if (refused) return false;
+      throw new Error(result?.summary || result?.error || 'Open FLUX and try again.');
+    }
     message(result.summary, result.outcome.failed.length > 0);
     changeView('transfers');
     return true;
@@ -199,6 +211,18 @@ async function sendList(text, button) {
   } finally {
     button.disabled = false;
   }
+}
+// The engine refused a link it will not send the way it would have to (a torrent under the Tor
+// default, for one). Its own words stay on screen until dismissed: a route is chosen in FLUX only.
+function showRefused(link, text, partly = false) {
+  $('refused').hidden = !text;
+  if (!text) return;
+  const torrent = /^magnet:|\.torrent(?:[?#]|$)/i.test(link || '');
+  setText(
+    $('refused-title'),
+    partly ? 'Some links were not added' : torrent ? 'FLUX did not add this torrent' : 'FLUX did not add this link',
+  );
+  setText($('refused-text'), text);
 }
 const kindIcon = { VIDEO: 'video', AUDIO: 'audio', STREAM: 'stream', FILE: 'file' };
 function renderMedia(entries) {
@@ -446,32 +470,57 @@ async function refresh() {
   if (current === generation) schedule(next);
 }
 
-// ── Pairing ──
+// ── Pairing: the same three steps as FLUX's setup, with the code under the last ──
+const stepMarks = {
+  start: ['done', 'current', 'waiting'],
+  connecting: ['done', 'current', 'waiting'],
+  waiting: ['done', 'done', 'current'],
+  denied: ['done', 'done', 'failed'],
+  expired: ['done', 'done', 'failed'],
+};
+function renderSteps() {
+  const state = $('connect').dataset.state || 'start';
+  // FLUX not found yet: opening it is the step to take.
+  const marks = ['offline', 'checking'].includes(engineState) && state === 'start' ? ['current', 'waiting', 'waiting'] : stepMarks[state];
+  $('connect-steps')
+    .querySelectorAll(':scope > li')
+    .forEach((li, i) => {
+      li.dataset.state = marks[i];
+      if (marks[i] === 'current') li.setAttribute('aria-current', 'step');
+      else li.removeAttribute('aria-current');
+    });
+}
 function pairingView(state) {
   const waiting = state === 'waiting';
-  $('pair').hidden = !waiting;
-  $('connect-steps').hidden = waiting || state === 'denied' || state === 'expired';
+  const answered = state === 'denied' || state === 'expired';
+  $('pair').hidden = !(waiting || answered);
+  $('pair').dataset.state = state;
   $('btn-connect').hidden = waiting;
+  $('btn-connect').disabled = state === 'connecting';
   $('connect').dataset.state = state;
   const copy = {
     start: ['Connect to FLUX', 'FLUX Capture needs your permission in FLUX before it can send links.', 'Connect to FLUX'],
+    connecting: ['Connect to FLUX', 'Asking FLUX for a code…', 'Connecting…'],
     waiting: ['Allow it in FLUX', 'FLUX shows “Connect a browser?” with this code. Allow it there if the codes match.', ''],
-    denied: ['Not connected', 'FLUX did not allow this connection.', 'Try again'],
-    expired: ['Not connected', 'The request expired before it was allowed. Try again.', 'Try again'],
+    denied: ['Not connected', 'FLUX did not allow this connection. Try again for a new code.', 'Try again'],
+    expired: ['Not connected', 'The request expired before it was allowed. Try again for a new code.', 'Try again'],
   }[state];
   setText($('connect-title'), copy[0]);
   setText($('connect-text'), copy[1]);
   if (copy[2]) setText($('btn-connect').querySelector('span'), copy[2]);
+  setText($('pair-state'), waiting ? 'Expires in' : state === 'denied' ? 'Not allowed in FLUX' : 'Expired');
+  if (!waiting) setText($('pair-expiry'), '');
+  renderSteps();
 }
 async function connect() {
   const button = $('btn-connect');
-  button.disabled = true;
+  pairingView('connecting');
   try {
     const request = await requestPairing();
     if (request.paired) return changeView('page');
     pairing = request;
     setText($('connect-code'), request.code);
-    $('connect-code').setAttribute('aria-label', 'Connection code ' + request.code);
+    $('connect-code').setAttribute('aria-describedby', 'pair-state');
     pairingView('waiting');
     tickClock();
     while (pairing === request) {
@@ -536,6 +585,7 @@ async function settingsStart() {
 
 async function start() {
   $('btn-connect').addEventListener('click', () => void connect());
+  $('btn-refused').addEventListener('click', () => showRefused());
   $('btn-retry').addEventListener('click', () => {
     retrying = true;
     tickClock();

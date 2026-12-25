@@ -777,61 +777,213 @@
   background: var(--chrome);
 }
 
-/* ── Browser extension: the steps as a numbered sequence joined by a lane. ── */
-.install-steps {
-  margin: 16px 0 4px;
+/* ── Browser extension: setup as a stepper whose last step is live, and pairing. The steps are
+   numbered marks joined by a 2 px line; a done step's mark carries a check, the current one is
+   ink, as the current item is everywhere in D. ── */
+.dialog-extension {
+  width: min(540px, calc(100% - 30px));
+}
+.setup-steps {
+  margin: 4px 0 0;
   padding: 0;
   list-style: none;
-  counter-reset: step;
 }
-.install-steps li {
+.setup-steps > li {
   position: relative;
-  margin: 0;
-  padding: 1px 0 16px 36px;
-  counter-increment: step;
-}
-.install-steps li::before {
-  content: counter(step);
-  position: absolute;
-  left: 0;
-  top: 0;
   display: grid;
-  place-items: center;
-  width: 22px;
-  height: 22px;
-  border-radius: 50%;
-  background: var(--hover);
-  color: var(--text);
-  font-size: 12px;
-  font-weight: 600;
-  font-variant-numeric: tabular-nums;
+  grid-template-columns: 24px minmax(0, 1fr);
+  column-gap: 14px;
+  padding-bottom: 18px;
 }
-.install-steps li:not(:last-child)::after {
+.setup-steps > li:not(:last-child)::after {
   content: '';
   position: absolute;
-  left: 10px;
-  top: 27px;
-  bottom: 3px;
+  left: 11px;
+  top: 30px;
+  bottom: 4px;
   width: 2px;
   border-radius: 1px;
   background: var(--line);
 }
+.setup-steps > li[data-state='done']:not(:last-child)::after {
+  background: var(--ink-soft);
+}
+.setup-mark {
+  display: grid;
+  place-items: center;
+  width: 24px;
+  height: 24px;
+  border-radius: 50%;
+  background: var(--dialog-item);
+  color: var(--text-2);
+  font-size: var(--text-sm);
+  font-weight: 600;
+  font-variant-numeric: tabular-nums;
+}
+li[data-state='current'] > .setup-mark {
+  background: var(--primary-bg);
+  color: var(--primary-ink);
+}
+li[data-state='done'] > .setup-mark {
+  color: var(--state-done);
+}
+.setup-body {
+  min-width: 0;
+  padding-top: 2px;
+}
+.setup-body h3 {
+  margin: 0 0 3px;
+  font-size: var(--text-md);
+  font-weight: 600;
+  color: var(--text);
+}
+.setup-body > p {
+  margin: 0;
+  font-size: 12.5px;
+  line-height: 1.55;
+  color: var(--text-2);
+}
+li[data-state='done'] .setup-body > p {
+  color: var(--muted);
+}
+.setup-body code {
+  padding: 1px 5px;
+  border-radius: 5px;
+  background: var(--dialog-item);
+  color: var(--text);
+  font: 12px var(--mono);
+  white-space: nowrap;
+}
+.setup-body > .btn {
+  margin-top: 10px;
+}
+.setup-body .form-error {
+  margin: 10px 0 0;
+}
+/* The live step: what the engine says now, with a small state dot. */
+.setup-live {
+  display: flex;
+  align-items: baseline;
+  gap: 8px;
+}
+.setup-live::before {
+  content: '';
+  flex: none;
+  width: 6px;
+  height: 6px;
+  border-radius: 50%;
+  transform: translateY(-1px);
+  background: var(--faint);
+}
+.setup-live[data-state='waiting']::before {
+  background: var(--state-live);
+  animation: setup-wait 1.6s var(--ease-in-out) infinite;
+}
+.setup-live[data-state='done']::before {
+  background: var(--state-done);
+}
+.setup-live[data-state='offline']::before {
+  background: var(--state-wait);
+}
+@keyframes setup-wait {
+  50% {
+    opacity: 0.25;
+  }
+}
+@media (prefers-reduced-motion: reduce) {
+  .setup-live[data-state='waiting']::before {
+    animation: none;
+  }
+}
+.setup-capture {
+  margin-top: 14px !important;
+}
 .modal .connected {
-  margin-top: 8px;
+  margin-top: 4px;
   padding-top: 0;
   border-top: 0;
 }
 .modal .connected h3 {
   margin-bottom: 4px;
 }
-.pair-code {
-  border: 0;
+.modal .connected .option-line {
+  margin-top: 8px;
+}
+.connected-name {
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+
+/* One pairing request: the code to compare, the engine's countdown, then Allow or Deny. */
+.pair {
+  margin-top: 10px;
+  padding: 14px 16px 16px;
   border-radius: 12px;
   background: var(--dialog-item);
 }
+.dialog-pair .pair {
+  margin-top: 0;
+}
+.pair-label {
+  margin: 0;
+  font-size: 11px;
+  font-weight: 500;
+  letter-spacing: 0.08em;
+  text-transform: uppercase;
+  color: var(--muted);
+}
+.pair .pair-code {
+  margin: 6px 0 2px;
+  padding: 0;
+  border-radius: 0;
+  background: none;
+  font: 600 26px/1.2 var(--mono);
+  letter-spacing: 0.14em;
+  text-align: left;
+  color: var(--text);
+}
+.pair[data-state='expired'] .pair-code {
+  color: var(--muted);
+  text-decoration: line-through;
+  text-decoration-thickness: 1.5px;
+}
+.pair-time {
+  margin: 0;
+  font-size: var(--text-sm);
+  color: var(--muted);
+}
+.pair-left {
+  color: var(--text-2);
+  font-family: var(--mono);
+  font-variant-numeric: tabular-nums;
+}
+.pair[data-state='expired'] .pair-time {
+  color: var(--state-wait);
+}
+.pair-note {
+  margin: 10px 0 0;
+  font-size: 12px;
+  line-height: 1.55;
+  color: var(--text-2);
+}
+.pair .pair-origin {
+  margin: 6px 0 0;
+  color: var(--muted);
+  font-size: 11px;
+}
+div.pair-actions {
+  display: flex;
+  justify-content: flex-end;
+  gap: 8px;
+  margin-top: 10px;
+}
 
-/* ── FLUX Command: the same list, on the dialog surface, with the lane on the current command. ── */
+/* ── FLUX Command: one field, results in groups on the dialog surface, the lane on the current
+   result. Keyboard first: focus never leaves the field (the rows are aria-activedescendant). ── */
 .palette {
+  width: min(620px, calc(100% - 32px));
+  max-height: min(540px, 76vh);
+  margin-top: 11vh;
   border: 0;
   border-radius: 16px;
   box-shadow:
@@ -839,31 +991,72 @@
     0 0 0 1px var(--line);
 }
 .palette-input {
-  margin: 10px 10px 2px;
+  margin: 10px 10px 4px;
   padding: 0 14px;
   border-bottom: 0;
   border-radius: var(--radius-pill);
   background: var(--hover);
 }
+.palette-input:focus-within {
+  box-shadow: inset 0 0 0 1.5px var(--control-line);
+}
 .palette-input input {
-  height: 40px;
+  height: 42px;
   font-size: 14px;
 }
+/* A scope ("Transfers ›") sits in the field before what is typed. */
+.palette-scope {
+  flex: none;
+  display: inline-flex;
+  align-items: center;
+  gap: 2px;
+  height: 24px;
+  margin-right: -2px;
+  padding: 0 6px 0 10px;
+  border-radius: var(--radius-pill);
+  background: var(--dialog-item-hover);
+  color: var(--text);
+  font-size: var(--text-sm);
+  font-weight: 550;
+  white-space: nowrap;
+}
+.palette-scope svg {
+  color: var(--muted);
+}
 .palette-list {
-  padding: 2px 10px 10px;
+  padding: 0 10px 8px;
+  scroll-padding: 34px 0 8px;
 }
 .palette-group {
-  padding: 12px 12px 4px;
+  display: flex;
+  align-items: baseline;
+  min-width: 0;
+  padding: 12px 12px 5px;
   font-size: 11px;
   font-weight: 500;
   letter-spacing: 0.08em;
   text-transform: uppercase;
+  white-space: nowrap;
+}
+.palette-subject,
+.palette-total {
+  letter-spacing: 0;
+  text-transform: none;
+  font-variant-numeric: tabular-nums;
+}
+.palette-subject {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  color: var(--text-2);
 }
 .palette-option {
   position: relative;
-  height: 34px;
+  min-height: 36px;
   padding: 0 12px;
   border-radius: 8px;
+}
+.palette-option.two-line {
+  min-height: 46px;
 }
 .palette-option[aria-selected='true'] {
   background: var(--dialog-item-hover);
@@ -882,12 +1075,128 @@
 .palette-check {
   color: var(--text);
 }
-.palette-hint {
-  font-size: 12px;
+.palette-option[aria-disabled='true'] .palette-label {
+  color: var(--text-2);
+}
+.palette-text {
+  flex: 1;
+  min-width: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 1px;
+}
+.palette-label {
+  flex: none;
+}
+.palette-option.two-line .palette-label {
+  font-weight: 500;
+}
+.palette-detail {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  min-width: 0;
+  overflow: hidden;
+  color: var(--muted);
+  font-size: var(--text-sm);
+  font-variant-numeric: tabular-nums;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+/* A transfer's state as a small dot, beside the words: colour only as a signal. */
+.palette-dot {
+  flex: none;
+  width: 6px;
+  height: 6px;
+  border-radius: 50%;
+  background: var(--faint);
+}
+.palette-dot:is([data-status='downloading'], [data-status='converting']) {
+  background: var(--state-live);
+}
+.palette-dot:is([data-status='completed'], [data-status='seeding']) {
+  background: var(--state-done);
+}
+.palette-dot[data-status='paused'] {
+  background: var(--state-wait);
+}
+.palette-dot[data-status='error'] {
+  background: var(--state-fail);
+}
+.palette-option.danger .palette-label {
+  color: var(--coral);
+}
+.palette-hint,
+.palette-note {
+  font-size: var(--text-sm);
+}
+.palette-note {
+  flex: none;
+  color: var(--muted);
+}
+.palette-keys {
+  flex: none;
+  min-width: 22px;
+  padding: 1px 7px;
+  border-radius: 5px;
+  background: var(--dialog-item);
+  color: var(--text-2);
+  font: 500 var(--text-sm) / 18px var(--font);
+  text-align: center;
+  white-space: nowrap;
+}
+.palette-option[aria-selected='true'] .palette-keys {
+  background: var(--raised);
+}
+/* A transfer's progress: the lane, under its name. */
+.palette-lane {
+  position: absolute;
+  left: 40px;
+  right: 12px;
+  bottom: 4px;
+  height: 2px;
+  border-radius: 1px;
+  background: var(--ink-soft);
+  overflow: hidden;
+}
+.palette-lane i {
+  display: block;
+  height: 100%;
+  border-radius: inherit;
+  background: var(--progress-ink);
+}
+.palette-option[data-status='paused'] .palette-lane i {
+  background: var(--muted);
+}
+.palette-more .palette-label,
+.palette-more .palette-icon {
+  color: var(--muted);
+}
+.palette-option.palette-more[aria-selected='true'] .palette-label {
+  color: var(--text);
+}
+.palette-empty {
+  padding: 22px 12px 18px;
+}
+.palette-empty p {
+  margin: 0;
+  color: var(--text-2);
+  font-size: var(--text-md);
+}
+.palette-empty .palette-empty-hint {
+  margin-top: 6px;
+  color: var(--muted);
+  font-size: var(--text-sm);
+  line-height: 1.5;
 }
 .palette-footer {
+  flex-wrap: wrap;
+  row-gap: 4px;
   border-top: 0;
   padding: 10px 20px;
+}
+.palette-footer-end {
+  margin-left: auto;
 }
 .palette-footer kbd {
   border: 0;

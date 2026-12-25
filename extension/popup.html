@@ -82,6 +82,12 @@
         </p>
       </section>
 
+      <section id="refused" class="notice refused" role="alert" hidden>
+        <p class="notice-head"><i class="dot" aria-hidden="true"></i><strong id="refused-title">FLUX did not add this link</strong></p>
+        <p id="refused-text" class="notice-text"></p>
+        <p class="notice-actions"><button id="btn-refused" class="btn quiet small">Dismiss</button></p>
+      </section>
+
       <section id="page" class="view">
         <div class="source">
           <p class="origin"><svg><use href="#i-globe" /></svg><span id="tab-url">Current page</span></p>
@@ -128,15 +134,26 @@
           <p id="connect-text" class="connect-text">FLUX Capture needs your permission in FLUX before it can send links.</p>
         </div>
         <ol id="connect-steps" class="steps">
-          <li>Open FLUX on this computer.</li>
-          <li>Choose Connect to FLUX. FLUX asks “Connect a browser?” and shows a code.</li>
-          <li>Allow it there if the code matches the one shown here.</li>
+          <li data-step="open">
+            <span class="step-mark" aria-hidden="true"><svg><use href="#i-check" /></svg><span>1</span></span>
+            <span class="step-text">Open FLUX on this computer.</span>
+          </li>
+          <li data-step="ask">
+            <span class="step-mark" aria-hidden="true"><svg><use href="#i-check" /></svg><span>2</span></span>
+            <span class="step-text">Choose <b>Connect to FLUX</b> below. FLUX asks “Connect a browser?”</span>
+          </li>
+          <li data-step="allow">
+            <span class="step-mark" aria-hidden="true"><svg><use href="#i-check" /></svg><span>3</span></span>
+            <div class="step-text">
+              <span>Compare the code, then choose <b>Allow</b> in FLUX.</span>
+              <div id="pair" class="pair" hidden>
+                <span class="group-label" id="pair-label">Code to compare</span>
+                <p id="connect-code" class="pair-code" aria-labelledby="pair-label"></p>
+                <p class="pair-wait"><i class="dot" aria-hidden="true"></i><span id="pair-state">Expires in</span><span id="pair-expiry" class="figure"></span></p>
+              </div>
+            </div>
+          </li>
         </ol>
-        <div id="pair" class="pair" hidden>
-          <span class="group-label">Code</span>
-          <p id="connect-code" class="pair-code" aria-live="polite"></p>
-          <p class="pair-wait"><i class="dot" aria-hidden="true"></i><span>Waiting for FLUX · expires in</span><span id="pair-expiry" class="figure"></span></p>
-        </div>
         <button id="btn-connect" class="btn primary wide"><span>Connect to FLUX</span></button>
       </section>
 

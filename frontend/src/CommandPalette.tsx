@@ -1,75 +1,145 @@
-import { useEffect, useId, useMemo, useRef, useState, type ReactNode } from 'react';
-import { Check, Search } from 'lucide-react';
-import { matcher } from './match';
+import { useEffect, useId, useLayoutEffect, useRef, useState, type ReactNode } from 'react';
+import { Check, ChevronRight, Search } from 'lucide-react';
+import { arrange, escapeStep, groupStep, moreLabel, moveIndex, rowsOf, type Entry, type Row } from './commandModel';
+import {
+  buildCommands,
+  findSettings,
+  findTransfers,
+  linkCommand,
+  shortcutCommands,
+  shortcutsScope,
+  type CommandContext,
+} from './commands';
+import { settingRows, useEngineSettings } from './settingRows';
 
-export interface Command {
-  id: string;
-  label: string;
-  group: string;
-  /** Shortcut or state shown at the right. */
+export interface Command extends Entry {
+  /** A count or state at the right ("3"). */
   hint?: string;
-  /** Extra words that should find this command. */
-  keywords?: string;
+  /** Its keyboard shortcut, from the one source in commandModel.ts. */
+  keys?: string;
+  /** A second line: a transfer's live state, where a setting sits. */
+  detail?: string;
+  /** Why Enter does nothing here (shortcuts that work in the queue). */
+  note?: string;
   icon?: ReactNode;
   checked?: boolean;
-  run: () => void;
-  /** A second action on ⌘↵ (Ctrl+Enter), named in the footer while the row is active. */
+  danger?: boolean;
+  /** A transfer's status, for the dot beside its line. */
+  status?: string;
+  /** A transfer's progress (0–100), drawn as the lane under it. */
+  progress?: number;
+  /** What Enter does, in the footer ("Show", "Review"). */
+  verb?: string;
+  run?: () => void;
+  /** A scope Enter opens instead of running something (Keyboard shortcuts). */
+  enter?: string;
+  /** A second action on ⌘↵ (Ctrl+Enter), named in the footer while the row is current. */
   alt?: { label: string; run: () => void };
 }
 
+const mac = /Mac|iPhone|iPad/.test(navigator.platform);
+const placeholders: Record<string, string> = {
+  Transfers: 'Search transfers by name, address or status',
+  Settings: 'Search settings',
+  [shortcutsScope]: 'Filter shortcuts',
+};
+const rowId = (row: Row<Command> | undefined) => (!row ? '' : row.kind === 'more' ? row.id : row.entry.id);
 
 /**
- * FLUX Command: a searchable list of everything the app can do. `commands` is fixed
- * for the time the palette is open; `find` adds results that depend on the query
- * (transfers), shown after the commands.
+ * FLUX Command: one field for everything the app can do. What is about the current context
+ * comes first (the selection's actions, Media Studio's or Settings' own entries), then actions,
+ * places, transfers, settings and appearance, each group capped with "Show all". The keys move
+ * through results while focus stays in the field (a combobox with aria-activedescendant).
  */
-export function CommandPalette({
-  commands,
-  find,
-  close,
-}: {
-  commands: Command[];
-  find: (query: string) => Command[];
-  close: () => void;
-}) {
+export function CommandPalette({ ctx, close }: { ctx: CommandContext; close: () => void }) {
   const ref = useRef<HTMLDialogElement>(null);
+  const field = useRef<HTMLInputElement>(null);
   const list = useRef<HTMLDivElement>(null);
   const pressedOutside = useRef(false);
+  // Where the pointer last was: hover moves the current row only when the pointer really moves,
+  // not when the list scrolls under a pointer at rest.
+  const pointer = useRef<{ x: number; y: number } | null>(null);
   const ids = useId();
   const [query, setQuery] = useState('');
-  const [active, setActive] = useState(0);
-  useEffect(() => {
+  const [scope, setScope] = useState<string>();
+  const [active, setActive] = useState({ id: '', index: 0 });
+  const engine = useEngineSettings(ctx.settings.config, ctx.settings.setConfig);
+
+  // Opens at once with the field focused; focus goes back where it was when FLUX Command closes.
+  useLayoutEffect(() => {
     const el = ref.current!;
+    const opener = document.activeElement instanceof HTMLElement ? document.activeElement : null;
     el.showModal();
-    return () => el.close();
+    field.current?.focus();
+    return () => {
+      el.close();
+      if (opener?.isConnected && opener !== document.body) opener.focus({ preventScroll: true });
+    };
   }, []);
-  const results = useMemo(() => {
-    const q = query.trim();
-    const score = matcher(q);
-    const ranked = commands
-      // A match in the label outranks one found only through keywords or the group name.
-      .map((c, order) => ({
-        c,
-        order,
-        score: Math.max(score(c.label), score((c.keywords ?? '') + ' ' + c.group) / 2),
-      }))
-      .filter((r) => r.score > 0)
-      .sort((a, b) => (q ? b.score - a.score : 0) || a.order - b.order)
-      .map((r) => r.c);
-    return q ? [...ranked, ...find(q)] : ranked;
-  }, [commands, find, query]);
-  const current = results[Math.min(active, results.length - 1)];
+
+  const q = query.trim();
+  const shortcuts = scope === shortcutsScope;
+  const commands = buildCommands(ctx);
+  const entries: Command[] = shortcuts
+    ? shortcutCommands(ctx, commands)
+    : [
+        ...linkCommand(ctx, query),
+        ...commands,
+        ...findTransfers(ctx, query, scope === 'Transfers'),
+        ...(q && (!scope || scope === 'Settings') ? findSettings(ctx, settingRows(ctx.settings, engine), query) : []),
+      ];
+  const sections = arrange(entries, query, shortcuts ? { whole: true } : { scope, lead: ctx.workspace === 'Settings' ? ['Settings'] : [] });
+  const rows = rowsOf(sections);
+  let index = rows.findIndex((row) => rowId(row) === active.id);
+  if (index < 0) index = Math.min(active.index, rows.length - 1);
+  const current = rows[index];
+  const pick = (i: number) => setActive({ id: rowId(rows[i]), index: i });
+  const reset = () => setActive({ id: '', index: 0 });
+
+  // Keep the current row in view (with its group's heading when it is the group's first row).
+  const currentId = rowId(current);
+  useLayoutEffect(() => {
+    const option = list.current?.querySelector<HTMLElement>('[data-current]');
+    if (!option) return;
+    if (!option.previousElementSibling?.matches('[role="option"]'))
+      option.parentElement?.scrollIntoView({ block: 'nearest' });
+    option.scrollIntoView({ block: 'nearest' });
+  }, [currentId, index]);
+
+  // The number of results, read out politely once typing pauses.
+  const count = rows.filter((row) => row.kind === 'entry').length;
+  const summary = count ? count + (count === 1 ? ' result' : ' results') + (scope ? ' in ' + scope : '') : 'No results';
+  const [said, setSaid] = useState('');
   useEffect(() => {
-    list.current
-      ?.querySelector('[aria-selected="true"]')
-      ?.scrollIntoView({ block: 'nearest' });
-  }, [active, results]);
-  function run(command: Command | undefined, alternate = false) {
-    if (!command) return;
+    const timer = setTimeout(() => setSaid(summary), 400);
+    return () => clearTimeout(timer);
+  }, [summary]);
+
+  function choose(row: Row<Command> | undefined, alternate = false) {
+    if (!row) return;
+    if (row.kind === 'more') {
+      setScope(row.group);
+      reset();
+      return;
+    }
+    const command = row.entry;
+    if (command.enter && !alternate) {
+      setScope(command.enter);
+      setQuery('');
+      reset();
+      return;
+    }
     const action = alternate ? command.alt?.run : command.run;
     if (!action) return;
     close();
     action();
+  }
+  function escape() {
+    const step = escapeStep(query, scope);
+    if (step === 'clear') setQuery('');
+    else if (step === 'leave') setScope(undefined);
+    else close();
+    reset();
   }
   const outside = (e: { target: EventTarget; clientX: number; clientY: number }) => {
     const el = ref.current;
@@ -77,22 +147,29 @@ export function CommandPalette({
     const b = el.getBoundingClientRect();
     return e.clientX < b.left || e.clientX > b.right || e.clientY < b.top || e.clientY > b.bottom;
   };
-  // Group consecutive results under their heading, keeping the ranked order.
-  const groups: { name: string; items: { command: Command; index: number }[] }[] = [];
-  results.forEach((command, index) => {
-    const last = groups.at(-1);
-    if (last?.name === command.group) last.items.push({ command, index });
-    else groups.push({ name: command.group, items: [{ command, index }] });
-  });
+  const page = () => Math.max(1, Math.floor((list.current?.clientHeight ?? 320) / 40) - 1);
   const optionId = (i: number) => ids + '-option-' + i;
+  const selectionSubject = ctx.targets.length > 1 ? ctx.targets.length + ' transfers' : ctx.current?.filename;
+  const escapeWord = escapeStep(query, scope) === 'clear' ? 'clear' : escapeStep(query, scope) === 'leave' ? 'back' : 'close';
+  const enterWord =
+    current?.kind === 'more'
+      ? 'show all'
+      : current?.entry.enter
+        ? 'open'
+        : current?.entry.run
+          ? (current.entry.verb ?? 'run').toLowerCase()
+          : '';
+  const alt = current?.kind === 'entry' ? current.entry.alt : undefined;
+
+  let at = 0;
   return (
     <dialog
       ref={ref}
       className="palette"
-      aria-label="Command palette"
+      aria-label="FLUX Command"
       onCancel={(e) => {
         e.preventDefault();
-        close();
+        escape();
       }}
       onPointerDown={(e) => (pressedOutside.current = outside(e))}
       onClick={(e) => {
@@ -102,31 +179,56 @@ export function CommandPalette({
     >
       <div className="palette-input">
         <Search size={16} aria-hidden="true" />
+        {scope && (
+          <span className="palette-scope" aria-hidden="true">
+            {scope}
+            <ChevronRight size={14} />
+          </span>
+        )}
         <input
-          autoFocus
+          ref={field}
           role="combobox"
+          aria-label={scope ? 'FLUX Command: ' + scope : 'FLUX Command'}
           aria-expanded="true"
           aria-controls={ids + '-list'}
-          aria-activedescendant={current ? optionId(results.indexOf(current)) : undefined}
+          aria-activedescendant={current ? optionId(index) : undefined}
           aria-autocomplete="list"
-          placeholder="Type a command or a file name"
+          aria-describedby={ids + '-keys'}
+          placeholder={(scope && placeholders[scope]) || 'Search commands, transfers and settings'}
           value={query}
           spellCheck={false}
+          autoComplete="off"
           onChange={(e) => {
-            setQuery(e.target.value);
-            setActive(0);
+            const value = e.target.value;
+            // ? on its own opens the shortcuts list.
+            if (!scope && value === '?') {
+              setScope(shortcutsScope);
+              setQuery('');
+            } else setQuery(value);
+            reset();
           }}
           onKeyDown={(e) => {
-            const n = results.length;
-            if (e.key === 'ArrowDown' || e.key === 'ArrowUp') {
+            if (e.nativeEvent.isComposing) return;
+            const plain = !e.altKey && !e.metaKey && !e.ctrlKey && !e.shiftKey;
+            const moved = plain ? moveIndex(e.key, index, rows.length, page()) : undefined;
+            if (moved !== undefined) {
               e.preventDefault();
-              if (n) setActive((i) => (Math.min(i, n - 1) + (e.key === 'ArrowDown' ? 1 : n - 1)) % n);
-            } else if (e.key === 'PageDown' || e.key === 'PageUp') {
+              pick(moved);
+            } else if (e.key === 'Tab') {
+              // Focus stays in the field; Tab jumps between groups instead.
               e.preventDefault();
-              if (n) setActive((i) => Math.max(0, Math.min(n - 1, i + (e.key === 'PageDown' ? 8 : -8))));
+              const next = groupStep(rows, index, e.shiftKey);
+              if (next !== undefined) pick(next);
             } else if (e.key === 'Enter') {
               e.preventDefault();
-              run(current, e.metaKey || e.ctrlKey);
+              choose(current, e.metaKey || e.ctrlKey);
+            } else if (e.key === 'Escape') {
+              e.preventDefault();
+              escape();
+            } else if (e.key === 'Backspace' && !query && scope) {
+              e.preventDefault();
+              setScope(undefined);
+              reset();
             } else if ((e.metaKey || e.ctrlKey) && e.key.toLowerCase() === 'k') {
               e.preventDefault();
               close();
@@ -134,50 +236,141 @@ export function CommandPalette({
           }}
         />
       </div>
-      <div className="palette-list" role="listbox" id={ids + '-list'} aria-label="Commands" ref={list}>
-        {groups.map((group) => (
-          <div role="group" aria-labelledby={ids + '-' + group.name} key={group.name + group.items[0].index}>
-            <div className="palette-group" id={ids + '-' + group.name} role="presentation">
-              {group.name}
-            </div>
-            {group.items.map(({ command, index }) => (
-              <div
-                key={command.id}
-                id={optionId(index)}
-                role="option"
-                aria-selected={command === current}
-                className="palette-option"
-                onMouseMove={() => command !== current && setActive(index)}
-                onClick={(e) => run(command, e.metaKey || e.ctrlKey)}
-              >
-                <span className="palette-icon" aria-hidden="true">
-                  {command.icon}
-                </span>
-                <span className="palette-label">{command.label}</span>
-                {command.checked && <Check size={14} className="palette-check" aria-label="current" />}
-                {command.hint && <span className="palette-hint">{command.hint}</span>}
+      <div
+        className="palette-list"
+        role="listbox"
+        id={ids + '-list'}
+        aria-label={scope ?? 'Results'}
+        ref={list}
+        // Clicking a row must not take focus from the field.
+        onMouseDown={(e) => e.preventDefault()}
+        onPointerMove={(e) => {
+          const last = pointer.current;
+          pointer.current = { x: e.clientX, y: e.clientY };
+          if (!last || (last.x === e.clientX && last.y === e.clientY)) return;
+          const row = (e.target as Element).closest<HTMLElement>('[data-row]');
+          if (row && Number(row.dataset.row) !== index) pick(Number(row.dataset.row));
+        }}
+      >
+        {sections.map((section, s) => {
+          const heading = ids + '-group-' + s;
+          const more = section.total > section.items.length;
+          return (
+            <div role="group" aria-labelledby={heading} key={section.name}>
+              <div className="palette-group" id={heading} role="presentation">
+                {section.name}
+                {section.name === 'Selection' && selectionSubject && (
+                  <span className="palette-subject">{'\u00a0· ' + selectionSubject}</span>
+                )}
+                {more && section.name !== 'Selection' && <span className="palette-total">{'\u00a0· ' + section.total}</span>}
               </div>
-            ))}
+              {section.items.map((command) => {
+                const i = at++;
+                const isCurrent = i === index;
+                return (
+                  <div
+                    key={command.id}
+                    id={optionId(i)}
+                    role="option"
+                    data-row={i}
+                    data-current={isCurrent || undefined}
+                    data-status={command.status}
+                    aria-selected={isCurrent}
+                    aria-disabled={!command.run && !command.enter ? true : undefined}
+                    className={'palette-option' + (command.detail ? ' two-line' : '') + (command.danger ? ' danger' : '')}
+                    onClick={(e) => choose(rows[i], e.metaKey || e.ctrlKey)}
+                  >
+                    <span className="palette-icon" aria-hidden="true">
+                      {command.icon}
+                    </span>
+                    <span className="palette-text">
+                      <span className="palette-label">{command.label}</span>
+                      {command.detail && (
+                        <span className="palette-detail">
+                          {command.status && <i className="palette-dot" data-status={command.status} aria-hidden="true" />}
+                          {command.detail}
+                        </span>
+                      )}
+                    </span>
+                    {command.checked && <Check size={14} className="palette-check" aria-label="current" />}
+                    {command.hint && <span className="palette-hint">{command.hint}</span>}
+                    {command.note && <span className="palette-note">{command.note}</span>}
+                    {command.keys && (
+                      <kbd className="palette-keys" aria-label={'Shortcut ' + command.keys}>
+                        {command.keys}
+                      </kbd>
+                    )}
+                    {command.progress !== undefined && (
+                      <span className="palette-lane" aria-hidden="true">
+                        <i style={{ width: Math.min(100, Math.max(0, command.progress)) + '%' }} />
+                      </span>
+                    )}
+                  </div>
+                );
+              })}
+              {more &&
+                (() => {
+                  const i = at++;
+                  const isCurrent = i === index;
+                  return (
+                    <div
+                      id={optionId(i)}
+                      role="option"
+                      data-row={i}
+                      data-current={isCurrent || undefined}
+                      aria-selected={isCurrent}
+                      className="palette-option palette-more"
+                      onClick={() => choose(rows[i])}
+                    >
+                      <span className="palette-icon" aria-hidden="true">
+                        <ChevronRight size={16} />
+                      </span>
+                      <span className="palette-text">
+                        <span className="palette-label">{moreLabel(section.name, section.total)}</span>
+                      </span>
+                    </div>
+                  );
+                })()}
+            </div>
+          );
+        })}
+        {!rows.length && (
+          <div className="palette-empty">
+            <p>{q ? 'Nothing matches “' + q + '”' + (scope ? ' in ' + scope + '.' : '.') : 'Nothing here yet.'}</p>
+            <p className="palette-empty-hint">
+              {scope
+                ? 'Press ' + (mac ? '⌫' : 'Backspace') + ' with the field empty to search everything.'
+                : 'Try part of a file name, a status such as paused, a setting such as Tor or limit, or paste a link to add it.'}
+            </p>
           </div>
-        ))}
-        {!results.length && <p className="palette-empty">Nothing matches “{query.trim()}”.</p>}
+        )}
       </div>
-      <footer className="palette-footer" aria-hidden="true">
+      <p className="sr" role="status" aria-live="polite">
+        {said}
+      </p>
+      <footer className="palette-footer" id={ids + '-keys'}>
         <span>
           <kbd>↑</kbd>
           <kbd>↓</kbd> move
         </span>
-        <span>
-          <kbd>↵</kbd> {current?.group === 'Transfers' ? 'show' : 'run'}
-        </span>
-        {current?.alt && (
+        {enterWord && (
           <span>
-            <kbd>{/Mac|iPhone|iPad/.test(navigator.platform) ? '⌘↵' : 'Ctrl ↵'}</kbd> {current.alt.label.toLowerCase()}
+            <kbd>↵</kbd> {enterWord}
+          </span>
+        )}
+        {alt && (
+          <span>
+            <kbd>{mac ? '⌘↵' : 'Ctrl ↵'}</kbd> {alt.label.toLowerCase()}
           </span>
         )}
         <span>
-          <kbd>esc</kbd> close
+          <kbd>esc</kbd> {escapeWord}
         </span>
+        {!scope && (
+          <span className="palette-footer-end">
+            <kbd>?</kbd> shortcuts
+          </span>
+        )}
       </footer>
     </dialog>
   );

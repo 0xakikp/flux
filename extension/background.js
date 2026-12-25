@@ -105,7 +105,7 @@ async function sendLinks(links, tab) {
       else outcome.added++;
     } catch (err) {
       if (err.name === 'PairingRequired') throw err;
-      outcome.failed.push({ link, error: err.message });
+      outcome.failed.push({ link, error: err.message, refused: !!err.refused });
     }
   }
   return outcome;
@@ -163,7 +163,7 @@ chrome.contextMenus.onClicked.addListener(async (info, tab) => {
       result.download?.filename || result.filename,
     );
   } catch (err) {
-    notify('Unable to add download', err.message);
+    notify(err.refused ? 'FLUX did not add this' : 'Unable to add download', err.message);
   }
 });
 function notify(title, message) {
@@ -455,7 +455,7 @@ chrome.runtime.onMessage.addListener((request, sender, sendResponse) => {
       .then((data) =>
         sendResponse({ success: true, review: !!data.review, duplicate: !!data.duplicate, id: data.download?.id || data.id }),
       )
-      .catch((err) => sendResponse({ success: false, error: err.message }));
+      .catch((err) => sendResponse({ success: false, error: err.message, refused: !!err.refused }));
     return true;
   }
   if (request.action === 'sendLinks') {
