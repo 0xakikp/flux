@@ -2,7 +2,7 @@ import { useEffect, useRef, useState } from 'react';
 import type { Job } from './downloads';
 
 export type TransferAction = 'pause' | 'resume' | 'retry';
-export function transferAction(job: Job): TransferAction | undefined {
+export function transferAction(job: Pick<Job, 'type' | 'status'>): TransferAction | undefined {
   if (job.type === 'convert') return;
   if (['queued', 'downloading', 'seeding'].includes(job.status)) return 'pause';
   if (job.status === 'paused') return 'resume';
