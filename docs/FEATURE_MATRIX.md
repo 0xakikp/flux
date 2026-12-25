@@ -1,6 +1,6 @@
 # Feature matrix
 
-Every capability the owner asked for, and what the code actually does. Audited on 2026-12-24 against `feat/kelex-next` at `333f3ef`, and updated the same day for the credential store, the total download limit, the extension verification, the design directions, network recovery and Direction D (merged up to `c61ad04`). The requirements are the five owner briefs: the original autonomous programme, the FLUX rebrand, the consolidation and verification brief, the design refinement brief, and Direction D: Adaptive Flow.
+Every capability the owner asked for, and what the code actually does. Audited on 2026-12-24 against `feat/kelex-next` at `333f3ef`, and updated the same day for the credential store, the total download limit, the extension verification, the design directions, network recovery and Direction D (merged up to `c61ad04`). Updated on 2026-12-25 for the release candidate (`4fe300e`): network privacy, the per-transfer direct connection for torrents, FLUX Command and the shared action registry, and the packaged-app runs. The requirements are the five owner briefs: the original autonomous programme, the FLUX rebrand, the consolidation and verification brief, the design refinement brief, and Direction D: Adaptive Flow.
 
 The code was read for every row. A row counts as verified only when a passing test or a recorded run exercised it. A plan, a design note or a document is never counted as a feature.
 
@@ -15,28 +15,28 @@ The code was read for every row. A row counts as verified only when a passing te
 | **Deferred** | Not implemented on purpose, for the technical or ownership reason given. |
 
 The Evidence column gives the proof for each row:
-- **Test file** (`*.test.*`): from the suite run for this audit. The first audit ran 83 tests; the latest run passed all 185 with a scratch `HOME` on 2026-12-24 ([`TEST_REPORT.md`](TEST_REPORT.md)).
+- **Test file** (`*.test.*`): from the suite run for this audit. The first audit ran 83 tests; the latest run passed all 253 with a scratch `HOME` on 2026-12-25 ([`TEST_REPORT.md`](TEST_REPORT.md)).
 - **Audit run**: exercised for this audit against a scratch engine on port 3601, with a local fixture server on port 3699.
 - **Browser**: a headless-Chrome check against an isolated engine, recorded in [`TEST_REPORT.md`](TEST_REPORT.md). It shows the web layer, not the packaged app.
-- **Scratch app**: the packaged scratch build (`com.flux.rctest`).
+- **Scratch app**: a packaged scratch build with a scratch identifier (`com.flux.nativetest` and `com.flux.dreviewtest` on 2026-12-24; `com.flux.rctest` and `com.flux.probetest` for the release candidate on 2026-12-25).
 - **Code**: read, but not exercised.
 
 ## Summary
 
 | Status | Rows |
 |---|---:|
-| Verified | 159 |
-| Not verified | 29 |
+| Verified | 172 |
+| Not verified | 24 |
 | Partial | 63 |
-| Missing | 66 |
-| Deferred | 10 |
-| **Total** | **327** |
+| Missing | 63 |
+| Deferred | 9 |
+| **Total** | **331** |
 
-Counted from the rows below on 2026-12-24, after the owner adopted Direction D · Adaptive Flow as the one interface (D-24) and the consolidation that followed. Rows that once said "review builds only" now describe the release.
+Counted from the rows below on 2026-12-25 for the release candidate (`4fe300e`), by each row's Status cell; the platform table at the end is not counted. The 2026-12-24 summary (327 rows) had not been recounted after that day's last changes: its rows already held 168 verified, 28 not verified, 63 missing and 9 deferred. Four rows moved from not verified to verified on 2026-12-25, from the packaged-app runs (a Studio drop, the window's minimum size, the traffic lights) and the progress glide's measurement. Rows that once said "review builds only" now describe the release.
 
 The biggest gaps, by the owner's own priorities:
 
-- **Not yet verified in the packaged app:** drags, file pickers, playback, Open and Reveal. They need a person at the window. The native window and menus were verified in a scratch build ([`verification/NATIVE_DESKTOP.md`](verification/NATIVE_DESKTOP.md)).
+- **Not yet verified in the packaged app:** drags from Finder and a browser, file pickers, Open and Reveal. They need a person at the window ([`verification/MANUAL_CHECKLIST.md`](verification/MANUAL_CHECKLIST.md)). The native window and menus, and Media Studio's playback, trim, export, Stop and Retry, were verified in scratch builds ([`verification/NATIVE_DESKTOP.md`](verification/NATIVE_DESKTOP.md)).
 - **Not built:**
   - FLUX Flow in the app;
   - scheduling;
@@ -46,7 +46,7 @@ The biggest gaps, by the owner's own priorities:
   - torrent file selection;
   - notifications and a tray;
   - batch export, and export presets people can save, in Media Studio.
-- **Design:** Direction D is the only interface (D-24). Directions A, B and C are archived in `design/archive/directions-2026-12-24/`; the consolidated app has not yet been run as a packaged app.
+- **Design:** Direction D is the only interface (D-24). Directions A, B and C are archived in `design/archive/directions-2026-12-24/`. The consolidated app ran as a packaged scratch build on 2026-12-25.
 
 ---
 
@@ -111,7 +111,7 @@ The biggest gaps, by the owner's own priorities:
 | HTTP source, connection, resume and integrity information | Partial | Shows host, connection count and route. No resume capability or integrity. |
 | Segmented transfer map from real engine data | Missing | Needs piece data from aria2 RPC. Nothing is drawn without it. |
 | Connection activity indicators | Partial | The status-bar arrows light while data moves. There is no per-transfer indicator. |
-| Smooth progress transitions | Not verified | A 0.4 s width transition on the progress bar (`App.css:750`). |
+| Smooth progress transitions | Verified | Bars glide to each reading over 1 s (`transition: width 1s linear`, `Flow.css`); measured in [`PERFORMANCE_REPORT.md`](PERFORMANCE_REPORT.md#release-candidate-2026-12-25), where the glide is the per-frame layout cost. Reduce motion turns it off. |
 | Completion transition | Missing | |
 
 ## 4. Signature experiences
@@ -251,9 +251,9 @@ The biggest gaps, by the owner's own priorities:
 | Convert, trim audio, reframe video and export (existing features kept) | Verified | `media-studio.test.mjs`. |
 | 14 export formats (MP4, MOV, MKV, WebM, AVI, TS, MP3, M4A, AAC, WAV, FLAC, OGG, Opus, AIFF) | Verified | `media-studio.test.mjs`. |
 | Choose a source from Downloads | Verified | Browser (CSP check opened an engine-streamed video, ready state 4). |
-| Drop a file to import | Not verified | `onDrop` in `MediaStudio.tsx`. |
-| Video preview | Verified | Browser; not tried in the packaged app. |
-| Audio playback | Verified | Browser: an AAC source plays through the Studio's audio element, with the canvas waveform as the timeline (`rc/studio/after/`). Not tried in the packaged app. |
+| Drop a file to import | Verified | Scratch app (2026-12-25): a `drop` carrying a `File` on the stage loaded it from its `blob:` address and played it ([`verification/NATIVE_DESKTOP.md`](verification/NATIVE_DESKTOP.md#release-candidate-2026-12-25)). A real drag from Finder is in the manual checklist. |
+| Video preview | Verified | Browser, and the scratch app: the engine-streamed clip loaded to ready state 4 with its first frame shown before Play, and played 2.9 s in 3 s with no dropped frames ([`verification/NATIVE_DESKTOP.md`](verification/NATIVE_DESKTOP.md#release-candidate-2026-12-25)). |
+| Audio playback | Verified | Browser: an AAC source plays through the Studio's audio element, with the canvas waveform as the timeline (`rc/studio/after/`). Scratch app: the video's audio track loaded and played unmuted; WebKit does not report decoded audio, and it was not checked by ear. |
 | Frame scrubbing | Verified | Engine frames (`media-studio.test.mjs`); range slider in the UI. |
 | Timeline | Verified | A ruler, a filmstrip from the engine's frames, the waveform, trim handles and a playhead (`StudioTimeline.tsx`). The ruler's labels never meet or run past the end at any width, with minor ticks where there is room (`studio-model.test.ts`); the transport folds to icons under 640 px. There is no zoom. Browser captures at 900, 1280 and 1440 px in `design/review/kelex-next/rc/studio/after/`. |
 | Waveform from real audio | Verified | The engine route `GET /convert/source/:id/waveform` (peak and RMS per bucket from one FFmpeg decode) is verified by `studio-media.test.mjs`. Media Studio draws it on a canvas at the device pixel ratio from two cached layers, redrawn in an animation frame; no long tasks while dragging a handle or the split ([`PERFORMANCE_REPORT.md`](PERFORMANCE_REPORT.md)). |
@@ -261,7 +261,7 @@ The biggest gaps, by the owner's own priorities:
 | Crop and reposition with aspect presets (9:16, square and others) | Verified | `media-studio.test.mjs` (reframe); drag and zoom in the UI. |
 | Resolution and quality settings | Not verified | `quality` and `resolution` in the export schema. |
 | Output size estimate | Missing | |
-| Export progress | Verified | FFmpeg's progress (`out_time` over the clip's length), the time taken and the bytes written, with Stop, which ends FFmpeg's process group and removes the partial file; a stopped, failed or interrupted export offers Retry (`studio-media.test.mjs`, `studio-presets.test.mjs`; browser recording `rc/studio/work/studio-trim-export-cancel.mp4`). The export also runs as a transfer in Downloads. |
+| Export progress | Verified | FFmpeg's progress (`out_time` over the clip's length), the time taken and the bytes written, with Stop, which ends FFmpeg's process group and removes the partial file; a stopped, failed or interrupted export offers Retry (`studio-media.test.mjs`, `studio-presets.test.mjs`; browser recording `rc/studio/work/studio-trim-export-cancel.mp4`). The export also runs as a transfer in Downloads. In the scratch app: an MP4 export of a trim, Stop on a WebM export (partial file removed) and Retry, checked with ffprobe ([`verification/NATIVE_DESKTOP.md`](verification/NATIVE_DESKTOP.md#release-candidate-2026-12-25)). |
 | Export history | Partial | Exports appear in Downloads, and Media Studio lists the engine's conversions with Show in Downloads and Open as source. |
 | Batch conversion | Missing | |
 | Reusable export presets | Partial | Media Studio offers presets that fit the source and tool, each a real format, quality and size. Each of the 11 is exported in `studio-presets.test.mjs` and checked with ffprobe: container, codecs, picture size, crop ratio and length. They are fixed; people cannot save their own. |
@@ -308,8 +308,8 @@ Extension rows were checked on 2026-12-24 in a scratch Chrome profile against a 
 
 | Capability | Status | Evidence and notes |
 |---|---|---|
-| Native window: resizing, minimum 900 × 600 | Not verified | `tauri.conf.json`. |
-| Traffic lights | Not verified | Overlay title bar, at position (12, 21). |
+| Native window: resizing, minimum 900 × 600 | Verified | Scratch app (2026-12-24): a corner drag resized it exactly, and it stopped at 900 × 600 ([`verification/NATIVE_DESKTOP.md`](verification/NATIVE_DESKTOP.md)). |
+| Traffic lights | Verified | Scratch app: overlay title bar; the buttons sit 1–1.5 px above the top bar's centre line (in [`KNOWN_ISSUES.md`](KNOWN_ISSUES.md)). |
 | Native file pickers | Not verified | HTML file inputs in New download and Media Studio, which open WebKit's system panel. |
 | Drag and drop in the packaged app | Not verified | `dragDropEnabled: false`, so HTML5 drops reach the page. |
 | macOS menu bar | Verified | `menu.rs`; ids and enable rules unit-tested. In a scratch build the menus, their enabled state and the items pressed acted as labelled. Help, Services and Cut/Copy/Paste were deliberately not pressed ([`verification/NATIVE_DESKTOP.md`](verification/NATIVE_DESKTOP.md)). |
@@ -323,7 +323,7 @@ Extension rows were checked on 2026-12-24 in a scratch Chrome profile against a 
 | Menu shortcuts in the packaged app | Not verified | |
 | `magnet:` and `.torrent` associations | Deferred | Must not be registered on the owner's Mac during testing. |
 | Sleep and wake recovery | Missing | |
-| Engine stops when the app quits or is killed | Verified | `engine-lifecycle.test.mjs` 3 of 3 on the scratch app; `processes.test.mjs`. |
+| Engine stops when the app quits or is killed | Verified | `engine-lifecycle.test.mjs` 3 of 3 on the scratch app (2026-12-24); `processes.test.mjs`. Release candidate (2026-12-25): SIGTERM to the app stopped its engine, and an engine killed with SIGKILL was restarted by the app, in two scratch builds ([`verification/NATIVE_DESKTOP.md`](verification/NATIVE_DESKTOP.md#release-candidate-2026-12-25)). |
 | Sidecar engine reused after a proof check | Verified | `engine-lifecycle.test.mjs`. |
 | Close window, quit app and stop engine are distinct | Missing | |
 | Launch at login | Deferred | Must not register login items during testing. |

@@ -1,6 +1,6 @@
 # Native desktop verification
 
-This page records what the packaged FLUX desktop app does on macOS when run as a real `.app`, not as the interface in a browser. The tests were run on 2026-12-24 on the owner's Mac (macOS 26.5, Apple silicon, two displays). The owner was using the Mac at the same time, so every step was set up to avoid disturbing them or their data. Some checks need a person at the window. They are listed as not verified, with the scripts that would run them.
+This page records what the packaged FLUX desktop app does on macOS when run as a real `.app`, not as the interface in a browser. The tests were run on 2026-12-24 and 2026-12-25 on the owner's Mac (macOS 26.5, Apple silicon, two displays). The owner was using the Mac at the same time, so every step was set up to avoid disturbing them or their data. Some checks need a person at the window. They are listed as not verified, with the scripts that would run them.
 
 The evidence is in `design/review/native/`, which git ignores. It holds window captures, one recording and the scratch run's engine log. Each row below names its file.
 
@@ -211,11 +211,60 @@ The single request from byte 0 after recovery was checked against a scratch engi
 
 Still not verified in these builds, for the same reason as above (a person at the window): drags, file pickers, playback, Open and Reveal. A relaunch with resume at launch on was not tried in the app.
 
+## Release candidate (2026-12-25)
+
+Run on 2026-12-25 against the release candidate (`4fe300e`), to check the consolidated Direction D interface, Media Studio, security, the engine's lifecycle and isolation in the real WebKit window. Evidence: `design/review/kelex-next/rc/native/` (git-ignored), with `probe/` and `rc-app/` for the two builds.
+
+- **Builds.** Both were built with `npx tauri build --bundles app`, `CARGO_TARGET_DIR` in a scratch folder, and a scratch identifier. Both are ad-hoc signed and declare no document types or URL schemes.
+  - **RC app** (`com.flux.rctest`, "FLUX RC Test"): the production interface as `npm run build` makes it.
+  - **Probe app** (`com.flux.probetest`): the same interface with one extra script, `probe.js`. It was added to a scratch copy of `frontend/dist`, and the build used `beforeBuildCommand: ""`. The script drives Media Studio from inside the page and posts what it sees to a loopback report server. It never reached the repository or the RC app: the RC app sent no reports.
+- **Isolation.** Each app was launched with `open -g -n`, so it never came to the front. Its `--env` set a scratch `HOME` and `DOWNLOAD_DIR`, `FLUX_ISOLATED=1` and port 3211. No `FLUX_TOKEN` was passed, so the release engine made its own token file, as an installed app does. Both engines logged a `Data folders` line naming only the run's scratch folders, with `isolated: true` (`data-folders.json`).
+  - Before each launch, the run script refused any identifier other than `com.flux.*test`, refused if any macOS folder for the identifier already existed, and refused if the port was taken.
+  - Afterwards it deleted `~/Library/WebKit/<id>`, `~/Library/Caches/<id>`, and the identifier's folders in `DARWIN_USER_TEMP_DIR` and `DARWIN_USER_CACHE_DIR`. It then checked that `HTTPStorages`, `Saved Application State`, `Preferences`, `Application Support` and `Logs` held nothing for either identifier.
+- **No input to the desktop.** No mouse or keyboard event was posted to the macOS session, and no window was moved, raised or focused.
+  - The probe used DOM events inside the app's own page: `click`, `keydown` and a `drop` carrying a `File`.
+  - Only the test window was captured (`screencapture -l`).
+  - The RC app was only observed, and set up through its engine's API.
+- **Sources.** A loopback fixture server on 3299 served an FFmpeg-made 20 s clip (1280 × 720, 30 fps H.264 with an AAC tone), a second copy for the drop, and throttled files.
+
+### Media Studio in the probe app
+
+| Check | Result | Evidence |
+|---|---|---|
+| Opening a completed video loads it from the engine's file route (`http://127.0.0.1:3211/api/v1/files/stream/…`) under the app's Content Security Policy | Verified: `readyState` 4, 1280 × 720, 20 s, one audio track, first frame shown before Play | `probe-reports.jsonl` (`source-loaded`) |
+| Playback with sound | Verified: unmuted `play()` advanced 2.906 s in 3 s, 54 frames presented, 0 dropped | `studio-play-unmuted.png`, `play-unmuted` |
+| Frame step and one-second step | Verified: one frame = 0.0343 s, one second = 1.000 s | `trim` |
+| Trim with I and O | Verified: the sliders read "0:05.00, frame 150" and "0:12.03, frame 361" | `trim` |
+| Export (Web MP4, ⌘↩) | Verified: "clip - clip.mp4", H.264 1280 × 720 with AAC, 7.03 s (ffprobe) | `studio-export-1.png`, `exports.txt` |
+| Cancel an export (Compact WebM of the whole file, Stop) | Verified: "Stopped · the partial file was removed"; no `.flux-export-*` file left | `studio-export-stop.png`, `exports.txt` |
+| Retry the stopped export | Verified: clip.webm, VP9 1280 × 720 with Opus, 20.008 s, 9.9 MB | `studio-export-retry.png`, `exports.txt` |
+| A file dropped on the stage | Verified: plays from its `blob:tauri://localhost/…` address, `readyState` 4, advanced 2.902 s, 57 frames presented, 0 dropped | `studio-drop-loaded.png`, `drop-loaded`, `drop-play-unmuted` |
+
+The window was behind other windows the whole time, and WebKit paints an occluded window less often. About 18 frames a second were presented, from a 30 fps clip, with none dropped. Smoothness at the front is in the manual checklist. WebKit does not report decoded audio bytes, so sound was checked only as a track that loaded and played unmuted, not by ear.
+
+### Security, lifecycle and the release interface (both apps)
+
+| Check | Probe app | RC app | Evidence |
+|---|---|---|---|
+| 21 security checks: tokens, Host and Origin, an unpaired extension, symlinks and traversal, arbitrary export paths, Tor for a magnet, settings ranges, the modes of the token, state folder and state file, and no secret query or token on any command line or in the log | 21 / 21 | 21 / 21 | `security.txt` |
+| The engine killed with SIGKILL is started again by the app | Verified: PID 37442 → 39465 | Verified: PID 29781 → 30256 | `engine-restart.txt`, `after-engine-restart.png` |
+| Quitting the app (SIGTERM) stops its engine, and no process of the run is left | Verified | Verified | `quit.txt` |
+| Downloads in D's Flow with the inspector, its preview, and the shared transfer actions (Open, Show in Finder, Copy link, Download again, Open in Media Studio, Remove) | — | Verified | `rc-app/downloads.png` |
+| The RC app's bundle holds no probe or review code | — | Verified: no reports reached the server; the bundle checks in [`../TEST_REPORT.md`](../TEST_REPORT.md) | — |
+
+### Found and fixed in this run
+
+- **No first frame in WebKit.** A newly opened video showed an empty stage until Play: WebKit stopped at `readyState` 1 with `preload="metadata"`. The player now seeks once its metadata arrives, and the frame shows (`4fe300e`).
+- **An interrupted `play()` switched the Studio to frames.** A refused `play()` (AbortError, NotAllowedError) was treated as a codec the window cannot play. Now only `NotSupportedError` is (`b4348eb`). Found in Chrome while preparing the probe, and checked in the app.
+
+Still not verified in the app, because they need a person at the window: drags from Finder and a browser, file pickers, Open and Show in Finder, Hide and Close Window, row keyboard, full screen, ⌘N focus, and playback at the front. [`MANUAL_CHECKLIST.md`](MANUAL_CHECKLIST.md) covers them, on the debug build's own profile.
+
 ## Bugs found and fixed
 
 1. **Debug builds ran on the owner's real data.** They used the real `HOME`, engine token, port 3001 and download folder, and the installed app's log folder. Fixed by the development profile above. Commit `6fb46a1`.
 2. **FLUX Command showed an empty list in the desktop app.** `.palette-list` used `flex: 1`, a 0 basis, inside a column flexbox that has only `max-height`. WebKit collapses such a list to nothing; Chrome sizes it from its content, which is why browser reviews never showed the problem. The list now uses `flex: 1 1 auto` (`frontend/src/App.css`). Checked in the app: `11-menu-command.png` before, `21-palette-cmd-k.png` after.
 3. **Dialogs opened with focus on Close.** React runs `autoFocus` while the `<dialog>` is still closed, when nothing in it can take focus. `showModal()` then focuses the first control, which is Close. The modal now focuses its `[data-autofocus]` element after `showModal()`. That element is the link field in New download and Cancel in the delete confirmation. Typecheck and lint pass. **Not yet checked in the app.**
+4. **No first frame in WebKit; an interrupted `play()` switched the Studio to frames.** See [Release candidate](#release-candidate-2026-12-25). Commits `4fe300e`, `b4348eb`.
 
 ## Open issues found
 

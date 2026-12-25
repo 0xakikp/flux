@@ -1,10 +1,19 @@
 # FLUX Capture verification
 
-The browser extension was checked three times, each time loaded in a real Chrome, connected to a FLUX engine and driven through every flow it offers:
+The browser extension was checked four times, each time loaded in a real Chrome, connected to a FLUX engine and driven through every flow it offers:
 
-- the **pairing stepper and refusals** on 2026-12-25, recorded first below, with FLUX's side of pairing;
+- a **release-candidate rerun** on 2026-12-25, recorded first below;
+- the **pairing stepper and refusals** on 2026-12-25, with FLUX's side of pairing;
 - the **Direction D redesign** of the popup and review window on 2026-12-24;
 - the **first pass** on 2026-12-24, on the design before it. That record is kept as it was, under [First pass](#first-pass-before-the-redesign).
+
+## Release candidate rerun (2026-12-25)
+
+The full check was run once more against the release candidate, after every merge. The engine and the extension are unchanged since `e576a20`, and the interface differs only in Media Studio, the Tor default's note and unused styles. The run used the same driver (`design/review/kelex-next/rc/extension/tools/verify.mjs`), a fresh scratch Chrome profile with `--use-mock-keychain`, and scratch engines on 3721 and 3722 with the fixture site on 3723.
+
+- **Results:** 55 checks, 54 verified, 1 partial. The partial is the same as before: headless Chrome grants the optional `cookies` permission without showing its dialog. That dialog is in [`MANUAL_CHECKLIST.md`](MANUAL_CHECKLIST.md).
+- **Isolation:** no Content Security Policy violation. Requests went only to the scratch engines, the fixture site and Chrome's own pages. Both engines logged `Data folders` inside the run's scratch home.
+- **Evidence:** `design/review/kelex-next/rc/extension/` (`results.json`, `request-hosts.json`, the popup and review states in dark and light, and the capture, pairing, reconnection, and pause-and-resume recordings). FLUX's side of pairing is in `desktop/` there; those screens have not changed since they were captured.
 
 ## Pairing stepper and refusals (2026-12-25)
 

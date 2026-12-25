@@ -6,7 +6,7 @@
 - **Line numbers** refer to commit `90ce289`. During the review, another agent left an uncommitted FLUX rebrand in the working tree: `backend/src/utils/brand.ts`, `FLUX_*`/`KELEX_*` env aliases, a `.flux` state dir next to the legacy `.kelex`, and renamed tool markers. I read that diff. It changes **no** finding: state, including credentials, still lives inside the download folder (`brand.ts` `stateDir()`), and Origin/Host/auth handling is unchanged. Line numbers in the working tree may differ by a few lines.
 
 
-## Remediation status (FLUX 3.0 development, 2026-12-24)
+## Remediation status (FLUX 3.0 development, 2026-12-24, updated 2026-12-25)
 
 The review predates the FLUX rename and keeps the names it reviewed. Fixes are on `feat/kelex-next`, with tests in `backend/test/security.test.mjs`, `desktop/test/extension-handoff.test.mjs` and the desktop shell's unit test.
 
@@ -19,10 +19,10 @@ The review predates the FLUX rename and keeps the names it reviewed. Fixes are o
 | F-05 | Fixed | Browser origins: the app, `chrome-extension://` and `moz-extension://` origins, and `FLUX_ALLOWED_ORIGINS`. Extension tokens are bound to the origin that paired. `/files/download` is removed. |
 | F-06 | Fixed | The desktop shell, CLI and extension send a token only to an engine that answers a random challenge with an HMAC of that token bound to the port they dialled. A squatter can neither answer nor relay the proof from another port. Residual: pairing trusts the engine that answers when the user pairs, so pair while FLUX is open, and allow only codes you started. |
 | F-07 | Partly fixed | Credential, RSS and state files are written atomically with mode 0600 in a 0700 folder. aria2, curl and yt-dlp get site and proxy logins on standard input, never on argv, in their environment or in a file; proxy logins are kept in the credential store, not in `state.json` (state version 6; [`NETWORK_PRIVACY.md`](NETWORK_PRIVACY.md)). A credential-store abstraction and a journalled, verified migration to the Keychain through the desktop app (a peer-checked Unix socket in a 0700 folder; secrets never on argv) are implemented and tested with stand-ins (`credentials.test.mjs`, the vault's Rust tests); they are built only with `--features keychain` until tried on a real keychain ([`design/CREDENTIAL_STORE.md`](design/CREDENTIAL_STORE.md)). The CLI no longer needs the password on the command line, and `--debug` hides it. Open: the plaintext file remains the default. |
-| F-08 | Fixed | Tor uses `socks5h`. Torrents refuse Tor and proxies, and the app hides the option for them. While Tor is the default for new downloads, a torrent, magnet or `.torrent` file is refused unless that download chooses a direct connection (`useTor: false`, `flx torrent --direct`), and a torrent saved with a route by an older version is stopped when it starts (`settings.test.mjs`, `security.test.mjs`). RSS checks, the torrent search, source lookups and extractor updates follow the Tor default too, and are refused rather than sent directly when Tor cannot be used (`network-routing.test.mjs`; [`NETWORK_PRIVACY.md`](NETWORK_PRIVACY.md)). |
+| F-08 | Fixed | Tor uses `socks5h`. Torrents refuse Tor and proxies, and the app hides the option for them. While Tor is the default for new downloads, a torrent, magnet or `.torrent` file is refused unless that download chooses a direct connection (`useTor: false`, `flx torrent --direct`), and a torrent saved with a route by an older version is stopped when it starts (`settings.test.mjs`, `security.test.mjs`). RSS checks, the torrent search, source lookups and extractor updates follow the Tor default too, and are refused rather than sent directly when Tor cannot be used (`network-routing.test.mjs`; [`NETWORK_PRIVACY.md`](NETWORK_PRIVACY.md)). The direct choice for one torrent is made and confirmed in FLUX itself, after a warning that peers and trackers see the public IP address; the Tor setting does not change, and a retry or Download again keeps the transfer's own route. A paired browser or any token without full control that asks for a direct connection while Tor is on gets 403 (`torrent-direct.test.mjs`). |
 | F-09 | Fixed | Finished and seeding downloads get `com.apple.quarantine`. |
-| F-10 | Fixed | `npm audit` reports no vulnerabilities for the engine or the interface. `@fastify/static` and `uuid` were removed, and zod updated to 4. |
-| F-11 | Fixed | The packaged app has a Content Security Policy: only its own scripts and styles, and network access only to itself and the loopback engine. The window may use only menu events, the window theme, and dragging and zooming by the title bar, plus FLUX's own commands. Checked against the production build in Chrome; in a scratch build of the app, the page loaded and reached its engine. |
+| F-10 | Fixed | `npm audit` reports no vulnerabilities for the engine, the interface or the root package, development dependencies included (2026-12-25, after `npm audit fix` updated four development-only packages under `eslint` and `tsx`). `@fastify/static` and `uuid` were removed, and zod updated to 4. |
+| F-11 | Fixed | The packaged app has a Content Security Policy: only its own scripts and styles, and network access only to itself and the loopback engine. The window may use only menu events, the window theme, and dragging and zooming by the title bar, plus FLUX's own commands. Checked against the production build in Chrome. In scratch builds of the release candidate (2026-12-25) the page loaded, reached its engine, played a video from the engine's file route and a dropped file from its `blob:` address, and showed thumbnails under the policy ([`verification/NATIVE_DESKTOP.md`](verification/NATIVE_DESKTOP.md#release-candidate-2026-12-25)). |
 | F-12 | Partly fixed | Updating the extractor needs a full-control token, so only the app and CLI can trigger it. Signature verification is open. |
 | F-13 | Partly fixed | Request logs record paths without query strings. Proxy logins are no longer in API answers, socket messages or `state.json`: a job keeps the proxy address and a key to the credential store (state version 6, with a migration). Engine log lines, job logs, stored errors, API error replies, crash output and the CLI's `--debug` output remove URL logins, proxy and gate logins and Basic credentials; feed and item URLs are logged without their query (`credential-leaks.test.mjs`, `state-v6.test.mjs`, `privacy-units.test.mjs`). Open: the desktop app creates `engine.log` with default permissions and does not rotate it, and full source URLs and referers stay in state and payloads, which the interface shows. |
 | F-14 | Partly fixed | FLUX's own requests (feeds, the torrent search, extractor updates) allow only `http` and `https`, also on redirects, and follow at most 5 redirects (3 for the GitHub API). Open: blocking local and private addresses for automated sources. |
@@ -39,6 +39,32 @@ The review predates the FLUX rename and keeps the names it reviewed. Fixes are o
 | New | Fixed | RSS feed checks, the torrent search and source lookups went directly even with Tor as the default. They now take the route of the operation (the feed's or search's own choice, else the Tor default), through curl with `socks5h`, and are refused with the reason and the setting when Tor is down, the proxy cannot be used or curl is missing; nothing falls back to a direct connection (`network-routing.test.mjs`, `routed-fetch.test.mjs`). |
 | New | Open | FFmpeg's command line, which yt-dlp builds, carries the media address and, for sites that use them, `-headers` and `-cookies`, readable with `ps` while FFmpeg runs. Proxy logins are not on it. Needs a change in how yt-dlp starts FFmpeg. |
 | F-19 | Partly fixed | `trustProxy` is off, CORS credentials are off, and aria2 and curl ignore personal config files. |
+
+
+### Live checks against the packaged release candidate (2026-12-25)
+
+These were run against two scratch builds of the release candidate (`com.flux.rctest` and `com.flux.probetest`). Each was launched with `open -g -n` on a scratch home, with `FLUX_ISOLATED=1` and port 3211, and with no `FLUX_TOKEN`, so the engine made its own token file as an installed app does. A scratch script, `secprobe.sh`, sent the requests with curl. It gave curl the token through a 0600 header file, never on a command line. Both builds passed 21 of 21:
+
+| Area | Check | Expected | Both builds |
+|---|---|---|---|
+| Token | No token; a wrong token | 401 | Pass |
+| Host | A foreign `Host`; `localhost` with the token | 403; 200 | Pass |
+| Origin | A foreign web `Origin`; an unpaired `chrome-extension://` origin without a token | 403; 401 | Pass |
+| Token | The health answer does not carry the token | absent | Pass |
+| Paths | A link out of the download folder; `../` traversal | 403 | Pass |
+| Studio | An export from a path instead of a source id | 400 | Pass |
+| Routes | Tor for a magnet | 400 | Pass |
+| Settings | Values out of range | 400, nothing applied | Pass |
+| Files | `~/.flux/engine-token` 0600 in a 0700 folder; the state folder 0700; `state.json` 0600 | modes as given | Pass |
+| Credentials | While a transfer from a link with a secret query runs: the secret on no process's command line (`ps -axww`), the engine token on none | none | Pass |
+| Logs | The engine log holds neither the secret query nor the token | none | Pass |
+
+In the same runs:
+- **Engine isolation.** Each engine logged `Data folders` with only the run's scratch paths and `isolated: true`.
+- **Process lifecycle.** An engine killed with SIGKILL was started again by the app, with a new PID. Quitting the app (SIGTERM) stopped its engine, and no process of the run was left.
+- **macOS folders.** What the identifier created in `~/Library` and the per-user temporary and cache folders was deleted afterwards and checked absent.
+
+Evidence: `design/review/kelex-next/rc/native/{probe,rc-app}/security.txt`, `engine-restart.txt`, `quit.txt` and `data-folders.json` (git-ignored). The engine-level versions of these checks run in `npm test` (`security.test.mjs`, `credential-leaks.test.mjs`, `network-routing.test.mjs`, `torrent-direct.test.mjs`, `isolation.test.mjs`).
 
 ---
 

@@ -1,10 +1,63 @@
 # Performance report
 
-Measured on 2026-12-24. Every number below comes from a run of the scripts in `scripts/perf/`; none is estimated. Anyone can repeat them.
+Measured on 2026-12-24, with the release-candidate runs added on 2026-12-25. Every number below comes from a run of the scripts in `scripts/perf/`; none is estimated. Anyone can repeat them.
 
 **Machine:** Apple M1 Max, macOS 26.5.2, Node 22.23.1, Chrome 159 headless at 1280 × 800 (device scale 1). The desktop app uses WKWebView, not Chrome, so absolute times in the app will differ. The before and after comparison is like for like.
 
-## Interface: the Downloads queue
+## Release candidate (2026-12-25)
+
+The same scripts were run again on the release-candidate code (`4fe300e` and its interface, which `4fe300e` does not change). The machine was shared with other work (load average 11–17), so small differences between runs are noise.
+
+### Interface, like for like in Table
+
+**Method.** Two `VITE_FLUX_DEMO=1` builds: **before** is `b63018f` (2026-12-24, before Direction D became the only interface), **after** is the release candidate. A fresh install opens in Flow, but the old build has only the table. To compare the same thing, a scratch copy of `scripts/perf/queue.mjs` stored `{"version":3,"presentation":"table"}` under `flux.workspace.v3` before the page loaded, and it counted `.flow-row` as well as `.job-row`. That copy changes nothing else. Three runs of each; the median, with the range in brackets. Demo mode adds 15 fixed rows to the number asked for.
+
+| Transfers | Build | First rows | Long tasks while loading | DOM elements | JS heap | Script while moving | Style and layout while moving | Search | Jump to middle |
+|---:|---|---:|---:|---:|---:|---:|---:|---:|---:|
+| 115 | before | 114 ms (103–114) | 58 ms | 3,971 | 5.1 MB | 3.2 ms/s | 10.9 ms/s | 10 ms | 12 ms |
+| 115 | after | 142 ms (140–146) | 87 ms | 3,755 | 5.2 MB | 4.0 ms/s | 29.0 ms/s | 12 ms | 14 ms |
+| 1,015 | before | 114 ms (113–119) | 65 ms | 1,042 | 8.4 MB | 4.0 ms/s | 6.2 ms/s | 29 ms | 14 ms |
+| 1,015 | after | 136 ms (134–153) | 86 ms | 1,128 | 5.8 MB | 4.9 ms/s | 15.9 ms/s | 30 ms | 17 ms |
+| 10,015 | before | 144 ms (139–151) | 76 ms | 1,042 | 25.4 MB | 16.1 ms/s | 6.3 ms/s | 36 ms | 20 ms |
+| 10,015 | after | 186 ms (174–187) | 104 ms | 1,128 | 12.2 MB | 23.4 ms/s | 16.0 ms/s | 38 ms | 20 ms |
+
+Neither build had a long task during the ten progress ticks, at any size. With no transfers both show the empty state in 85–92 ms.
+
+**What the numbers say.**
+
+- The release candidate's table is slower to first paint than the old one by 22–42 ms, with 20–30 ms more long-task time while loading. It uses less heap at 1,000 and 10,000 rows.
+- Script time while moving is 0.8–7.3 ms/s higher. That is under 2.5 % of each second at 10,000 rows. The cause was not isolated.
+- **Style and layout while moving is 2.5 to 2.7 times the old figure, at every size.** The cause is the progress glide. Direction D eases each bar to its new width over one second (`transition: width 1s linear` in `Flow.css`). Readings arrive about once a second, so some bar is always mid-transition, and a width transition lays the page out on every frame.
+  - With the glide alone switched off by a test stylesheet, style and layout fell from 22.0 to 1.4 ms/s at 1,015 transfers, and from 22.7 to 1.2 ms/s at 10,015. Layouts fell from 60 a second to about 3.
+  - With **Reduce motion** on, the app turns every transition off (`index.css`), so this cost does not arise.
+  - The glide is part of the approved design, so it was not changed. A version that moves only on the compositor (`transform: scaleX`) would avoid the layouts. That is a design decision, listed in [`KNOWN_ISSUES.md`](KNOWN_ISSUES.md).
+
+### Interface, as a fresh install opens it (Flow)
+
+`scripts/perf/queue.mjs` unchanged, three runs, release candidate only (`renderedRows` counts `.job-row`, so it reads 0 here):
+
+| Transfers | First rows | Long tasks while loading | DOM elements | JS heap | Script while moving | Style and layout while moving | Search |
+|---:|---:|---:|---:|---:|---:|---:|---:|
+| 115 | 92 ms | 0 ms | 918 | 3.3 MB | 3.8 ms/s | 25.3 ms/s | 11 ms |
+| 1,015 | 95 ms | 0 ms | 912 | 6.9 MB | 6.2 ms/s | 27.1 ms/s | 13 ms |
+| 10,015 | 121 ms | 102 ms | 912 | 14.2 MB | 33.2 ms/s | 26.7 ms/s | 28 ms |
+
+Flow keeps the DOM at about 910 elements whatever the queue size, and it had no long tasks during ticks. Its style and layout time is the same progress glide as above.
+
+### Engine
+
+`node scripts/perf/engine.mjs`, two runs:
+
+| Records | Start to first list | `GET /downloads` (median of 11) | Payload | Durable state write | Engine memory (RSS) |
+|---:|---:|---:|---:|---:|---:|
+| 0 | 417, 268 ms | 2.6, 2.4 ms | 0 MB | 5.0 ms | 107–108 MB |
+| 100 | 290, 242 ms | 2.6 ms | 0.04 MB | 6.3, 6.0 ms | 107–108 MB |
+| 1,000 | 276, 247 ms | 5.0, 4.4 ms | 0.35 MB | 12.1, 10.9 ms | 117–122 MB |
+| 10,000 | 395, 351 ms | 22.1, 20.3 ms | 3.54 MB | 67.8, 64.7 ms | 165–178 MB |
+
+With one transfer moving for 30 seconds over 10,000 records: 2 state writes and 16.1 MB written, in both runs. These match the 2026-12-24 "after" figures below.
+
+## Interface: the Downloads queue (2026-12-24)
 
 **Method.** Two production builds with demo data enabled (`VITE_FLUX_DEMO=1`): **before** is commit `68354ce`, the last commit before the queue work; **after** is the code as of `8707f6c`. Each build was opened with synthetic queues of 0, 115, 1,015 and 10,015 transfers (demo mode adds 15 fixed rows to the requested count). In those queues about one transfer in eight is downloading, and demo mode advances them once a second. Three runs of each; the table shows the median, with the range in brackets.
 
@@ -96,7 +149,7 @@ The hour runs spread from 2.9 to 7.1 s on the shared machine; the cause of the s
 
 The two window-resize tasks are the whole app's layout on the first sizes; they were not split further.
 
-## Engine
+## Engine (2026-12-24)
 
 **Method.** Synthetic `state.json` files with 0 to 10,000 completed records, each with a 120-sample speed history as real records have. Each run uses a fresh temporary HOME and download folder.
 
