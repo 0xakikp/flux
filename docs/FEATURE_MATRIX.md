@@ -58,13 +58,13 @@ The biggest gaps, by the owner's own priorities:
 | Themes: Obsidian, Graphite, Light, System, each complete | Verified | Token sets in `index.css`. 90 review shots: 7 views × 3 themes × 4 sizes, plus System with macOS dark and light (`screens/rc`, browser). |
 | Semantic tokens for colour, type, spacing, radius, elevation and motion | Verified | `index.css`, [`DESIGN_SYSTEM.md`](DESIGN_SYSTEM.md). No colour literals anywhere in `frontend/src` outside `index.css` (grep). |
 | Typography evaluated: Inter, Geist, system, JetBrains Mono | Partial | Compared side by side in the review directions: system (A), Inter (B), Geist and Geist Mono (C). D uses Geist and Geist Mono, bundled as woff2 subsets with the OFL (`frontend/src/fonts/`), so nothing is fetched from the network. JetBrains Mono not tried. |
-| Tabular numerals for speeds, sizes, percentages | Verified | 14 `tabular-nums` rules; visible in the review shots. |
+| Tabular numerals for speeds, sizes, percentages | Verified | 25 `tabular-nums` rules and the `.num` class (counts in the sidebar, Pulse and Flow); visible in the review shots. |
 | Density: Compact, Balanced, Relaxed; Balanced for new installs | Verified | `layout-model.test.ts` ("fresh install gets balanced density"). |
 | Customised rows, columns, thumbnails and charts kept across upgrades | Verified | `layout-model.test.ts`, tests 50–56. |
-| Motion tokens and reduced motion | Partial | `--ease` and `--dur*` tokens, a reduced-motion rule and a 0.4 s progress-width transition exist. There are no state, panel, dialog or completion transitions, and no keyframes outside the startup mark. |
+| Motion tokens and reduced motion | Verified | `--m-*` tokens (90–240 ms) and a reduced-motion rule. The inspector's dock, the sidebar's modes, the Flow and Table switch and the folds are CSS transitions that reverse part-way (D-27); measured mid-transition in headless Chrome and recorded reversed (`design/review/kelex-next/rc/visual/interrupted-transitions*.mp4`, local). |
 | Screenshots at 900×600, 1280×800, 1440×900, 1920×1080 | Verified | `screens/rc`, taken in headless Chrome, not in the native window. |
-| Screenshots of sidebar expanded and collapsed | Deferred | The sidebar was removed at the owner's request ("i dont like the left sidebar approach"). |
-| Interaction recordings (video or GIF) | Missing | None in the review package. |
+| Screenshots of sidebar expanded and collapsed | Verified | D-24 brought the sidebar back. Expanded at 1280 px and a rail at 900 px in every theme, and a rail at 1280 px with the inspector open (`design/review/kelex-next/rc/visual/after/`, local, browser). The hidden mode was measured (width 0, `inert`) but not captured on its own. |
+| Interaction recordings (video or GIF) | Verified | Recordings of D in `design/review/kelex-next/d/` and of reversed transitions in `rc/visual/` (local, headless Chrome against a scratch engine). |
 | Screenshots of notifications | Missing | FLUX has no notifications. |
 
 ## 2. Downloads workspace
@@ -100,7 +100,7 @@ The biggest gaps, by the owner's own priorities:
 | Compact collapsed inspector | Verified | One line that still names the selection, from the inspector's own button or Appearance and layout › Inspector › One line. Browser captures. |
 | Inspector hidden completely, remembered | Verified | `layout-model.test.ts` ("collapsed pane honoured"). |
 | Details section: source, type, size, speed, ETA, route | Verified | Browser. |
-| Activity section: live speed history | Verified | Browser ("Peak 871.2 KB/s · Last 60 readings"), `history.test.ts`. |
+| Activity section: live speed history | Verified | A canvas chart at the display's pixel ratio of the last 60 real readings (`LiveChart.tsx`), with waiting and offline states. Browser ("Peak 116.4 KB/s · last 60 readings"), `history.test.ts`, `chart.test.ts`. |
 | Engine log section | Verified | The review shots show aria2's real log. |
 | Files section (torrent and media files) | Missing | |
 | Connections section | Partial | A connection count and peer counts appear in Details. There is no per-connection view. |
@@ -149,7 +149,7 @@ The biggest gaps, by the owner's own priorities:
 |---|---|---|
 | ⌘K command field with keyboard-first navigation | Verified | Rebuilt on 2026-12-25: groups with headers, ranking, per-group caps and Show all; ↑ ↓, PageUp/PageDown, Home/End, Tab between groups, Escape clears, then leaves a scope, then closes; Backspace on an empty field leaves a scope; focus trapped and returned; combobox, listbox and `aria-activedescendant` with a polite result count. 25 checks in headless Chrome with CDP keys ([`design/DIRECTION_D.md`](design/DIRECTION_D.md#flux-command)); `command-model.test.ts`, `match.test.ts`. |
 | Add, search, workspaces, pause and resume all, retry failed, settings sections and single settings, views, Flow/Table, inspector dock, sidebar, themes, densities | Verified | Browser: a single setting opens Settings with focus on its control ("transfers at once"); a pasted link offers Add as a download, which opens New download without adding it; `commands.tsx`. |
-| Selection and transfer actions: pause, resume, retry, open, show in Finder, copy link, download again, Media Studio, remove | Verified | One set of rules with the context menu (`transferActions.ts`, `command-model.test.ts`). Transfers are found by name, address and status with their live state, progress and speed; ↵ shows the transfer in Flow or Table with the inspector, ⌘↵ runs its main action (browser). |
+| Selection and transfer actions: pause, resume, retry, open, show in Finder, copy link, download again, Media Studio, remove | Verified | The row menu's choices from the one action model (D-26: `actionModel.ts`; `actionModel.test.ts`, `command-model.test.ts`). Transfers are found by name, address and status with their live state, progress and speed; ↵ shows the transfer in Flow or Table with the inspector, ⌘↵ runs its main action (browser). |
 | Change bandwidth profiles | Missing | There are no profiles, and no speed-limit command. |
 | Open finished files | Partial | Open is offered in the desktop app for a finished file, as in the context menu (`command-model.test.ts`). The desktop app was not built in this pass, so it was not seen there. |
 | Destructive commands keep their confirmation | Verified | Remove… in the Selection group opens the Remove dialog ("Remove 1 transfer?"), and Escape leaves the queue unchanged (browser). |
@@ -241,7 +241,7 @@ The biggest gaps, by the owner's own priorities:
 | Resume after restart | Verified | `torrents.test.mjs` (restart keeps a paused torrent and its limits). |
 | Clear diagnostics for dead torrents | Verified | `torrents.test.mjs` / `queue.test.mjs` (stops after 10 minutes with a clear message). |
 | Storage management | Partial | Storage breakdown chart. No torrent-specific tools. |
-| Tor refused for torrents | Verified | `security.test.mjs` (Tor refused); `settings.test.mjs`: with Tor as the default, a magnet without a route choice, with Tor or with a proxy is refused with the reason, and one that chooses a direct connection (`useTor: false`) is added. The interface cannot send that choice yet ([`KNOWN_ISSUES.md`](KNOWN_ISSUES.md)). |
+| Tor refused for torrents | Verified | `security.test.mjs` (Tor refused); `settings.test.mjs`: with Tor as the default, a magnet without a route choice, with Tor or with a proxy is refused with the reason, and one that chooses a direct connection (`useTor: false`) is added. New download asks for that choice for the one torrent and a confirmation, with Add disabled until both (`newDownloadModel.test.ts`; checked in headless Chrome against an isolated engine, Obsidian and Light: nothing sent before the confirmation, aria2 given no proxy, the Tor setting unchanged). Retries keep the route, and a paired browser cannot choose direct (`torrent-direct.test.mjs`). The inspector names the route (`transferStatus.test.ts`). |
 | Torrent search through the route | Verified | `network-routing.test.mjs`: through Tor by the default or `useTor=true` (names resolved by Tor), directly with `useTor=false`, and refused (502) when Tor is down. Only from the API and `flx search`. |
 
 ## 7. Media Studio
@@ -253,18 +253,18 @@ The biggest gaps, by the owner's own priorities:
 | Choose a source from Downloads | Verified | Browser (CSP check opened an engine-streamed video, ready state 4). |
 | Drop a file to import | Not verified | `onDrop` in `MediaStudio.tsx`. |
 | Video preview | Verified | Browser; not tried in the packaged app. |
-| Audio playback | Not verified | |
+| Audio playback | Verified | Browser: an AAC source plays through the Studio's audio element, with the canvas waveform as the timeline (`rc/studio/after/`). Not tried in the packaged app. |
 | Frame scrubbing | Verified | Engine frames (`media-studio.test.mjs`); range slider in the UI. |
-| Timeline | Verified | A ruler, a filmstrip from the engine's frames, the waveform, trim handles and a playhead (`StudioTimeline.tsx`, `studio-model.test.ts`; browser captures in `design/review/kelex-next/d/studio/` and `rc/consolidation/`). |
-| Waveform from real audio | Verified | The engine route `GET /convert/source/:id/waveform` (peak and RMS per bucket from one FFmpeg decode) is verified by `studio-media.test.mjs`, and Media Studio draws it under the filmstrip. |
-| Trim handles | Verified | Handles on the timeline that are the cutter's start and end, moved with the pointer or the arrow keys, plus Start here and End here. |
+| Timeline | Verified | A ruler, a filmstrip from the engine's frames, the waveform, trim handles and a playhead (`StudioTimeline.tsx`). The ruler's labels never meet or run past the end at any width, with minor ticks where there is room (`studio-model.test.ts`); the transport folds to icons under 640 px. There is no zoom. Browser captures at 900, 1280 and 1440 px in `design/review/kelex-next/rc/studio/after/`. |
+| Waveform from real audio | Verified | The engine route `GET /convert/source/:id/waveform` (peak and RMS per bucket from one FFmpeg decode) is verified by `studio-media.test.mjs`. Media Studio draws it on a canvas at the device pixel ratio from two cached layers, redrawn in an animation frame; no long tasks while dragging a handle or the split ([`PERFORMANCE_REPORT.md`](PERFORMANCE_REPORT.md)). |
+| Trim handles | Verified | Frame-accurate: trim points are boundaries of the source's frames at ffprobe's exact rate (hundredths for audio). I and O at the playhead, Start and End typed as seconds or m:ss, handles with 24 px targets that snap to the playhead, never cross and keep a 0.1 s minimum. Every preset's export is within one frame of a 90-frame trim at 30000/1001 (`studio-presets.test.mjs`, `studio-model.test.ts`; browser run in `rc/studio/work/`). |
 | Crop and reposition with aspect presets (9:16, square and others) | Verified | `media-studio.test.mjs` (reframe); drag and zoom in the UI. |
 | Resolution and quality settings | Not verified | `quality` and `resolution` in the export schema. |
 | Output size estimate | Missing | |
-| Export progress | Verified | Media Studio lists the engine's conversions with their FFmpeg progress and a Stop that ends FFmpeg and removes the partial output (`studio-media.test.mjs`); the export also runs as a transfer in Downloads. |
+| Export progress | Verified | FFmpeg's progress (`out_time` over the clip's length), the time taken and the bytes written, with Stop, which ends FFmpeg's process group and removes the partial file; a stopped, failed or interrupted export offers Retry (`studio-media.test.mjs`, `studio-presets.test.mjs`; browser recording `rc/studio/work/studio-trim-export-cancel.mp4`). The export also runs as a transfer in Downloads. |
 | Export history | Partial | Exports appear in Downloads, and Media Studio lists the engine's conversions with Show in Downloads and Open as source. |
 | Batch conversion | Missing | |
-| Reusable export presets | Partial | Media Studio offers presets that fit the source and tool, each a real format, quality and size (`studio-model.test.ts`). They are fixed; people cannot save their own. |
+| Reusable export presets | Partial | Media Studio offers presets that fit the source and tool, each a real format, quality and size. Each of the 11 is exported in `studio-presets.test.mjs` and checked with ffprobe: container, codecs, picture size, crop ratio and length. They are fixed; people cannot save their own. |
 | Video compression | Partial | Quality levels and resolution only. No compression to a target size. |
 | Audio extraction | Verified | `media-studio.test.mjs` audio exports. |
 | Video to GIF | Missing | |

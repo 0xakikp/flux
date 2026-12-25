@@ -86,6 +86,16 @@ The ranges overlap at every size, with no long tasks either way, so the change w
 
 The hour runs spread from 2.9 to 7.1 s on the shared machine; the cause of the spread was not isolated. Decoding is limited to 120 s (see [`KNOWN_ISSUES.md`](KNOWN_ISSUES.md)); a second request during a decode waits for the same FFmpeg rather than starting another.
 
+**Drawing (2026-12-25).** The interface asks for 1,600 points and draws them on a canvas at the device pixel ratio. The bars are drawn once per size, theme and source into two cached layers (outside and inside the trim); a handle drag only composites them, in the next animation frame. Measured in headless Chrome 2× on the same shared Mac, against a scratch engine, with a `longtask` PerformanceObserver (tasks of 50 ms or more), two runs each:
+
+| Interaction | Long tasks |
+|---|---|
+| Dragging a trim handle across the waveform of an 8 s audio source (150 pointer moves; the tall canvas fills the timeline) | none, none |
+| Moving the split 20 steps (the canvas and the tall waveform resize) | none, none |
+| 25 window sizes from 900 × 700 to 1,450 × 850 (the whole app lays out again) | 53 and 52 ms, none |
+
+The two window-resize tasks are the whole app's layout on the first sizes; they were not split further.
+
 ## Engine
 
 **Method.** Synthetic `state.json` files with 0 to 10,000 completed records, each with a 120-sample speed history as real records have. Each run uses a fresh temporary HOME and download folder.

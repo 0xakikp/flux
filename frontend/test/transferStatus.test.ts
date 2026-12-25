@@ -3,6 +3,7 @@ import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import type { Job } from '../src/downloads.ts';
 import {
+  routeLabel,
   isActive,
   isWaiting,
   matchesView,
@@ -76,4 +77,15 @@ test('the inspector says since when, through which route, and when FLUX gives up
   assert.match(waitingDetail({ ...waiting, useTor: true, proxy: 'socks5h://127.0.0.1:9050' }, time), /tries again through Tor from time/);
   assert.match(waitingDetail({ ...waiting, proxy: 'http://proxy.example:8080' }, time), /tries again through its proxy from time/);
   assert.equal(waitingDetail(job({ status: 'queued' }), time), '');
+});
+
+test('the inspector names the route a transfer was given, and says what a direct torrent exposes', () => {
+  assert.equal(routeLabel({ useTor: true, proxy: 'socks5h://127.0.0.1:9050', type: 'http' }), 'Tor');
+  assert.equal(routeLabel({ proxy: 'socks5://10.0.0.2:1080', type: 'youtube' }), 'SOCKS5 proxy · 10.0.0.2:1080');
+  assert.equal(routeLabel({ proxy: 'http://proxy.example:3128', type: 'http' }), 'HTTP proxy · proxy.example:3128');
+  // The engine sends an address it could not read as ***@host; it is shown as it came.
+  assert.equal(routeLabel({ proxy: '***@proxy.example', type: 'http' }), 'Proxy · ***@proxy.example');
+  assert.equal(routeLabel({ useTor: false, type: 'magnet' }), 'Direct · peers and trackers see your IP address');
+  assert.equal(routeLabel({ type: 'torrent' }), 'Direct · peers and trackers see your IP address');
+  assert.equal(routeLabel({ useTor: false, type: 'http' }), 'Direct');
 });

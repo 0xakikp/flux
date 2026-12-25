@@ -29,7 +29,10 @@ export interface Job {
   userAgent?: string;
   cookiesFromBrowser?: string;
   useTor?: boolean;
+  /** The proxy's address only; its login stays in the engine's credential store (state v6). */
   proxy?: string;
+  /** The key of that stored login, which Download again hands back so the same proxy is used. */
+  proxyCredential?: string;
   seeds?: number;
   peers?: number;
   leechers?: number;
@@ -64,6 +67,7 @@ export {
   statusLabel,
   waitingNote,
   waitingDetail,
+  routeLabel,
 } from './transferStatus';
 export const categories = ['Videos', 'Audio', 'Images', 'Documents', 'Archives', 'Torrents', 'Files'];
 export const categoryNames: Record<string, string> = { Files: 'Other files' };
@@ -85,8 +89,12 @@ export async function downloadAgain(job: Job): Promise<string> {
     format: job.format,
     referer: job.referer,
     userAgent: job.userAgent,
-    useTor: job.useTor,
+    // A direct connection for a torrent is decided again for each transfer: a torrent is sent
+    // without one, so with Tor on for new downloads the engine refuses it and asks for that choice
+    // in New download; with Tor off it runs direct, as every torrent does.
+    useTor: job.type === 'torrent' || job.type === 'magnet' ? undefined : job.useTor,
     proxy: job.proxy,
+    proxyCredential: job.proxy ? job.proxyCredential : undefined,
     force: true,
     cookiesFromBrowser: job.cookiesFromBrowser,
   });

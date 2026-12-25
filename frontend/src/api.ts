@@ -1,4 +1,5 @@
 import { demo, demoRequest } from './demo';
+import { refusal } from './refusal';
 // Resolves where the FLUX Engine API lives.
 // Inside the Tauri app, the Rust side starts the backend sidecar, checks that it is ours, and
 // reports its URL and token. Outside Tauri (`npm run dev` for UI work) both come from
@@ -42,13 +43,13 @@ export const wsUrl = (path: string) => `${base.replace(/^http/, 'ws')}${path}?t=
 /** Reads either error envelope ({ error } or Fastify's { message }), and bodies that are not JSON. */
 async function readResponse<T>(res: Response, fallback: string): Promise<T> {
   const text = await res.text();
-  let data: { error?: string; message?: string } | undefined;
+  let data: { error?: string; message?: string; statusCode?: number } | undefined;
   try {
     data = text ? JSON.parse(text) : {};
   } catch {
     /* an HTML error page or an empty body */
   }
-  if (!res.ok) throw new Error(data?.error || data?.message || res.statusText || fallback);
+  if (!res.ok) throw new Error(refusal(data) || res.statusText || fallback);
   if (data === undefined) throw new Error(fallback);
   return data as T;
 }
@@ -59,8 +60,10 @@ function deadline(path: string, signal?: AbortSignal) {
   return signal && 'any' in AbortSignal ? AbortSignal.any([signal, timeout]) : (signal ?? timeout);
 }
 
-export async function importTorrent(file: File): Promise<{ duplicate: boolean; download: {id:string} }> {
-  const response = await fetch(apiUrl('/api/v1/torrents/import?filename=' + encodeURIComponent(file.name)), {
+/** `useTor: false` is a confirmed direct choice for this torrent (New download asks for it while Tor is on). */
+export async function importTorrent(file: File, useTor?: false): Promise<{ duplicate: boolean; download: {id:string} }> {
+  const query = 'filename=' + encodeURIComponent(file.name) + (useTor === false ? '&useTor=false' : '');
+  const response = await fetch(apiUrl('/api/v1/torrents/import?' + query), {
     method: 'POST', headers: { ...authHeaders(), 'Content-Type': 'application/x-bittorrent' }, body: file,
     signal: deadline('/torrents/import'),
   });

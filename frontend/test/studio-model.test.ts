@@ -2,6 +2,21 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import {
+  boundaryValue,
+  firstKept,
+  frameAt,
+  framesBetween,
+  inAtPlayhead,
+  lastKept,
+  minClip,
+  modKey,
+  outAtPlayhead,
+  parseTime,
+  rulerLabel,
+  stepFrom,
+  stepRate,
+  trimIn,
+  trimOut,
   allowedFormats,
   canExport,
   channelsLabel,
@@ -231,4 +246,81 @@ test('the ruler, thumbnails, queue and paths', () => {
   assert.deepEqual(exportsOf(jobs).map((j) => j.id), ['3', '2']);
   assert.equal(shortPath('/tmp/x/converted'), '/tmp/x/converted');
   assert.equal(shortPath('/private/tmp/scratch/a/very/long/downloads/converted'), '…/downloads/converted');
+});
+
+test('the trim steps and snaps by the source’s own frames', () => {
+  const ntsc = 30000 / 1001;
+  assert.equal(stepRate({ video: 'h264', fps: ntsc }), ntsc);
+  // No frame rate to go by: hundredths, never an assumed 30 or 25.
+  assert.equal(stepRate({ video: 'h264', fps: null }), 100);
+  assert.equal(stepRate({ video: null, fps: null }), 100);
+  // The frame showing at a time, and steps that land just inside the next frame.
+  assert.equal(frameAt(1, ntsc), 29);
+  const next = stepFrom(1, ntsc, 6, 1);
+  assert.equal(frameAt(next, ntsc), 30);
+  assert.ok(next > 30 / ntsc && next < 31 / ntsc);
+  assert.equal(frameAt(stepFrom(next, ntsc, 6, -1), ntsc), 29);
+  // A second ahead: the frame showing a second later (30 frames are 1.001 s); never past the last
+  // frame or before the first.
+  assert.equal(frameAt(stepFrom(next, ntsc, 6, 0, 1), ntsc), 60);
+  assert.equal(frameAt(stepFrom(1.5, ntsc, 6, 0, 1), ntsc), 74);
+  assert.equal(frameAt(stepFrom(5.99, ntsc, 6, 5), ntsc), 179);
+  assert.equal(frameAt(stepFrom(0, ntsc, 6, -3), ntsc), 0);
+  // The minimum clip is a tenth of a second in whole frames.
+  assert.equal(minClip(ntsc, 6), 3 / ntsc);
+  assert.equal(minClip(25, 6), 0.12);
+  assert.equal(minClip(100, 0.05), 0.05);
+  // Boundaries are stored in milliseconds, rounded down, so the cut never starts after its frame.
+  assert.equal(boundaryValue(15 / ntsc, 6), '0.5');
+  assert.equal(boundaryValue(2 / ntsc, 6), '0.066');
+  assert.equal(boundaryValue(6, 6), '6');
+  // I and O: the frame showing becomes the first and the last one kept.
+  const trim = { start: 0, end: 6 };
+  const start = inAtPlayhead(stepFrom(2, ntsc, 6), trim, ntsc, 6);
+  assert.equal(start, 59 / ntsc);
+  const end = outAtPlayhead(stepFrom(4, ntsc, 6), { start, end: 6 }, ntsc, 6);
+  assert.equal(end, 120 / ntsc);
+  assert.equal(framesBetween(start, end, ntsc), 61);
+  assert.equal(frameAt(firstKept({ start: Number(boundaryValue(start, 6)), end }, ntsc), ntsc), 59);
+  assert.equal(frameAt(lastKept({ start, end: Number(boundaryValue(end, 6)) }, ntsc), ntsc), 119);
+  // The handles never cross: each keeps the minimum clip from the other.
+  assert.equal(trimIn(5, { start: 0, end: 2 }, ntsc, 6), 2 - 3 / ntsc + 1e-9);
+  assert.equal(trimOut(0, { start: 1, end: 6 }, ntsc, 6), 1 + 3 / ntsc - 1e-9);
+  // Half a frame from the end is the end.
+  assert.equal(trimOut(5.99, { start: 0, end: 4 }, ntsc, 6), 6);
+});
+
+test('trim fields read seconds, minutes and hours', () => {
+  assert.equal(parseTime('83.5'), 83.5);
+  assert.equal(parseTime('1:23.5'), 83.5);
+  assert.equal(parseTime('1:02:03.25'), 3723.25);
+  assert.equal(parseTime(' 0,5 '), 0.5);
+  assert.equal(parseTime('0:00.50'), 0.5);
+  for (const bad of ['', 'abc', '1:2:3:4', '1.5:20', '-2', '.', '1:']) assert.equal(parseTime(bad), null, bad);
+  assert.equal(modKey('MacIntel'), '⌘');
+  assert.equal(modKey('Win32'), 'Ctrl+');
+});
+
+test('the ruler never lets labels meet or run off the end, and fills in minor ticks', () => {
+  assert.equal(rulerLabel(2.7, 0.5), '0:02.7');
+  assert.equal(rulerLabel(0.95, 0.05), '0:00.95');
+  assert.equal(rulerLabel(3725, 300), '1:02:05');
+  for (const [duration, width] of [
+    [6, 300],
+    [6, 1040],
+    [3725, 520],
+    [0.4, 900],
+    [7200, 1600],
+  ]) {
+    const { step, ticks, labelled, minor } = rulerTicks(duration, width);
+    const shown = ticks.filter((_, i) => labelled[i]);
+    for (let i = 1; i < shown.length; i++) {
+      const gap = ((shown[i] - shown[i - 1]) / duration) * width;
+      assert.ok(gap >= 7 + rulerLabel(shown[i - 1], step).length * 6.7, duration + ' s at ' + width + ' px');
+    }
+    const last = shown[shown.length - 1];
+    assert.ok((last / duration) * width + 7 + rulerLabel(last, step).length * 6.7 <= width + 0.5);
+    for (let i = 1; i < minor.length; i++) assert.ok(((minor[i] - minor[i - 1]) / duration) * width >= 5.9);
+  }
+  assert.deepEqual(rulerTicks(2, 400, 72).minor.slice(0, 4), [0.05, 0.1, 0.15, 0.2]);
 });

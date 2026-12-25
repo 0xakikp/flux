@@ -50,7 +50,7 @@ function Row({ row, engine, query }: { row: SettingRow; engine: EngineSettings; 
         </span>
         {row.fixedBy && (
           <span className="settings-fixed" id={id + '-fixed'}>
-            <Lock size={11} strokeWidth={2} aria-hidden="true" />
+            <Lock size={12} aria-hidden="true" />
             Set by <code>{row.fixedBy}</code>
             <span className="settings-fixed-why">. Remove that variable and start FLUX again to change it here.</span>
           </span>
@@ -85,7 +85,7 @@ function Row({ row, engine, query }: { row: SettingRow; engine: EngineSettings; 
         {here && engine.status && !engine.error && (
           // The page's live region announces it; this is the visible confirmation at the row.
           <span className="settings-saved" aria-hidden="true">
-            <Check size={13} strokeWidth={2.2} />
+            <Check size={14} />
             {row.id === 'extractor' ? engine.status.replace(/^Video extractor is /, '').replace(/\.$/, '') : 'Saved'}
           </span>
         )}
@@ -167,7 +167,7 @@ export function SettingsPage(props: SettingsProps) {
           />
           {query && (
             <button type="button" className="settings-search-clear" aria-label="Clear search" onClick={() => setQuery('')}>
-              <X size={13} aria-hidden="true" />
+              <X size={14} aria-hidden="true" />
             </button>
           )}
         </div>
@@ -189,7 +189,7 @@ export function SettingsPage(props: SettingsProps) {
             const fixed = fixedIn(name);
             return (
               <>
-                <Icon size={16} strokeWidth={1.7} aria-hidden="true" />
+                <Icon size={16} aria-hidden="true" />
                 <span className="settings-tab-name">{name}</span>
                 {searching ? (
                   <span className={'settings-tab-count' + (hits ? '' : ' none')}>
@@ -199,7 +199,7 @@ export function SettingsPage(props: SettingsProps) {
                 ) : (
                   fixed > 0 && (
                     <span className="settings-tab-fixed" title={plural(fixed, 'setting', 'settings') + ' set by environment variables'}>
-                      <Lock size={12} strokeWidth={2} aria-hidden="true" />
+                      <Lock size={12} aria-hidden="true" />
                       <span className="sr">{', ' + plural(fixed, 'setting', 'settings') + ' set by environment variables'}</span>
                     </span>
                   )
@@ -210,7 +210,7 @@ export function SettingsPage(props: SettingsProps) {
         />
         <div className="settings-nav-foot">
           <button type="button" className="settings-about" onClick={() => open('about')}>
-            <Info size={15} strokeWidth={1.7} aria-hidden="true" />
+            <Info size={16} aria-hidden="true" />
             About FLUX
           </button>
         </div>
@@ -253,7 +253,7 @@ export function SettingsPage(props: SettingsProps) {
               <p>{sectionSummaries[section]}</p>
               {fixedHere > 0 && (
                 <p className="settings-head-fixed">
-                  <Lock size={12} strokeWidth={2} aria-hidden="true" />
+                  <Lock size={12} aria-hidden="true" />
                   {fixedHere === 1
                     ? 'One setting here is set by an environment variable, so it cannot be changed while FLUX runs with it.'
                     : fixedHere + ' settings here are set by environment variables, so they cannot be changed while FLUX runs with them.'}

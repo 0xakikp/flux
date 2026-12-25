@@ -182,7 +182,7 @@ export function CommandPalette({ ctx, close }: { ctx: CommandContext; close: () 
         {scope && (
           <span className="palette-scope" aria-hidden="true">
             {scope}
-            <ChevronRight size={13} />
+            <ChevronRight size={14} />
           </span>
         )}
         <input
@@ -323,7 +323,7 @@ export function CommandPalette({ ctx, close }: { ctx: CommandContext; close: () 
                       onClick={() => choose(rows[i])}
                     >
                       <span className="palette-icon" aria-hidden="true">
-                        <ChevronRight size={15} />
+                        <ChevronRight size={16} />
                       </span>
                       <span className="palette-text">
                         <span className="palette-label">{moreLabel(section.name, section.total)}</span>

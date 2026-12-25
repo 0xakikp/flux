@@ -45,7 +45,7 @@
 }
 .strip-empty {
   padding: 16px;
-  font-size: 12px;
+  font-size: var(--text-sm);
   color: var(--muted);
 }
 .metric-track {
@@ -92,8 +92,8 @@
 .metric-title {
   min-width: 0;
   gap: 6px;
-  font-size: 11.5px;
-  font-weight: 600;
+  font-size: var(--text-sm);
+  font-weight: var(--weight-strong);
   color: var(--text-2);
   white-space: nowrap;
 }
@@ -104,7 +104,7 @@
 .metric-context,
 .metric-foot {
   color: var(--muted);
-  font-size: 11px;
+  font-size: var(--text-xs);
   line-height: 14px;
   font-variant-numeric: tabular-nums;
   white-space: nowrap;
@@ -115,15 +115,15 @@
   align-self: center;
   color: var(--text);
   font-size: clamp(20px, 8cqw, 26px);
-  font-weight: 600;
+  font-weight: var(--weight-strong);
   letter-spacing: -0.03em;
   font-variant-numeric: tabular-nums;
   line-height: 1.1;
 }
 .metric-value small {
   color: var(--muted);
-  font-size: 11px;
-  font-weight: 500;
+  font-size: var(--text-xs);
+  font-weight: var(--weight-medium);
   letter-spacing: 0;
   white-space: nowrap;
 }
@@ -181,7 +181,7 @@
   gap: 3px;
 }
 .network-foot b {
-  font-weight: 500;
+  font-weight: var(--weight-medium);
   color: var(--text-2);
 }
 .network-foot svg {
@@ -211,9 +211,9 @@
   color: var(--text);
 }
 .state-readings strong {
-  font-size: 20px;
+  font-size: var(--text-2xl);
   line-height: 1;
-  font-weight: 600;
+  font-weight: var(--weight-strong);
   letter-spacing: -0.03em;
   font-variant-numeric: tabular-nums;
 }
@@ -221,7 +221,7 @@
   display: flex;
   align-items: center;
   gap: 4px;
-  font-size: 11px;
+  font-size: var(--text-xs);
   color: var(--muted);
 }
 .state-readings span i {
@@ -290,7 +290,7 @@
   grid-row: 2/-1;
   align-self: center;
   color: var(--muted);
-  font-size: 12px;
+  font-size: var(--text-sm);
 }
 .chart-tabs {
   display: flex;
@@ -301,7 +301,7 @@
   height: 24px;
   padding: 0 9px;
   border-radius: 5px;
-  font-size: 11.5px;
+  font-size: var(--text-sm);
   color: var(--muted);
 }
 .chart-tabs button[aria-selected='true'] {
@@ -329,6 +329,6 @@
   }
   .chart-switch button span {
     display: inline;
-    font-size: 11px;
+    font-size: var(--text-xs);
   }
 }

@@ -44,7 +44,8 @@ import { AddDownload, Integration, RemoveTransfers, TorrentLimits } from './Dial
 import { SettingsPage } from './SettingsPage';
 import type { SettingsSection } from './settingsModel';
 import { TransferMenu, type MenuAction } from './TransferMenu';
-import { transferChoices, type Choice, type ChoiceEnv } from './transferActions';
+import { actionIcons, jobActions, jobChoices, platform } from './transferActions';
+import { actionLabel, type Choice } from './actionModel';
 import ActivityCards from './Activity';
 import QueueTable, { SortButton } from './QueueTable';
 import { comparator, defaultSort, menuSorts, parseSort, sameSort, sortName, sortValue, type Sort } from './sortModel';
@@ -79,7 +80,6 @@ import { useAnnouncements } from './announce';
 import { CommandPalette } from './CommandPalette';
 import { buildCommands, queueActions, type CommandContext } from './commands';
 import { useNativeMenu } from './nativeMenu';
-import { canOpen } from './openable';
 import { droppedLinks, isTorrentFile, offersCapture } from './capture';
 import './App.css';
 // Stylesheets in cascade order: the workspace, then its regions, then the pages and dialogs.
@@ -432,7 +432,6 @@ function App() {
         ? 'rail'
         : 'open';
   const sideAuto = !sidePinned && ((sideMode === 'rail' && !sideCollapsed) || (sideMode === 'hidden' && !sideHidden));
-  const railed = sideMode === 'rail';
   const toggleSide = () => {
     if (sideMode === 'hidden') {
       setSideHidden(false);
@@ -520,10 +519,9 @@ function App() {
       notify('Clipboard access was denied.');
     }
   }
-  // The transfer's actions: the same rules (transferActions.ts) for its context menu and for FLUX
-  // Command's Selection group, run here.
-  const choiceEnv: ChoiceEnv = { desktop: isTauri, mac, kind };
-  function runChoice(job: Job, choice: Choice) {
+  // The transfer's actions: one set of rules (actionModel.ts) for its row menu, FLUX Command's
+  // Selection group, the rows and the inspector; the menu and Command run them here.
+  function runChoice(job: Job, choice: Choice<Job>) {
     const { targets } = choice;
     switch (choice.id) {
       case 'open':
@@ -581,14 +579,18 @@ function App() {
   /** The selection a transfer belongs to: every selected transfer when it is one of several. */
   const choiceTargets = (job: Job) => (selection.ids?.has(job.id) && selected.length > 1 ? selected : [job]);
   const menuJob = jobs.find((j) => j.id === menu?.id);
-  const menuActions: MenuAction[] = menuJob
-    ? transferChoices(menuJob, choiceTargets(menuJob), choiceEnv).map((choice) => ({
-        label: choice.label,
-        danger: choice.danger,
-        divider: choice.divider,
-        run: () => runChoice(menuJob, choice),
-      }))
-    : [];
+  const menuActions: MenuAction[] = (menuJob ? jobChoices(menuJob, choiceTargets(menuJob), batchBusy) : []).map(
+    (choice, i, all) => ({
+      label: choice.label,
+      icon: choice.id in actionIcons ? actionIcons[choice.id as keyof typeof actionIcons] : undefined,
+      shortcut: choice.shortcut,
+      disabled: !choice.enabled,
+      danger: choice.danger,
+      // A rule between the menu's groups.
+      divider: i > 0 && all[i - 1].group !== choice.group,
+      run: () => runChoice(menuJob!, choice),
+    }),
+  );
   const queueShortcut = useEffectEvent((event: KeyboardEvent) => {
     if (!downloadsShown || menu || event.defaultPrevented || document.querySelector('dialog[open]')) return;
     if (filters && event.key === 'Escape') return;
@@ -884,8 +886,9 @@ function App() {
         pausable: actions.pausable,
         resumable: actions.resumable,
         failed: actions.failed.length,
-        open: !!current && canOpen(current),
-        reveal: !!current?.outputPath,
+        // The same rules as the row menu and the inspector (actionModel.ts).
+        open: !!current && jobActions(current).includes('open'),
+        reveal: !!current && jobActions(current).includes('reveal'),
       };
     },
     (id) => {
@@ -912,7 +915,7 @@ function App() {
 
                 <div className="empty">
                   <div className="empty-art">
-                    <FolderDown size={26} strokeWidth={1.6} />
+                    <FolderDown size={24} />
                   </div>
                   <h3>
                     {query || status !== 'any'
@@ -1035,7 +1038,7 @@ function App() {
                     search.current?.focus();
                   }}
                 >
-                  <X size={13} />
+                  <X size={14} />
                 </button>
               ) : (
                 <kbd>{mac ? '⌘F' : 'Ctrl F'}</kbd>
@@ -1048,7 +1051,7 @@ function App() {
             title={'New download (' + (mac ? '⌘N' : 'Ctrl+N') + ')'}
             onClick={() => setModal('add')}
           >
-            <Plus size={15} />
+            <Plus size={16} />
             <span>New download</span>
           </button>
           <div className="top-tools">
@@ -1085,24 +1088,22 @@ function App() {
         </div>
       </header>
       <main className="downloads" hidden={!downloadsShown}>
-        {sideMode !== 'hidden' && (
-          <Sidebar
-            hide={() => {
-              setSideHidden(true);
-              requestAnimationFrame(() => sideToggle.current?.focus());
-            }}
-            collapsed={railed}
-            views={navigation}
-            counts={viewCounts}
-            view={view}
-            select={select}
-            types={categories}
-            typeCounts={typeCounts}
-            fileType={fileType}
-            setFileType={setFileType}
-            online={online}
-          />
-        )}
+        <Sidebar
+          hide={() => {
+            setSideHidden(true);
+            requestAnimationFrame(() => sideToggle.current?.focus());
+          }}
+          mode={sideMode}
+          views={navigation}
+          counts={viewCounts}
+          view={view}
+          select={select}
+          types={categories}
+          typeCounts={typeCounts}
+          fileType={fileType}
+          setFileType={setFileType}
+          online={online}
+        />
         {dropping && (
           <div className="drop-hint" aria-hidden="true">
             <ArrowDownToLine size={20} />
@@ -1185,7 +1186,7 @@ function App() {
                     {(['pause', 'resume', 'retry'] as const).map((verb) => {
                       const count = selected.filter((j) => transferAction(j) === verb).length;
                       if (!count) return null;
-                      const Icon = verb === 'pause' ? Pause : verb === 'resume' ? Play : RotateCw;
+                      const Icon = actionIcons[verb];
                       return (
                         <button
                           className="tool-btn"
@@ -1201,12 +1202,12 @@ function App() {
                           title={verb + ' ' + count + ' eligible transfers'}
                         >
                           <Icon size={14} />
-                          <span>{verb === 'pause' ? 'Pause' : verb === 'resume' ? 'Resume' : 'Retry'}</span>
+                          <span>{actionLabel(verb, platform)}</span>
                         </button>
                       );
                     })}
                     <button className="tool-btn" disabled={!links.length} onClick={() => copyLinks()}>
-                      <Copy size={14} />
+                      <Copy size={14} aria-hidden="true" />
                       <span>Copy links</span>
                     </button>
                     <button
@@ -1215,8 +1216,8 @@ function App() {
                       disabled={batchBusy || !removable.length}
                       onClick={() => setDeletion(removable)}
                     >
-                      <Trash2 size={14} />
-                      <span>Remove</span>
+                      <Trash2 size={14} aria-hidden="true" />
+                      <span>{actionLabel('remove', platform)}</span>
                     </button>
                     <span className="tool-sep" aria-hidden="true" />
                     <button
@@ -1268,7 +1269,7 @@ function App() {
                     aria-expanded={filters}
                     onClick={() => setFilters(!filters)}
                   >
-                    <SlidersHorizontal size={15} />
+                    <SlidersHorizontal size={16} />
                   </button>
                 </div>
               )}
@@ -1282,7 +1283,7 @@ function App() {
                       title={p === 'flow' ? 'Group transfers by what they need' : 'Sortable table with columns'}
                       onClick={() => setPresentation(p)}
                     >
-                      <Icon size={14} strokeWidth={1.8} aria-hidden="true" />
+                      <Icon size={14} aria-hidden="true" />
                       {p === 'flow' ? 'Flow' : 'Table'}
                     </button>
                   );
@@ -1292,7 +1293,7 @@ function App() {
             {filters && (
               <div className="filters">
                 <label>
-                  <SlidersHorizontal size={13} />
+                  <SlidersHorizontal size={14} />
                   Status
                   <select value={status} onChange={(e) => setStatus(e.target.value)}>
                     <option value="any">All statuses</option>
@@ -1304,7 +1305,7 @@ function App() {
                   </select>
                 </label>
                 <label>
-                  <ArrowUpDown size={13} />
+                  <ArrowUpDown size={14} />
                   Sort
                   <select value={sortValue(sort)} onChange={(e) => setSort(parseSort(e.target.value))}>
                     {(menuSorts.some((s) => sameSort(s, sort)) ? menuSorts : [...menuSorts, sort]).map((s) => (
@@ -1451,6 +1452,7 @@ function App() {
             share={layout.studioShare}
             resize={(studioShare) => change({ studioShare })}
             active={studio}
+            online={online}
             seed={studioSource}
             jobs={jobs}
             folder={config?.downloadDir}
@@ -1591,7 +1593,7 @@ function App() {
             title={layout.graphsOpen ? 'Hide graphs' : 'Show graphs'}
             onClick={() => change({ graphsOpen: !layout.graphsOpen })}
           >
-            <ChartColumn size={13} aria-hidden="true" />
+            <ChartColumn size={14} aria-hidden="true" />
             Graphs
           </button>
         )}
@@ -1617,7 +1619,7 @@ function App() {
         <div className="toast" role="status">
           {snack}
           <button aria-label="Dismiss message" onClick={() => setSnack('')}>
-            <X size={15} />
+            <X size={16} />
           </button>
         </div>
       )}

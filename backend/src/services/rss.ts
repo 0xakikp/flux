@@ -128,13 +128,16 @@ class RssManager {
   private problems = new Map<string, string>();
 
   private started = false;
+  /** rss.json being read at startup. Nothing is listed or saved before it is done, so a feed added
+   * in the first moments cannot replace the file with only itself. */
+  private loading: Promise<void> = Promise.resolve();
 
   /** Load feeds and rules and start checking them. Called once, by the engine at startup, never on
    * import: a script that loads this module must not fetch anyone's feeds (see download-manager.ts). */
   start() {
     if (this.started) return;
     this.started = true;
-    void this.loadState();
+    this.loading = this.loadState();
     // Delay the checker loop so the download manager has loaded state first
     setTimeout(() => {
       this.checkAllFeeds().catch((err) => logger.warn({ err }, 'RSS initial check failed'));
@@ -169,7 +172,13 @@ class RssManager {
     }
   }
 
+  /** Resolves once rss.json has been read (at once if the manager was never started). */
+  ready(): Promise<void> {
+    return this.loading;
+  }
+
   private async flushState() {
+    await this.loading;
     if (!this.dirty) return;
     this.dirty = false;
     try {
