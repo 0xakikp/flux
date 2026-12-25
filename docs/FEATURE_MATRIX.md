@@ -58,13 +58,13 @@ The biggest gaps, by the owner's own priorities:
 | Themes: Obsidian, Graphite, Light, System, each complete | Verified | Token sets in `index.css`. 90 review shots: 7 views × 3 themes × 4 sizes, plus System with macOS dark and light (`screens/rc`, browser). |
 | Semantic tokens for colour, type, spacing, radius, elevation and motion | Verified | `index.css`, [`DESIGN_SYSTEM.md`](DESIGN_SYSTEM.md). No colour literals anywhere in `frontend/src` outside `index.css` (grep). |
 | Typography evaluated: Inter, Geist, system, JetBrains Mono | Partial | Compared side by side in the review directions: system (A), Inter (B), Geist and Geist Mono (C). D uses Geist and Geist Mono, bundled as woff2 subsets with the OFL (`frontend/src/fonts/`), so nothing is fetched from the network. JetBrains Mono not tried. |
-| Tabular numerals for speeds, sizes, percentages | Verified | 14 `tabular-nums` rules; visible in the review shots. |
+| Tabular numerals for speeds, sizes, percentages | Verified | 25 `tabular-nums` rules and the `.num` class (counts in the sidebar, Pulse and Flow); visible in the review shots. |
 | Density: Compact, Balanced, Relaxed; Balanced for new installs | Verified | `layout-model.test.ts` ("fresh install gets balanced density"). |
 | Customised rows, columns, thumbnails and charts kept across upgrades | Verified | `layout-model.test.ts`, tests 50–56. |
-| Motion tokens and reduced motion | Partial | `--ease` and `--dur*` tokens, a reduced-motion rule and a 0.4 s progress-width transition exist. There are no state, panel, dialog or completion transitions, and no keyframes outside the startup mark. |
+| Motion tokens and reduced motion | Verified | `--m-*` tokens (90–240 ms) and a reduced-motion rule. The inspector's dock, the sidebar's modes, the Flow and Table switch and the folds are CSS transitions that reverse part-way (D-27); measured mid-transition in headless Chrome and recorded reversed (`design/review/kelex-next/rc/visual/interrupted-transitions*.mp4`, local). |
 | Screenshots at 900×600, 1280×800, 1440×900, 1920×1080 | Verified | `screens/rc`, taken in headless Chrome, not in the native window. |
-| Screenshots of sidebar expanded and collapsed | Deferred | The sidebar was removed at the owner's request ("i dont like the left sidebar approach"). |
-| Interaction recordings (video or GIF) | Missing | None in the review package. |
+| Screenshots of sidebar expanded and collapsed | Verified | D-24 brought the sidebar back. Expanded at 1280 px and a rail at 900 px in every theme, and a rail at 1280 px with the inspector open (`design/review/kelex-next/rc/visual/after/`, local, browser). The hidden mode was measured (width 0, `inert`) but not captured on its own. |
+| Interaction recordings (video or GIF) | Verified | Recordings of D in `design/review/kelex-next/d/` and of reversed transitions in `rc/visual/` (local, headless Chrome against a scratch engine). |
 | Screenshots of notifications | Missing | FLUX has no notifications. |
 
 ## 2. Downloads workspace
@@ -100,7 +100,7 @@ The biggest gaps, by the owner's own priorities:
 | Compact collapsed inspector | Verified | One line that still names the selection, from the inspector's own button or Appearance and layout › Inspector › One line. Browser captures. |
 | Inspector hidden completely, remembered | Verified | `layout-model.test.ts` ("collapsed pane honoured"). |
 | Details section: source, type, size, speed, ETA, route | Verified | Browser. |
-| Activity section: live speed history | Verified | Browser ("Peak 871.2 KB/s · Last 60 readings"), `history.test.ts`. |
+| Activity section: live speed history | Verified | A canvas chart at the display's pixel ratio of the last 60 real readings (`LiveChart.tsx`), with waiting and offline states. Browser ("Peak 116.4 KB/s · last 60 readings"), `history.test.ts`, `chart.test.ts`. |
 | Engine log section | Verified | The review shots show aria2's real log. |
 | Files section (torrent and media files) | Missing | |
 | Connections section | Partial | A connection count and peer counts appear in Details. There is no per-connection view. |
