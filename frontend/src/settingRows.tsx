@@ -363,8 +363,8 @@ export function settingRows(
         section: 'Privacy',
         group: 'Tor',
         label: 'Use Tor for new downloads',
-        note: 'The starting choice in New download, and what links from the browser extension and the CLI use unless they say otherwise. Torrents never use Tor: their peer traffic would leave it.',
-        keywords: 'default route anonymous',
+        note: 'The starting choice in New download, and what links from the browser extension and the CLI use unless they say otherwise. Feed checks, the torrent search, source lookups and extractor updates go through Tor too, and are refused with the reason when it is not running. Tor cannot carry torrents: while this is on, a torrent starts only after you choose and confirm a direct connection for it in New download.',
+        keywords: 'default route anonymous torrent direct feeds rss',
         fixedBy: fixed('torDefault'),
         control: (ids) => (
           <input
