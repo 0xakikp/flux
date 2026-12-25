@@ -1,0 +1,205 @@
+# Continuous integration for every push and pull request: tests, typechecks, lint, formatting,
+# production builds and dependency audits. It reads the repository and nothing else: no secrets,
+# no write permission, no release. Actions are pinned to commits (the tag is in the comment).
+name: CI
+
+on:
+  push:
+    branches: [main, 'feat/**']
+  pull_request:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ci-${{ github.ref }}
+  cancel-in-progress: true
+
+env:
+  # The suites refuse to run anywhere but a scratch home (backend/test/isolation-guard.mjs);
+  # scripts/run-tests.mjs makes one. Nothing here reaches a real FLUX folder: runners have none.
+  FLUX_ISOLATED: '1'
+  CARGO_TERM_COLOR: always
+
+jobs:
+  engine-and-interface:
+    name: Engine, interface and extension (macOS)
+    runs-on: macos-15
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version-file: .node-version
+          cache: npm
+          cache-dependency-path: |
+            backend/package-lock.json
+            frontend/package-lock.json
+            desktop/package-lock.json
+      - name: One version everywhere
+        run: node scripts/version.mjs
+      - name: Install dependencies
+        run: |
+          npm ci --prefix backend
+          npm ci --prefix frontend
+          npm ci --prefix desktop
+      - name: Install the transfer tools the tests drive
+        run: brew install aria2 ffmpeg yt-dlp
+      - name: Engine typecheck
+        run: cd backend && npx tsc --noEmit
+      - name: Interface typecheck, lint and production build
+        run: |
+          cd frontend
+          npx tsc -b --noEmit
+          npx oxlint src
+          npx vite build
+      - name: Every test suite (engine, extension hand-off, interface)
+        run: npm test
+
+  engine-linux:
+    name: Engine tests (Linux)
+    runs-on: ubuntu-24.04
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version-file: .node-version
+          cache: npm
+          cache-dependency-path: |
+            backend/package-lock.json
+            frontend/package-lock.json
+      - name: Install dependencies
+        run: |
+          npm ci --prefix backend
+          npm ci --prefix frontend
+      - name: Install the transfer tools the tests drive
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y --no-install-recommends aria2 ffmpeg pipx
+          pipx install yt-dlp
+          echo "$HOME/.local/bin" >> "$GITHUB_PATH"
+      - name: Every test suite
+        run: npm test
+
+  desktop-shell:
+    name: Desktop shell (Rust)
+    runs-on: macos-15
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: |
+            ~/.cargo/registry/index
+            ~/.cargo/registry/cache
+            ~/.cargo/git/db
+            desktop/src-tauri/target
+          key: rust-${{ runner.os }}-${{ hashFiles('desktop/src-tauri/Cargo.lock') }}
+          restore-keys: rust-${{ runner.os }}-
+      - name: Toolchain
+        run: rustup toolchain install stable --profile minimal --component rustfmt,clippy && rustup default stable
+      - name: Stand-ins for the files the build embeds
+        # tauri-build wants the interface folder and the engine sidecar to exist; the Rust tests
+        # need neither, and the release workflow builds both for real.
+        run: |
+          mkdir -p frontend/dist desktop/src-tauri/binaries
+          [ -f frontend/dist/index.html ] || echo '<!doctype html><title>FLUX</title>' > frontend/dist/index.html
+          triple=$(rustc -vV | sed -n 's/^host: //p')
+          touch "desktop/src-tauri/binaries/flux-engine-$triple"
+      - name: Formatting
+        run: cd desktop/src-tauri && cargo fmt --check
+      - name: Lint
+        run: cd desktop/src-tauri && cargo clippy --locked --all-targets -- -D warnings
+      - name: Tests
+        run: cd desktop/src-tauri && cargo test --locked
+      - name: Lint and tests with the Keychain store
+        run: |
+          cd desktop/src-tauri
+          cargo clippy --locked --all-targets --features keychain -- -D warnings
+          cargo test --locked --features keychain
+
+  desktop-other-platforms:
+    name: Desktop shell compiles (${{ matrix.name }})
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - name: Windows
+            os: windows-2025
+          - name: Linux
+            os: ubuntu-22.04
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: |
+            ~/.cargo/registry/index
+            ~/.cargo/registry/cache
+            ~/.cargo/git/db
+            desktop/src-tauri/target
+          key: rust-check-${{ runner.os }}-${{ hashFiles('desktop/src-tauri/Cargo.lock') }}
+          restore-keys: rust-check-${{ runner.os }}-
+      - name: Linux libraries
+        if: runner.os == 'Linux'
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y --no-install-recommends libwebkit2gtk-4.1-dev libgtk-3-dev librsvg2-dev libayatana-appindicator3-dev
+      - name: Stand-ins for the files the build embeds
+        shell: bash
+        run: |
+          mkdir -p frontend/dist desktop/src-tauri/binaries
+          echo '<!doctype html><title>FLUX</title>' > frontend/dist/index.html
+          triple=$(rustc -vV | sed -n 's/^host: //p')
+          ext=$([ "$RUNNER_OS" = Windows ] && echo .exe || true)
+          touch "desktop/src-tauri/binaries/flux-engine-$triple$ext"
+      - name: Release build compiles
+        shell: bash
+        run: cd desktop/src-tauri && cargo check --locked --release
+
+  audit:
+    name: Dependency audit
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version-file: .node-version
+      - name: npm packages (every advisory, development tools included)
+        run: |
+          for dir in backend frontend desktop; do
+            echo "::group::$dir"
+            (cd "$dir" && npm audit --audit-level=low)
+            echo "::endgroup::"
+          done
+      - uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: ~/.cargo/bin/cargo-audit
+          key: cargo-audit-${{ runner.os }}-v1
+      - name: Rust crates (RustSec advisory database)
+        run: |
+          command -v cargo-audit >/dev/null || cargo install cargo-audit --locked
+          cd desktop/src-tauri && cargo audit
+
+  dependency-review:
+    name: New dependencies in a pull request
+    if: github.event_name == 'pull_request'
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/dependency-review-action@bbc44d14a204704ccc493733616cd1e93a0321ec # v5.0.1
+        with:
+          fail-on-severity: low

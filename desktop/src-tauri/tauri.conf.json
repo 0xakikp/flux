@@ -33,7 +33,18 @@
   "bundle": {
     "active": true,
     "targets": "all",
-    "macOS": { "signingIdentity": "-", "entitlements": "Entitlements.plist" },
+    "macOS": { "signingIdentity": "-", "entitlements": "Entitlements.plist", "minimumSystemVersion": "13.1" },
+    "windows": {
+      "nsis": {
+        "installMode": "currentUser",
+        "headerImage": "installer/nsis-header.bmp",
+        "sidebarImage": "installer/nsis-sidebar.bmp"
+      }
+    },
+    "linux": { "deb": { "section": "net" } },
+    "publisher": "0xakikp",
+    "copyright": "© 2026 0xakikp",
+    "homepage": "https://github.com/0xakikp/flux",
     "category": "Utility",
     "shortDescription": "Downloads, torrents, media processing and local automation",
     "resources": { "../../extension/": "extension/" },

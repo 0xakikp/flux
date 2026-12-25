@@ -188,6 +188,11 @@ pub fn plan(
             ("FLUX_PORT", port.to_string().into()),
             ("FLUX_ISOLATED", "1".into()),
             ("FLUX_DEV_PROFILE", root.clone().into_os_string()),
+            // The interface comes from the Vite dev server here; release engines do not trust it.
+            (
+                "FLUX_ALLOWED_ORIGINS",
+                "http://localhost:5173,http://127.0.0.1:5173".into(),
+            ),
         ],
         unset: UNSET.to_vec(),
         root,
