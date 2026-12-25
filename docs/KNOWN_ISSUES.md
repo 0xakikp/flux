@@ -74,6 +74,7 @@ The engine listens on loopback only, answers only requests addressed to this mac
 
 ## Fixed in 3.0 development
 
+- A refused request showed Fastify's status name ("Not Found", "Bad Request") instead of the engine's sentence wherever the engine used its HTTP errors, for example "The engine no longer has this source open…". Both request helpers now read the sentence first (`refusal.ts`, `refusal.test.ts`).
 - The RSS routes answered before `rss.json` had been read at startup. The feed list looked empty for a moment, and a feed added then would have been saved over the file with only itself. Seen once, as a failure of `network-routing.test.mjs` under load. The routes now wait for the file to load, and no save runs before it.
 - When the CLI had to start the engine, it started it on port 3001 whatever `FLUX_PORT` or `KELEX_PORT` said: the `--port` option's default overwrote `FLUX_PORT`, which the 3.0 engine reads before `PORT`. The CLI then waited on the other port and timed out (Kelex 2.x engines read only `PORT`, so `KELEX_PORT` used to work). `--port` and `--host` never took effect. The CLI now hands the engine its port under both names, and the options apply (`brand-migration.test.mjs`, which failed before the fix).
 - The root `package-lock.json` still declared a bare `flux` command after `package.json` had dropped it. It now matches (`flx`, `fluxctrl`, `kelex`), and a test keeps every manifest, lockfile and the installer free of a bare `flux` ([`CLI_NAMING.md`](CLI_NAMING.md)).
