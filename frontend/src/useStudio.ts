@@ -1,7 +1,8 @@
 // Media Studio's state and actions. MediaStudio.tsx renders them; the state lives here so the
 // Studio keeps the source, the settings and the export in progress while it is hidden.
 import { useEffect, useRef, useState } from 'react';
-import { apiUrl, authHeaders, mediaUrl as ticketedUrl, request } from './api';
+import { apiUrl, authHeaders, mediaUrl as ticketedUrl } from './api';
+import { studioRequest as request } from './studioApi';
 import { kind, type Job } from './downloads';
 import {
   allowedFormats,
