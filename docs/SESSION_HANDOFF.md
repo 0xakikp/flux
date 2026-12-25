@@ -5,7 +5,7 @@
 ## State
 
 - **Branch.** `feat/kelex-next` is pushed. `main` is untouched at `359679e`; only the owner merges. No tag or release was made.
-- **Release candidate.** The head of `feat/kelex-next` on 2026-12-25. Its last code change is `4fe300e`; the commit on top updates the engine's development dependencies (`npm audit fix`) and the documentation.
+- **Release candidate.** The head of `feat/kelex-next` on 2026-12-25. Its last code change is `4fe300e`; the commits on top (`d06eea8` and one count correction) update only the engine's development dependencies (`npm audit fix`) and the documentation.
 - **Tests.** 253 of 253 pass on that tree (`npm test`, scratch home, 64 s, 0 skipped). The desktop shell passes 15 of 15 with and without `--features keychain`. The typechecks, `oxlint`, `cargo fmt`, `vite build` and `npm audit` are clean ([`TEST_REPORT.md`](TEST_REPORT.md)).
 - **Feature work has stopped.** The candidate is handed over for independent verification ([`audit/INDEPENDENT_AUDIT_HANDOFF.md`](audit/INDEPENDENT_AUDIT_HANDOFF.md)). Add nothing new until the audit's findings and the owner's decisions are in.
 - **Local review package** (git-ignored): `design/review/kelex-next/rc/` with its `README.md`, and the ZIP beside it, `design/review/kelex-next/flux-rc-review-2026-12-25.zip`. A scratch build of the release-candidate app is in `design/review/kelex-next/rc/build/FLUX RC Test.app`:
@@ -41,7 +41,7 @@
    - **Bugs found.** That run found two bugs, both fixed: no first frame in WebKit (`4fe300e`), and an interrupted `play()` switching to frames (`b4348eb`).
    - **Extension.** Its checks were rerun on the final code (54 of 55, 1 partial).
    - **Benchmarks.** Repeated (Table like for like, and Flow). The release candidate's per-frame layout comes from D's progress glide.
-   - **Captures.** Final captures (34) and recordings (4) against a scratch engine.
+   - **Captures.** Final screens (35: 33 captures and 2 stills from a recording) and recordings (4) against a scratch engine.
    - **Manual checklist** written ([`verification/MANUAL_CHECKLIST.md`](verification/MANUAL_CHECKLIST.md)).
 
 ## Pick up here

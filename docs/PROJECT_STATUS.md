@@ -4,7 +4,7 @@
 
 `main` is at `359679e` (KELEX 2.3.5). Everything below is on `feat/kelex-next` and waits for the owner's review and an independent audit. Nothing has been merged into `main`, tagged or released. Feature work has stopped. The branch is handed over for verification ([`audit/INDEPENDENT_AUDIT_HANDOFF.md`](audit/INDEPENDENT_AUDIT_HANDOFF.md)).
 
-The release candidate is the head of `feat/kelex-next` on 2026-12-25. Its last code change is `4fe300e`; the commit on top updates the engine's development dependencies and the documentation.
+The release candidate is the head of `feat/kelex-next` on 2026-12-25. Its last code change is `4fe300e`; the commits on top (`d06eea8` and one count correction) update the engine's development dependencies and the documentation only.
 
 ## Where things stand
 

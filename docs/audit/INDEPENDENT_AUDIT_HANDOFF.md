@@ -5,7 +5,7 @@ Instructions for an independent auditor (Codex, Astra or a person) reviewing the
 ## What to audit
 
 - **Repository:** `github.com/0xakikp/flux` (public; renamed from `kelex-download-engine`, which redirects).
-- **Branch:** `feat/kelex-next`. The commit under review is the branch head the owner hands over (2026-12-25). Its last code change is `4fe300e`; the commit on top updates the engine's development dependencies and the documentation, and the owner's handoff names its hash. Check it with `git log -1`. `main` (`359679e`) holds the last reviewed release and must not be changed.
+- **Branch:** `feat/kelex-next`. The commit under review is the branch head the owner hands over (2026-12-25). Its last code change is `4fe300e`; the commits on top (`d06eea8` and a count correction) change only the engine's development dependencies and the documentation, and the owner's handoff names the head's hash. Check it with `git log -1`. `main` (`359679e`) holds the last reviewed release and must not be changed.
 - **Product:** a macOS desktop download manager (Tauri 2 shell, React 19 interface, Fastify 5 engine driving aria2c, curl, yt-dlp and FFmpeg), a CLI (`flx`) and a Chrome MV3 extension (FLUX Capture). Windows and Linux builds exist in configuration only and were never run.
 - **Scope:** everything on the branch since `main` (`git diff main...feat/kelex-next`). Earlier audits are in this folder ([`ENGINE_AUDIT.md`](ENGINE_AUDIT.md), [`FRONTEND_AUDIT.md`](FRONTEND_AUDIT.md), [`FEATURE_INVENTORY.md`](FEATURE_INVENTORY.md)) and in [`../SECURITY_REVIEW.md`](../SECURITY_REVIEW.md). Do not report an item those already list as open unless you find it worse than stated.
 
