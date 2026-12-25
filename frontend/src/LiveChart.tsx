@@ -15,13 +15,14 @@ const inset = { top: 4, right: 3, bottom: 1.5, left: 1 };
 
 /** The canvas's colour for a token, with its alpha, so a gradient can fade it to nothing. */
 function rgba(ctx: CanvasRenderingContext2D, color: string, alpha = 1) {
-  ctx.fillStyle = '#000';
-  ctx.fillStyle = color || '#000';
+  // Reset first: an empty or unreadable token leaves the reset value, which draws nothing.
+  ctx.fillStyle = 'transparent';
+  if (color) ctx.fillStyle = color;
   const value = String(ctx.fillStyle);
   const hex = /^#([\da-f]{2})([\da-f]{2})([\da-f]{2})$/i.exec(value);
   const parts = hex
     ? [parseInt(hex[1], 16), parseInt(hex[2], 16), parseInt(hex[3], 16), 1]
-    : (/rgba?\(([^)]+)\)/.exec(value)?.[1].split(/[\s,/]+/).filter(Boolean).map(Number) ?? [0, 0, 0, 1]);
+    : (/rgba?\(([^)]+)\)/.exec(value)?.[1].split(/[\s,/]+/).filter(Boolean).map(Number) ?? [0, 0, 0, 0]);
   const [r, g, b, a = 1] = parts;
   return `rgba(${r}, ${g}, ${b}, ${a * alpha})`;
 }
