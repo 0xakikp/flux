@@ -37,6 +37,7 @@ import {
   modKey,
   parseTime,
   channelsLabel,
+  cannotPlay,
   codecName,
   encoderName,
   encoderSetting,
@@ -210,7 +211,7 @@ export function MediaStudio({ jobs, folder, seed, active, online, share, resize,
     if (!media) return;
     if (media.paused) {
       stopAt.current = null;
-      void media.play().catch(() => s.setPlayError(true));
+      void media.play().catch((err) => cannotPlay(err) && s.setPlayError(true));
     } else media.pause();
   }
   function playSelection() {
@@ -218,7 +219,7 @@ export function MediaStudio({ jobs, folder, seed, active, online, share, resize,
     if (!media || !s.clipOk) return;
     media.currentTime = Number(s.start);
     stopAt.current = Number(s.end);
-    void media.play().catch(() => s.setPlayError(true));
+    void media.play().catch((err) => cannotPlay(err) && s.setPlayError(true));
   }
   const mediaEvents: MediaEvents = {
     ref: (el) => {

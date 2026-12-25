@@ -479,3 +479,13 @@ export function exportsOf<T extends { type: string; createdAt: string }>(jobs: r
     .filter((job) => job.type === 'convert')
     .sort((a, b) => Date.parse(b.createdAt) - Date.parse(a.createdAt));
 }
+
+/**
+ * Whether a refused play() means the window cannot play this source, so the Studio should show
+ * FFmpeg's frames instead. A play() cut short by a pause, a frame step or a new source
+ * (AbortError), or one the window does not allow yet (NotAllowedError), says nothing about the
+ * codec; the media element's error event reports a source it cannot decode.
+ */
+export function cannotPlay(err: unknown) {
+  return typeof err === 'object' && err !== null && (err as { name?: unknown }).name === 'NotSupportedError';
+}
