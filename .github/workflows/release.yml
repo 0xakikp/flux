@@ -1,8 +1,10 @@
 # Builds FLUX's installers on GitHub's runners, checks each one, and makes a DRAFT release from
 # the ones that passed. Nothing here publishes: a person reviews the draft and publishes it.
 #
-#   Tag push v3.0.0   build, check, and create or refresh the draft release "FLUX 3.0.0"
-#   Run workflow      build and check; with "draft release" ticked, also make the draft
+#   Tag push v3.0.0                    build, check, and create or refresh the draft "FLUX 3.0.0"
+#   Push to a release-candidate/* branch  the same, for the version in package.json (a draft
+#                                      before the code is on main, where tags and manual runs work)
+#   Run workflow                       build and check; with "draft release" ticked, also the draft
 #
 # Signing is used only when its secrets exist (docs/RELEASING.md):
 #   TAURI_SIGNING_PRIVATE_KEY (+ _PASSWORD) and the FLUX_UPDATER_PUBKEY variable: update packages
@@ -14,6 +16,7 @@ name: Release
 on:
   push:
     tags: ['v[0-9]+.[0-9]+.[0-9]+', 'v[0-9]+.[0-9]+.[0-9]+-*']
+    branches: ['release-candidate/**']
   workflow_dispatch:
     inputs:
       draft-release:
