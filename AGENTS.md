@@ -35,15 +35,16 @@ For interface work without an engine, open the dev server with `?demo`, `?demo=1
 | Interface typecheck, lint, build | `cd frontend && npx tsc -b --noEmit && npx oxlint src && npx vite build` |
 | Rust shell | `cd desktop/src-tauri && cargo fmt --check && cargo test --offline` |
 
-Node 22.18 or later is needed for the TypeScript tests (`node --test` strips types). Every engine and desktop test file starts with `import './isolation-guard.mjs'` (the guard refuses the real home), and a test checks that.
+In a git worktree whose `node_modules` are symlinks to another checkout, `npm test`'s engine build stops with TS2742; build with `cd backend && npx tsc --preserveSymlinks`, then run `node scripts/run-tests.mjs`. Node 22.18 or later is needed for the TypeScript tests (`node --test` strips types). Every engine and desktop test file starts with `import './isolation-guard.mjs'` (the guard refuses the real home), and a test checks that.
 
 ## Rules of the codebase
 
 - **Security controls are not negotiable.** Do not loosen the Host and Origin checks, the token, the engine proof, path confinement or file permissions to make something work. [`docs/SECURITY_REVIEW.md`](docs/SECURITY_REVIEW.md) explains each one.
+- **Routes are never bypassed.** With Tor or a proxy required, an operation that cannot keep its route is refused with the reason, never sent directly. A direct connection for a torrent is chosen and confirmed for that one transfer in FLUX itself, never by a paired browser and never by the engine on its own. Proxy logins reach tools only on standard input. See [`docs/NETWORK_PRIVACY.md`](docs/NETWORK_PRIVACY.md).
 - **Keep the KELEX compatibility layer.** `FLUX_*` variables fall back to `KELEX_*`, and existing `.kelex` folders, the bundle ID and stored preferences are used in place. Any change to stored data needs a versioned migration and a test against a synthetic fixture.
 - **Never invent numbers.** Speeds, progress and statistics come from aria2, yt-dlp, curl or FFmpeg. Performance claims need a measurement in [`docs/PERFORMANCE_REPORT.md`](docs/PERFORMANCE_REPORT.md).
 - **No telemetry**, no network calls the user did not ask for, and no automatic execution of downloaded files.
-- **Interface:** tokens only (no hex values in components), no sidebar, no cards around regions, monochrome icons, 11 px minimum text. See [`docs/DESIGN_SYSTEM.md`](docs/DESIGN_SYSTEM.md) and [`docs/DESIGN_DECISIONS.md`](docs/DESIGN_DECISIONS.md).
+- **Interface:** Direction D · Adaptive Flow is the approved production design (D-24). Refine it; do not redesign it or add design explorations to the app. Colour values live only in `frontend/src/index.css` (tokens everywhere else). The sidebar is D's own (shown, rail or hidden); add no other navigation chrome. No cards around regions, monochrome icons, 11 px minimum text, and keep Obsidian pure black. See [`docs/design/DIRECTION_D.md`](docs/design/DIRECTION_D.md), [`docs/DESIGN_SYSTEM.md`](docs/DESIGN_SYSTEM.md) and [`docs/DESIGN_DECISIONS.md`](docs/DESIGN_DECISIONS.md).
 - **No placeholder controls.** A button that does nothing, or a setting that cannot take effect, is a bug.
 - **Do not disable or weaken tests** to get a green run. Record a real failure in [`docs/KNOWN_ISSUES.md`](docs/KNOWN_ISSUES.md).
 

@@ -50,12 +50,12 @@ import { FileIcon } from './FilePreview';
 import { densities, densityOf, inspectorDocks, type Density, type InspectorDock, type Layout, type Presentation } from './layout-model';
 import { matcher } from './match';
 import { readLinks } from './newDownloadModel';
-import { canOpen } from './openable';
 import { transferAction, type TransferAction } from './queueSelection';
 import type { SettingRow, SettingsProps } from './settingRows';
 import { searchSettings, sectionKeywords, settingsSections, type SettingsSection } from './settingsModel';
 import { themes, type Theme } from './theme';
-import { commandOrder, transferChoices, type Choice, type ChoiceId } from './transferActions';
+import { actionLabel, commandOrder, type Choice, type ChoiceId } from './actionModel';
+import { jobActions, jobChoices, platform } from './transferActions';
 
 const mac = typeof navigator !== 'undefined' && /Mac|iPhone|iPad/.test(navigator.platform);
 /** ⌘N on a Mac, Ctrl N elsewhere: for hints written by hand (the toolbar's titles). */
@@ -102,14 +102,13 @@ export interface CommandContext {
   openFile(job: Job): void;
   reveal(job: Job): void;
   /** Runs a transfer action exactly as the context menu does. */
-  runChoice(job: Job, choice: Choice): void;
+  runChoice(job: Job, choice: Choice<Job>): void;
 }
 
 /** The scope FLUX Command opens for "Keyboard shortcuts" (or when ? is typed). */
 export const shortcutsScope = 'Keyboard shortcuts';
 
 const keyEnv = (ctx: CommandContext): KeyEnv => ({ mac, menuBar: isMacDesktop, desktop: ctx.desktop });
-const verbLabel: Record<TransferAction, string> = { pause: 'Pause', resume: 'Resume', retry: 'Retry' };
 const themeIcon: Record<Theme, typeof Sun> = { system: SunMoon, obsidian: Moon, graphite: Monitor, light: Sun };
 const choiceIcon: Record<ChoiceId, typeof Sun> = {
   open: ExternalLink,
@@ -160,14 +159,14 @@ export function queueActions(jobs: Job[]) {
   return { pausable, resumable, failed };
 }
 
-const icon = (Icon: typeof Sun) => <Icon size={15} />;
+const icon = (Icon: typeof Sun) => <Icon size={16} />;
 
 /** The actions for the current transfer or the selection, in FLUX Command's order. */
 function selectionCommands(ctx: CommandContext): Command[] {
   const { current } = ctx;
   if (!current || ctx.workspace !== 'Downloads') return [];
-  const env = keyEnv(ctx);
-  const choices = transferChoices(current, ctx.targets, { desktop: ctx.desktop, mac, kind });
+  // The row menu's choices (actionModel.ts), those that can run now.
+  const choices = jobChoices(current, ctx.targets).filter((choice) => choice.enabled);
   return choices.map((choice) => ({
     id: 'selection-' + choice.id,
     group: 'Selection',
@@ -175,8 +174,9 @@ function selectionCommands(ctx: CommandContext): Command[] {
     keywords: choiceWords[choice.id],
     order: commandOrder.indexOf(choice.id),
     icon: icon(choiceIcon[choice.id]),
-    // Open and Show in Finder act on the current transfer, as their menu items do.
-    keys: choice.id === 'open' ? shortcutOf('open', env) : choice.id === 'reveal' ? shortcutOf('reveal', env) : undefined,
+    // Open and Show in Finder have the menu bar's keys; the queue's own keys (Space, ⌘⌫) need a
+    // focused row, so they are listed under Keyboard shortcuts instead.
+    keys: choice.id === 'open' || choice.id === 'reveal' ? choice.shortcut : undefined,
     danger: choice.danger,
     run: () => ctx.runChoice(current, choice),
   }));
@@ -197,7 +197,7 @@ function studioCommands(ctx: CommandContext): Command[] {
       order: i + 1,
       detail: kind(job) === 'Audio' ? 'Audio · ' + size(job.size) : 'Video · ' + size(job.size),
       icon: <FileIcon job={job} />,
-      verb: 'Open in Media Studio',
+      verb: actionLabel('studio', platform),
       run: () => ctx.goStudio(job),
     })),
     {
@@ -336,9 +336,9 @@ export function findTransfers(ctx: CommandContext, query: string, scoped = false
     const moving = job.status === 'downloading' || job.status === 'converting' || job.waiting === 'network';
     const s = q ? transferScore({ filename: job.filename, url: job.url, status: statusLabel(job) }, score) : scoped || moving ? 1 : 0;
     if (!(s > 0)) return;
+    // ⌘↵: Open, else the state change, else Show in Finder; the rules and labels are the rows'.
+    const own = jobActions(job);
     const verb = transferAction(job);
-    const openable = ctx.desktop && canOpen(job);
-    const revealable = ctx.desktop && job.status === 'completed' && !!job.outputPath;
     found.push({
       id: 'job-' + job.id,
       group: 'Transfers',
@@ -351,12 +351,12 @@ export function findTransfers(ctx: CommandContext, query: string, scoped = false
       icon: <FileIcon job={job} />,
       verb: 'Show',
       run: () => ctx.showTransfer(job),
-      alt: openable
-        ? { label: 'Open', run: () => ctx.openFile(job) }
-        : verb
-          ? { label: verbLabel[verb], run: () => ctx.act(job, verb) }
-          : revealable
-            ? { label: mac ? 'Show in Finder' : 'Show in folder', run: () => ctx.reveal(job) }
+      alt: own.includes('open')
+        ? { label: actionLabel('open', platform), run: () => ctx.openFile(job) }
+        : verb && own.includes(verb)
+          ? { label: actionLabel(verb, platform), run: () => ctx.act(job, verb) }
+          : own.includes('reveal')
+            ? { label: actionLabel('reveal', platform), run: () => ctx.reveal(job) }
             : undefined,
     });
   });

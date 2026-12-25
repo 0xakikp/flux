@@ -42,6 +42,11 @@ function regexValid(pattern: string): boolean {
 }
 
 export async function rssRoutes(fastify: FastifyInstance) {
+  // Answer only once rss.json has been read: before that the feeds would look empty, and a change
+  // would be saved over the file.
+  fastify.addHook('preHandler', async () => {
+    await rssManager.ready();
+  });
   fastify.setErrorHandler((err, request, reply) => {
     if (err instanceof z.ZodError) {
       return reply.status(400).send({ error: 'Validation failed', issues: err.issues.map((i) => i.message) });

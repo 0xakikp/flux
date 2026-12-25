@@ -2,6 +2,18 @@
 
 Each entry records a decision, why it was made and what it rules out. Newest first. Change a decision by adding a new entry that replaces it, not by editing the old one.
 
+## D-27 · Panels move by interruptible transitions; one icon grid (2026-12-25)
+
+The inspector's dock, the sidebar's modes, the Flow and Table switch, the inspector's folds and hover states all move by CSS transitions of about 90 to 240 ms (`--m-*`), not keyframe animations. A transition starts from where the element is, so a second click part-way reverses the change smoothly instead of jumping to the end and replaying. The inspector became a track of the workspace grid so its width and height can transition; the sidebar's hidden state holds `visibility` until its width reaches 0 and sets `inert`. `prefers-reduced-motion` still reduces every duration to almost nothing. This rules out `@keyframes` for anything a person can toggle; keyframes remain only for entrances that have nothing to reverse (a dialog opening) and for marks that play once on their own (the glow of a transfer arriving in Finished).
+
+Icons follow one grid of five sizes (12, 14, 16, 20, 24 px) with one stroke per size, set by `index.css` from the `--icon-*` tokens, so the drawn line is 1.1 to 1.3 px everywhere, including Media Studio and FLUX Command. Components pass only `size`; a size off the grid or a `strokeWidth` prop fails `frontend/test/icons.test.ts`.
+
+## D-26 · One list of transfer actions (2026-12-25)
+
+Flow rows, Table rows, the inspector, the row menu and the native (macOS) menu take their actions from one model, `frontend/src/actionModel.ts`: Pause, Resume, Retry, Open, Show in Finder (Show in folder off macOS), Copy link, Download again, Open in Media Studio and Remove…, in that order and in three groups (state and file, link and media, Remove). Each has one label, one icon (`transferActions.ts`), one rule for when it applies and when it is enabled, and one shortcut (Space for the state verbs, ⌘O, ⌥⌘R, ⌘⌫). Rows show the first group as icon buttons and the rest under More; the inspector shows the first group as buttons, the first of them primary, and the others as text buttons; the menus show every action that applies, with its icon and shortcut.
+
+A surface may show fewer actions than the model, never other labels, another order or a different enabled state. `frontend/test/actionModel.test.ts` checks the model, that the native menu's labels and accelerators match it, and that the components do not spell out action labels of their own.
+
 ## D-25 · An upgrade keeps its layout and opens in Table (2026-12-24)
 
 The workspace layout is now version 3 (`flux.workspace.v3`, `frontend/src/layout-model.ts`). It adds the presentation (Flow or Table), where the inspector sits (right, bottom or one line), the sidebar's rail and hidden modes, and the folded Flow groups, all remembered between launches.

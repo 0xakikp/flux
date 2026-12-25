@@ -182,7 +182,7 @@ export function LayoutDialog({
   return (
     <Modal
       title="Appearance and layout"
-      icon={<PanelsTopLeft size={18} />}
+      icon={<PanelsTopLeft size={20} />}
       onClose={close}
       dismissable
       className="dialog-layout"
@@ -344,7 +344,7 @@ export function LayoutDialog({
       </div>
       <div className="layout-actions">
         <button className="btn small" onClick={reset}>
-          <RotateCcw size={13} />
+          <RotateCcw size={14} />
           Restore defaults
         </button>
         <button className="btn primary" onClick={close}>

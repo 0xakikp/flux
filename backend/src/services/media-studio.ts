@@ -3,18 +3,80 @@ import { promisify } from 'node:util';
 import { randomUUID } from 'node:crypto';
 import { createInterface } from 'node:readline';
 import { constants } from 'node:fs';
-import { copyFile, link, mkdir, mkdtemp, rm, stat } from 'node:fs/promises';
+import { copyFile, link, mkdir, mkdtemp, readdir, rm, stat, statfs } from 'node:fs/promises';
 import { basename, extname, join } from 'node:path';
 import { z } from 'zod';
 import { resolveBinary } from '../utils/dependencies.js';
 import { downloadRoot } from '../utils/brand.js';
-import { spawnTool } from '../utils/children.js';
+import { spawnTool, stopTool } from '../utils/children.js';
+import { redactText } from '../utils/redact.js';
 import { PeakReducer, waveformPoints, waveformRate } from '../utils/peaks.js';
 import { downloadManager } from './download-manager.js';
 import type { Download } from '../models/download.js';
 
 const exec = promisify(execFile);
 const outputDir = join(downloadRoot(), 'converted');
+
+// What Media Studio says when something stands in the way, each with the next step to take. The
+// interface recognises "open it again" (reopen the source) and offers that as its action.
+export const studioMessages = {
+  missing:
+    'The source file is no longer where it was: it was moved, renamed or deleted. Open it again from where it is now.',
+  noFfmpeg: 'FFmpeg is not installed, so Media Studio cannot read or export media. Install FFmpeg with ffprobe, then open the file again.',
+  diskFull: 'The disk is full, so the export stopped and nothing was saved. Free some space, then export again.',
+} as const;
+/** A tool's own words for a failure, fit to show: the engine's paths become the file's name, and logins go. */
+export function toolReason(text: string, paths: Record<string, string> = {}) {
+  let out = text;
+  for (const [path, name] of Object.entries(paths)) if (path) out = out.split(path).join(name);
+  const lines = out
+    .split(/\r?\n/)
+    // FFmpeg prefixes lines with the component and its address: "[aac @ 0x7f…] ".
+    .map((line) => line.replace(/^\[[^\]]*@ 0x[0-9a-f]+\]\s*/i, '').trim())
+    .filter(Boolean);
+  const last = lines.slice(-2).join(' ').replace(/\s+/g, ' ');
+  return redactText(last.length > 240 ? last.slice(0, 239) + '…' : last);
+}
+/** Why an export failed, from FFmpeg's error output, as a sentence with the next step. */
+export function exportFailure(stderr: string, code: number | null, paths: Record<string, string> = {}) {
+  if (/No space left on device|ENOSPC/i.test(stderr)) return studioMessages.diskFull;
+  const reason = toolReason(stderr, paths);
+  return reason
+    ? 'FFmpeg could not finish this export: ' + reason + '. Change the settings and export again.'
+    : 'FFmpeg stopped (code ' + code + ') without saying why. Export again; if it fails again, try another format.';
+}
+/**
+ * Room an export may take, as an upper bound for the space check: PCM at its exact rate, FLAC
+ * below that, and anything compressed at twice the source's own bit rate for the clip's length.
+ */
+export function exportEstimate(info: Pick<MediaInfo, 'size' | 'duration' | 'bitRate' | 'sampleRate' | 'channels'>, format: string, seconds: number) {
+  const pcm = (info.sampleRate || 48000) * Math.min(8, info.channels || 2) * 2 * seconds;
+  if (format === 'wav' || format === 'aiff') return pcm;
+  if (format === 'flac') return pcm * 0.8;
+  const rate = info.bitRate || (info.size * 8) / Math.max(0.001, info.duration);
+  return ((2 * rate) / 8) * seconds;
+}
+/** Kept free beyond the estimate, so an export never takes the disk's last megabytes. */
+export const spareBytes = 64 * 1024 * 1024;
+function sizeLabel(bytes: number) {
+  const units = ['B', 'KB', 'MB', 'GB', 'TB'];
+  let i = 0,
+    v = bytes;
+  while (v >= 1024 && i < units.length - 1) {
+    v /= 1024;
+    i++;
+  }
+  return (i ? v.toFixed(v < 10 ? 1 : 0) : String(Math.round(v))) + ' ' + units[i];
+}
+/** The refusal when the folder exports go to has less room than an export may need, or null. */
+export function spaceProblem(free: number, need: number) {
+  if (free >= need + spareBytes) return null;
+  return (
+    'Not enough disk space: ' +
+    sizeLabel(free) +
+    ' is free where exports are saved. Free some space, or export a shorter clip or a smaller size, then export again.'
+  );
+}
 // Only self-contained local media containers are accepted as editor inputs.
 const inputOptions = [
   '-protocol_whitelist',
@@ -107,19 +169,37 @@ type Stream = {
   side_data_list?: { rotation?: number }[];
   disposition?: { attached_pic?: number };
 };
-/** "30000/1001" → 29.97; "0/0" and missing → null. */
+/**
+ * "30000/1001" → 29.97002997…; "0/0" and missing → null. Kept exact: the Studio steps and snaps
+ * the trim by whole frames from it.
+ */
 function rate(value?: string) {
   const [n, d] = (value || '').split('/').map(Number);
   const r = d ? n / d : n;
-  return Number.isFinite(r) && r > 0 ? Math.round(r * 1000) / 1000 : null;
+  return Number.isFinite(r) && r > 0 && r < 1000 ? r : null;
 }
 const positive = (value: unknown) => {
   const n = Number(value);
   return Number.isFinite(n) && n > 0 ? n : null;
 };
+/** The source is still a file where it was registered; the missing message when it is not. */
+export async function present(path: string) {
+  try {
+    if ((await stat(path)).isFile()) return;
+  } catch (err) {
+    if (!['ENOENT', 'ENOTDIR'].includes((err as NodeJS.ErrnoException).code || '')) throw err;
+  }
+  throw new Error(studioMessages.missing);
+}
 export async function probe(path: string, name: string) {
-  const file = await stat(path);
-  if (!file.isFile()) throw new Error('Choose a media file.');
+  let file;
+  try {
+    file = await stat(path);
+  } catch (err) {
+    if (['ENOENT', 'ENOTDIR'].includes((err as NodeJS.ErrnoException).code || '')) throw new Error(studioMessages.missing);
+    throw err;
+  }
+  if (!file.isFile()) throw new Error('Choose a media file, not a folder.');
   const binary = await resolveBinary('ffprobe');
   let info;
   try {
@@ -133,17 +213,21 @@ export async function probe(path: string, name: string) {
       streams: Stream[];
     };
   } catch (error) {
+    if ((error as NodeJS.ErrnoException).code === 'ENOENT') throw new Error(studioMessages.noFfmpeg);
+    const reason = toolReason(String((error as { stderr?: string }).stderr || ''), { [path]: basename(name) });
     throw new Error(
-      (error as NodeJS.ErrnoException).code === 'ENOENT'
-        ? 'Install FFmpeg with ffprobe to use Media Studio.'
-        : 'FFprobe could not read this media file.',
+      'FFmpeg cannot read ' +
+        basename(name) +
+        ': the file is damaged, or not an audio or video format it knows' +
+        (reason ? ' (' + reason + ')' : '') +
+        '. Choose another file.',
     );
   }
   const video = info.streams.find((s) => s.codec_type === 'video' && !s.disposition?.attached_pic);
   const audio = info.streams.find((s) => s.codec_type === 'audio');
   const duration = Number(info.format.duration || video?.duration || audio?.duration);
   if ((!video && !audio) || !Number.isFinite(duration) || duration <= 0)
-    throw new Error('This file has no timed audio or video stream.');
+    throw new Error(basename(name) + ' has no audio or video to play: it may be an image or a damaged file. Choose another file.');
   const [n, d] = (video?.sample_aspect_ratio || '1:1').split(':').map(Number);
   const rotation = Number(
     video?.side_data_list?.find((s) => s.rotation !== undefined)?.rotation ?? video?.tags?.rotate ?? 0,
@@ -175,7 +259,9 @@ export async function frame(path: string, info: MediaInfo, at: number, maxWidth 
   if (!info.video) throw new Error('This file has no video.');
   const width = Math.max(2, 2 * Math.round(Math.min(info.width, maxWidth) / 2));
   const height = Math.max(2, 2 * Math.round((width * info.height) / info.width / 2));
-  const { stdout } = await exec(
+  let stdout: Buffer;
+  try {
+    ({ stdout } = await exec(
     await resolveBinary('ffmpeg'),
     [
       '-nostdin',
@@ -199,7 +285,14 @@ export async function frame(path: string, info: MediaInfo, at: number, maxWidth 
       'pipe:1',
     ],
     { encoding: 'buffer', timeout: 30000, maxBuffer: 12 * 1024 * 1024 },
-  );
+    ));
+  } catch (err) {
+    // The message of a failed exec holds the whole command line: say what went wrong instead.
+    if ((err as NodeJS.ErrnoException).code === 'ENOENT') throw new Error(studioMessages.noFfmpeg);
+    await present(path);
+    const reason = toolReason(String((err as { stderr?: Buffer }).stderr || ''), { [path]: info.name });
+    throw new Error('FFmpeg could not cut a frame here' + (reason ? ': ' + reason : '') + '.');
+  }
   if (!stdout.length) throw new Error('No frame at this position.');
   return stdout;
 }
@@ -242,13 +335,18 @@ export async function waveform(path: string, info: MediaInfo, signal?: AbortSign
     stderr = (stderr + String(chunk)).slice(-800);
   });
   await new Promise<void>((resolve, reject) => {
-    child.once('error', reject);
+    child.once('error', (err: NodeJS.ErrnoException) =>
+      reject(err.code === 'ENOENT' ? new Error(studioMessages.noFfmpeg) : err),
+    );
     child.once('close', (code, killed) => {
       if (code === 0) return resolve();
       // Stopped by the time limit rather than by the engine closing.
       if (killed && !signal?.aborted)
         return reject(new Error(`Reading the audio took longer than ${Math.round(timeout / 1000)} s, so there is no waveform.`));
-      reject(new Error(stderr.trim() || 'FFmpeg could not decode the audio.'));
+      present(path).then(
+        () => reject(new Error(toolReason(stderr, { [path]: info.name }) || 'FFmpeg could not decode the audio.')),
+        reject,
+      );
     });
   });
   return { points, rate: waveformRate, duration: info.duration, ...reducer.result() };
@@ -307,6 +405,23 @@ export async function stopExports() {
   for (const controller of pending.keys()) controller.abort();
   await Promise.allSettled(pending.values());
 }
+const partPrefix = '.flux-export-';
+/**
+ * Removes the working folders of exports an engine never finished (it was killed mid-export, so
+ * its own cleanup never ran). Called once at startup, before any export of this engine begins.
+ */
+export async function sweepPartialExports() {
+  let names: string[] = [];
+  try {
+    names = await readdir(outputDir);
+  } catch {
+    return 0;
+  }
+  const stale = names.filter((name) => name.startsWith(partPrefix));
+  await Promise.all(stale.map((name) => rm(join(outputDir, name), { recursive: true, force: true })));
+  return stale.length;
+}
+/** Saves the finished file under its name, or the first free "name (n)": never over another file. */
 async function publish(temp: string, stem: string, format: string) {
   for (let i = 0; ; i++) {
     const name = stem + (i ? ' (' + i + ')' : '') + '.' + format;
@@ -323,7 +438,7 @@ async function publish(temp: string, stem: string, format: string) {
           throw err;
         await copyFile(temp, path, constants.COPYFILE_EXCL);
       }
-      return { name, path };
+      return { name, path, taken: i > 0 };
     } catch (err) {
       if ((err as NodeJS.ErrnoException).code !== 'EEXIST') throw err;
     }
@@ -337,9 +452,16 @@ export async function startExport(
   wait = false,
 ) {
   const { args, start, duration } = encodingArgs(info, options);
+  // Refused before anything starts: the source has gone, or the disk has no room for the result.
+  await present(path);
   const bin = await resolveBinary('ffmpeg');
   await mkdir(outputDir, { recursive: true });
-  const work = await mkdtemp(join(outputDir, '.flux-export-'));
+  const disk = await statfs(outputDir).catch(() => null);
+  if (disk) {
+    const problem = spaceProblem(disk.bavail * disk.bsize, exportEstimate(info, options.outputFormat, duration));
+    if (problem) throw new Error(problem);
+  }
+  const work = await mkdtemp(join(outputDir, partPrefix));
   const stem =
     basename(info.name, extname(info.name)) +
     (options.crop
@@ -375,35 +497,41 @@ export async function startExport(
   // Cancel (the app's Stop, `flx cancel`) ends FFmpeg; nothing is published.
   downloadManager.onCancel(job.id, () => controller.abort('cancelled'));
   const done = (async () => {
+    let taken = false;
     try {
       await new Promise<void>((resolve, reject) => {
-        const child = spawnTool(
-          bin,
-          [
-            '-nostdin',
-            '-hide_banner',
-            '-v',
-            'error',
-            '-n',
-            '-ss',
-            String(start),
-            ...inputOptions,
-            '-i',
-            path,
-            '-t',
-            String(duration),
-            ...args,
-            '-progress',
-            'pipe:1',
-            '-nostats',
-            temp,
-          ],
-          { signal: controller.signal },
-        );
+        const child = spawnTool(bin, [
+          '-nostdin',
+          '-hide_banner',
+          '-v',
+          'error',
+          '-n',
+          '-ss',
+          String(start),
+          ...inputOptions,
+          '-i',
+          path,
+          '-t',
+          String(duration),
+          ...args,
+          '-progress',
+          'pipe:1',
+          '-nostats',
+          temp,
+        ]);
+        // Stop ends FFmpeg's whole process group, and for good if it has not gone in 3 s.
+        let force: NodeJS.Timeout | undefined;
+        const stop = () => {
+          stopTool(child);
+          force = setTimeout(() => stopTool(child, 'SIGKILL'), 3000);
+          force.unref();
+        };
+        if (controller.signal.aborted) stop();
+        else controller.signal.addEventListener('abort', stop, { once: true });
         let stderr = '',
           failure: Error | undefined;
-        child.on('error', (err) => {
-          failure = err;
+        child.on('error', (err: NodeJS.ErrnoException) => {
+          failure = err.code === 'ENOENT' ? new Error(studioMessages.noFfmpeg) : err;
         });
         child.stderr.on('data', (chunk) => {
           stderr = (stderr + String(chunk)).slice(-1600);
@@ -417,15 +545,22 @@ export async function startExport(
           if (line.startsWith('total_size=')) job.downloaded = Number(line.slice(11)) || 0;
           if (line.startsWith('progress=')) downloadManager.injectProgress(job);
         });
-        child.once('close', (code) =>
-          code === 0 && !failure
-            ? resolve()
-            : reject(failure || new Error(stderr.trim() || 'FFmpeg exited with code ' + code)),
-        );
+        child.once('close', (code) => {
+          clearTimeout(force);
+          controller.signal.removeEventListener('abort', stop);
+          if (code === 0 && !failure) return resolve();
+          if (failure) return reject(failure);
+          // FFmpeg reads the source as it goes: one moved away mid-export ends it.
+          present(path).then(
+            () => reject(new Error(exportFailure(stderr, code, { [path]: info.name, [temp]: name, [work]: '' }))),
+            reject,
+          );
+        });
       });
       const bytes = (await stat(temp)).size;
-      if (!bytes) throw new Error('The encoder produced an empty file.');
+      if (!bytes) throw new Error('The encoder produced an empty file. Export again, or choose another format.');
       const saved = await publish(temp, stem, options.outputFormat);
+      taken = saved.taken;
       Object.assign(job, {
         filename: saved.name,
         outputPath: saved.path,
@@ -445,11 +580,17 @@ export async function startExport(
           ? 'Cancelled by user'
           : controller.signal.aborted
             ? 'Export interrupted. Open the source in Media Studio to export again.'
-            : (err as Error).message,
+            : redactText((err as Error).message),
       });
     } finally {
       downloadManager.onCancel(job.id, undefined);
-      downloadManager.injectDownload(job, job.error || 'Saved ' + job.filename + '.');
+      downloadManager.injectDownload(
+        job,
+        job.error ||
+          (taken
+            ? 'Saved as ' + job.filename + ': ' + name + ' was already in the converted folder, and it was left as it was.'
+            : 'Saved ' + job.filename + '.'),
+      );
       try {
         await rm(work, { recursive: true, force: true });
       } finally {

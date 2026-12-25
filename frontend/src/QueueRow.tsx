@@ -1,6 +1,6 @@
 // One queue row. Memoized: a progress update re-renders only the row whose transfer changed.
 import { Fragment, memo, type MouseEvent as ReactMouseEvent, type ReactNode } from 'react';
-import { ArrowUp, FolderOpen, MoreHorizontal, Pause, Play, RotateCw } from 'lucide-react';
+import { ArrowUp, MoreHorizontal, RotateCw } from 'lucide-react';
 import { isTauri } from './api';
 import { diagnosis, host, isActive, isWaiting, remaining, size, speed, statusLabel, waitingDetail, waitingNote, type Job } from './downloads';
 import { useNow } from './useNow';
@@ -8,6 +8,8 @@ import { count } from './diagnosis';
 import FilePreview, { FileIcon } from './FilePreview';
 import type { Column } from './layout';
 import { transferAction } from './queueSelection';
+import { actionEnabled, actionLabel, actionTitle, type ActionId } from './actionModel';
+import { actionIcons, jobRowActions, platform } from './transferActions';
 
 /** Stable callbacks, so rows do not re-render when the parent does. */
 export interface RowEvents {
@@ -102,7 +104,6 @@ export const QueueRow = memo(function QueueRow({
   const tab = tabbable ? 0 : -1;
   const pct = Math.min(100, Math.max(0, job.progress || 0));
   const verb = transferAction(job);
-  const Control = verb === 'pause' ? Pause : verb === 'retry' ? RotateCw : Play;
   // A transfer waiting for its network counts down to its next try.
   const now = useNow(isWaiting(job));
   const note = rowNote(job, now);
@@ -213,9 +214,15 @@ export const QueueRow = memo(function QueueRow({
           <span>{isWaiting(job) ? waitingNote(job, now) : job.eta === 'Retrying' ? 'Retrying shortly' : 'Waiting for a slot'}</span>
         )}
         {job.status === 'error' && verb === 'retry' && (
-          <button className="context-retry" tabIndex={tab} disabled={pendingRow || batchBusy} onClick={() => events.action(job.id, 'retry')}>
+          <button
+            className="context-retry"
+            tabIndex={tab}
+            title={actionTitle('retry', platform)}
+            disabled={!actionEnabled('retry', job, pendingRow || batchBusy)}
+            onClick={() => events.action(job.id, 'retry')}
+          >
             <RotateCw size={12} aria-hidden="true" />
-            Retry
+            {actionLabel('retry', platform)}
           </button>
         )}
       </div>
@@ -234,7 +241,7 @@ export const QueueRow = memo(function QueueRow({
             {job.status === 'seeding' ? '' : speed(job.speed)}
             {job.uploadSpeed !== undefined && (
               <small>
-                <ArrowUp size={10} aria-label="upload" />
+                <ArrowUp size={12} aria-label="upload" />
                 {speed(job.uploadSpeed)}
               </small>
             )}
@@ -288,46 +295,83 @@ export const QueueRow = memo(function QueueRow({
       {columns.map((k) => (
         <Fragment key={k}>{cells[k]}</Fragment>
       ))}
-      <div className="row-actions" role="gridcell">
-        {/* A failed row already offers Retry in its progress cell; one button is enough. */}
-        {verb && !(verb === 'retry' && columns.includes('progress')) && (
-          <button
-            className="icon-btn"
-            tabIndex={tab}
-            title={verb[0].toUpperCase() + verb.slice(1)}
-            aria-label={verb + ' ' + job.filename}
-            disabled={pendingRow || batchBusy}
-            onClick={() => events.action(job.id, verb)}
-          >
-            <Control size={14} />
-          </button>
-        )}
-        {job.status === 'completed' && isTauri && (
-          <button
-            className="icon-btn"
-            tabIndex={tab}
-            title="Show in folder"
-            aria-label={'Show ' + job.filename + ' in folder'}
-            onClick={() => events.reveal(job)}
-          >
-            <FolderOpen size={14} />
-          </button>
-        )}
-        <button
-          className="icon-btn"
-          tabIndex={tab}
-          title="More actions"
-          aria-label={'Actions for ' + job.filename}
-          aria-haspopup="menu"
-          aria-expanded={menuOpen}
-          onClick={(e) => {
-            const box = e.currentTarget.getBoundingClientRect();
-            events.menu(job, box.right, box.bottom);
-          }}
-        >
-          <MoreHorizontal size={16} />
-        </button>
-      </div>
+      {/* A failed row already offers Retry in its progress cell; one button is enough. */}
+      <RowButtons
+        job={job}
+        tab={tab}
+        busy={pendingRow || batchBusy}
+        events={events}
+        menuOpen={menuOpen}
+        skip={verb === 'retry' && columns.includes('progress') ? 'retry' : undefined}
+      />
     </div>
   );
 });
+
+/**
+ * A row's buttons in Flow and Table: the transfer's primary actions (actionModel.ts) in their
+ * order with their icons, then More actions for the menu. `labelled` shows one as a labelled pill
+ * (Flow's Retry for a failure); `skip` leaves one out where the row already offers it.
+ */
+export function RowButtons({
+  job,
+  tab,
+  busy,
+  events,
+  menuOpen,
+  labelled,
+  skip,
+}: {
+  job: Job;
+  tab: number;
+  busy: boolean;
+  events: RowEvents;
+  menuOpen: boolean;
+  labelled?: ActionId;
+  skip?: ActionId;
+}) {
+  return (
+    <div className="row-actions" role="gridcell">
+      {jobRowActions(job)
+        .filter((id) => id !== skip)
+        .map((id) => {
+          const Icon = actionIcons[id];
+          const label = actionLabel(id, platform);
+          const run = () => (id === 'open' ? events.open(job) : id === 'reveal' ? events.reveal(job) : events.action(job.id, id));
+          const disabled = !actionEnabled(id, job, busy);
+          return id === labelled ? (
+            <button key={id} className="flow-retry" tabIndex={tab} title={actionTitle(id, platform)} disabled={disabled} onClick={run}>
+              <Icon size={14} aria-hidden="true" />
+              {label}
+            </button>
+          ) : (
+            <button
+              key={id}
+              className="icon-btn"
+              tabIndex={tab}
+              title={actionTitle(id, platform)}
+              aria-label={label + ': ' + job.filename}
+              disabled={disabled}
+              onClick={run}
+            >
+              <Icon size={14} aria-hidden="true" />
+            </button>
+          );
+        })}
+      <button
+        className="icon-btn"
+        tabIndex={tab}
+        title="More actions"
+        aria-label={'Actions for ' + job.filename}
+        aria-haspopup="menu"
+        aria-expanded={menuOpen}
+        onClick={(e) => {
+          const box = e.currentTarget.getBoundingClientRect();
+          events.menu(job, box.right, box.bottom);
+        }}
+      >
+        <MoreHorizontal size={16} aria-hidden="true" />
+      </button>
+    </div>
+  );
+}

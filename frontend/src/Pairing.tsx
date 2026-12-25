@@ -137,7 +137,7 @@ export function PairingPrompt({ notify }: { notify: (message: string) => void })
           {pending.length > 1 ? ' · 1 of ' + pending.length : ''}.
         </>
       }
-      icon={<Puzzle size={21} />}
+      icon={<Puzzle size={20} />}
       // Closing answers no: the request is denied, or dismissed once it has expired.
       onClose={() =>
         void (Date.now() >= current.expiresAt

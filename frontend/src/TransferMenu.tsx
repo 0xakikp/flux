@@ -1,8 +1,14 @@
+// The row menu: a transfer's actions (actionModel.ts) with their icons and keys, then what only the
+// menu offers (Show activity, Copy error, …). Arrow keys, Home and End move; Esc closes.
 import { useLayoutEffect, useRef } from 'react';
+import type { LucideIcon } from 'lucide-react';
 
 export interface MenuAction {
   label: string;
   run: () => void;
+  icon?: LucideIcon;
+  shortcut?: string;
+  disabled?: boolean;
   danger?: boolean;
   divider?: boolean;
 }
@@ -24,7 +30,7 @@ export function TransferMenu({
     const box = menu.getBoundingClientRect();
     menu.style.left = Math.max(5, Math.min(x, innerWidth - box.width - 5)) + 'px';
     menu.style.top = Math.max(5, Math.min(y, innerHeight - box.height - 5)) + 'px';
-    menu.querySelector('button')?.focus({ preventScroll: true });
+    menu.querySelector<HTMLButtonElement>('button:not(:disabled)')?.focus({ preventScroll: true });
     const outside = (e: Event) => {
       if (!menu.contains(e.target as Node)) close();
     };
@@ -46,7 +52,7 @@ export function TransferMenu({
       role="menu"
       aria-label="Transfer actions"
       onKeyDown={(e) => {
-        const buttons = Array.from(ref.current!.querySelectorAll('button'));
+        const buttons = Array.from(ref.current!.querySelectorAll<HTMLButtonElement>('button:not(:disabled)'));
         const index = buttons.indexOf(document.activeElement as HTMLButtonElement);
         if (e.key === 'Escape' || e.key === 'Tab') {
           e.stopPropagation();
@@ -65,19 +71,31 @@ export function TransferMenu({
         }
       }}
     >
-      {actions.map((a) => (
-        <button
-          key={a.label}
-          role="menuitem"
-          className={[a.danger && 'danger-text', a.divider && 'menu-divider'].filter(Boolean).join(' ')}
-          onClick={() => {
-            close();
-            a.run();
-          }}
-        >
-          {a.label}
-        </button>
-      ))}
+      {actions.map((a) => {
+        const Icon = a.icon;
+        return (
+          <button
+            key={a.label}
+            role="menuitem"
+            disabled={a.disabled}
+            className={[a.danger && 'danger-text', a.divider && 'menu-divider'].filter(Boolean).join(' ') || undefined}
+            onClick={() => {
+              close();
+              a.run();
+            }}
+          >
+            <span className="menu-icon" aria-hidden="true">
+              {Icon && <Icon size={14} />}
+            </span>
+            <span className="menu-label">{a.label}</span>
+            {a.shortcut && (
+              <kbd className="menu-key" aria-hidden="true">
+                {a.shortcut}
+              </kbd>
+            )}
+          </button>
+        );
+      })}
     </div>
   );
 }

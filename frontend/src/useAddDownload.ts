@@ -3,6 +3,7 @@
 import { useEffect, useState, type FormEvent } from 'react';
 import { importTorrent, request } from './api';
 import type { Job } from './downloads';
+import { torrentRoute } from './newDownloadModel';
 
 export interface SourceInfo {
   kind: 'video' | 'file';
@@ -44,6 +45,14 @@ export function useAddDownload({ close, notify, tor, torDefault, shortLink, canI
   const [quality, setQuality] = useState('best');
   const [format, setFormat] = useState('');
   const [route, setRoute] = useState(source ? !!source.useTor : torDefault);
+  // A direct connection for a torrent while Tor is on for new downloads: chosen for this one
+  // transfer, then confirmed. Any change to what is being added clears both.
+  const [direct, setDirect] = useState(false);
+  const [confirming, setConfirming] = useState(false);
+  const clearDirect = () => {
+    setDirect(false);
+    setConfirming(false);
+  };
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState('');
   const [result, setResult] = useState<{ key: string; info?: SourceInfo; error?: string }>();
@@ -63,6 +72,7 @@ export function useAddDownload({ close, notify, tor, torDefault, shortLink, canI
     URL.canParse(single) &&
     !/\.torrent$/i.test(new URL(single).pathname) &&
     (!route || tor !== false);
+  const torrentPlan = torrentRoute({ torrent: torrentLink, torDefault, direct, confirmed: false });
   const key = JSON.stringify([single, mode, route, retry]);
   const resolved = result?.key === key ? result : undefined;
   const info = resolved?.info;
@@ -88,16 +98,23 @@ export function useAddDownload({ close, notify, tor, torDefault, shortLink, canI
       controller.abort();
     };
   }, [key, inspectable, single, mode, route]);
-  async function submit(e: FormEvent) {
-    e.preventDefault();
+  async function submit(e?: FormEvent, confirmed = false) {
+    e?.preventDefault();
     if (busy || waiting) return;
+    const plan = torrentRoute({ torrent: torrentLink, torDefault, direct, confirmed });
+    if (plan.blocked) return;
+    if (plan.confirmFirst) {
+      setConfirming(true);
+      return;
+    }
+    setConfirming(false);
     setError('');
     try {
       if (mode === 'local') {
         if (!torrent) return;
         if (torrent.size > 8 * 1024 * 1024) throw new Error('Choose a .torrent file up to 8 MB.');
         setBusy(true);
-        const result = await importTorrent(torrent);
+        const result = await importTorrent(torrent, plan.useTor);
         added(result.download.id);
         notify(result.duplicate ? 'This torrent is already in your queue.' : 'Torrent added to the queue.');
         close();
@@ -127,8 +144,10 @@ export function useAddDownload({ close, notify, tor, torDefault, shortLink, canI
         type: info?.kind === 'video' ? 'youtube' : mode !== 'auto' ? mode : undefined,
         filename: info?.filename,
         sourceFormat: info?.qualities?.some((q) => q.value === quality) ? quality : undefined,
-        // Explicit either way, so the engine's default never overrides what is shown here.
-        useTor: torrentLink ? undefined : route,
+        // Explicit either way, so the engine's default never overrides what is shown here. A
+        // torrent is sent direct only after a confirmed choice; otherwise the engine's rule applies
+        // (direct with Tor off, refused with Tor on).
+        useTor: torrentLink ? plan.useTor : route,
         quality:
           (mode === 'auto' || mode === 'youtube') && (quality === 'audio' || (!info && quality !== 'best'))
             ? quality
@@ -145,6 +164,7 @@ export function useAddDownload({ close, notify, tor, torDefault, shortLink, canI
             : 'Download added to the queue.',
       );
       if (remaining.length) {
+        clearDirect();
         setUrl(remaining[0]);
         setRemaining(remaining.slice(1));
         setMode('auto');
@@ -187,6 +207,9 @@ export function useAddDownload({ close, notify, tor, torDefault, shortLink, canI
     quality,
     format,
     route,
+    direct,
+    confirming,
+    torrentPlan,
     busy,
     error,
     resolved,
@@ -201,14 +224,29 @@ export function useAddDownload({ close, notify, tor, torDefault, shortLink, canI
     dismiss,
     submit,
     addRest,
-    /** Nothing to add yet, or the route it needs is not there. */
-    blocked: busy || waiting || (mode === 'local' ? !torrent : !url.trim() || (route && !torrentLink && tor === false)),
+    /** Nothing to add yet, the route it needs is not there, or a torrent still needs its route chosen. */
+    blocked:
+      busy ||
+      waiting ||
+      torrentPlan.blocked ||
+      (mode === 'local' ? !torrent : !url.trim() || (route && !torrentLink && tor === false)),
+    /** Chooses (or takes back) a direct connection for this torrent; it is confirmed on Add. */
+    chooseDirect(next: boolean) {
+      setDirect(next);
+      setConfirming(false);
+    },
+    /** Back from the confirmation, with nothing sent. */
+    cancelDirect: () => setConfirming(false),
+    /** Confirmed: add the torrent with a direct connection. */
+    confirmDirect: () => void submit(undefined, true),
     changeUrl(text: string) {
+      clearDirect();
       setUrl(text);
       setQuality('best');
       setFormat('');
     },
     changeMode(next: string) {
+      clearDirect();
       setMode(next);
       setQuality('best');
       setFormat('');
@@ -221,11 +259,13 @@ export function useAddDownload({ close, notify, tor, torDefault, shortLink, canI
     },
     /** A file from the file field (dropped: false) or dropped on the dialog. */
     chooseTorrent(file: File | null, wasDropped = false) {
+      clearDirect();
       setTorrent(file);
       setDroppedFile(wasDropped);
     },
     /** A .torrent file chosen or dropped while links were showing. */
     openTorrent(file: File, wasDropped: boolean) {
+      clearDirect();
       setMode('local');
       setQuality('best');
       setFormat('');
@@ -235,6 +275,7 @@ export function useAddDownload({ close, notify, tor, torDefault, shortLink, canI
     },
     /** Takes the first link now and keeps the rest to review one at a time. */
     reviewEach() {
+      clearDirect();
       const [first, ...rest] = single.split(/\s+/);
       setUrl(first);
       setRemaining(rest);

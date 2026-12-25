@@ -3,16 +3,14 @@
 // shows only what matters in its state. Rows are placed at computed positions, so a transfer
 // that changes state glides to its new group, and long queues render only the visible rows.
 import { memo, useEffect, useRef, useState, type MouseEvent as ReactMouseEvent, type RefObject } from 'react';
-import { ChevronDown, FolderOpen, MoreHorizontal, Pause, Play, RotateCw, SquareArrowOutUpRight } from 'lucide-react';
+import { ChevronDown, RotateCw } from 'lucide-react';
 import { isTauri } from './api';
-import { canOpen } from './openable';
 import { diagnosis, host, isWaiting, remaining, size, speed, waitingDetail, waitingNote, type Job } from './downloads';
 import { useNow } from './useNow';
 import { count } from './diagnosis';
 import FilePreview from './FilePreview';
-import type { RowEvents } from './QueueRow';
+import { RowButtons, type RowEvents } from './QueueRow';
 import { groupNames, groupOf, type Group } from './flowGroups';
-import { transferAction } from './queueSelection';
 
 const heights = {
   compact: { head: 34, motion: 56, attention: 48, next: 38, finished: 38 },
@@ -63,8 +61,6 @@ const FlowRow = memo(function FlowRow({
 }) {
   const tab = tabbable ? 0 : -1;
   const pct = Math.min(100, Math.max(0, job.progress || 0));
-  const verb = transferAction(job);
-  const Control = verb === 'pause' ? Pause : verb === 'retry' ? RotateCw : Play;
   const left = remaining(job);
   const source = job.importedTorrent ? 'Imported torrent' : host(job.url);
   const waiting = isWaiting(job);
@@ -104,6 +100,14 @@ const FlowRow = memo(function FlowRow({
         e.preventDefault();
         const box = e.currentTarget.getBoundingClientRect();
         events.menu(job, e.clientX || box.left + 32, e.clientY || box.top + 18);
+      }}
+      onKeyDown={(e) => {
+        // The menu key and Shift+F10 open the row menu, as in Table.
+        if (e.key === 'ContextMenu' || (e.shiftKey && e.key === 'F10')) {
+          e.preventDefault();
+          const box = e.currentTarget.getBoundingClientRect();
+          events.menu(job, box.left + 32, box.top + 18);
+        }
       }}
     >
       {selecting && (
@@ -151,50 +155,14 @@ const FlowRow = memo(function FlowRow({
         )}
         {group === 'finished' && <span>{clock(job.completedAt)}</span>}
       </span>
-      <div className="row-actions" role="gridcell">
-        {group === 'attention' && verb === 'retry' && (
-          <button className="flow-retry" tabIndex={tab} disabled={pendingRow || batchBusy} onClick={() => events.action(job.id, 'retry')}>
-            <RotateCw size={13} />
-            Retry
-          </button>
-        )}
-        {group !== 'attention' && verb && (
-          <button
-            className="icon-btn"
-            tabIndex={tab}
-            title={verb[0].toUpperCase() + verb.slice(1)}
-            aria-label={verb + ' ' + job.filename}
-            disabled={pendingRow || batchBusy}
-            onClick={() => events.action(job.id, verb)}
-          >
-            <Control size={14} />
-          </button>
-        )}
-        {group === 'finished' && isTauri && canOpen(job) && (
-          <button className="icon-btn" tabIndex={tab} title="Open" aria-label={'Open ' + job.filename} onClick={() => events.open(job)}>
-            <SquareArrowOutUpRight size={14} />
-          </button>
-        )}
-        {group === 'finished' && isTauri && (
-          <button className="icon-btn" tabIndex={tab} title="Show in folder" aria-label={'Show ' + job.filename + ' in folder'} onClick={() => events.reveal(job)}>
-            <FolderOpen size={14} />
-          </button>
-        )}
-        <button
-          className="icon-btn"
-          tabIndex={tab}
-          title="More actions"
-          aria-label={'Actions for ' + job.filename}
-          aria-haspopup="menu"
-          aria-expanded={menuOpen}
-          onClick={(e) => {
-            const box = e.currentTarget.getBoundingClientRect();
-            events.menu(job, box.right, box.bottom);
-          }}
-        >
-          <MoreHorizontal size={16} />
-        </button>
-      </div>
+      <RowButtons
+        job={job}
+        tab={tab}
+        busy={pendingRow || batchBusy}
+        events={events}
+        menuOpen={menuOpen}
+        labelled={group === 'attention' ? 'retry' : undefined}
+      />
     </div>
   );
 });
@@ -326,7 +294,7 @@ export function Flow({
           <div key={'head-' + entry.group} className={'flow-head flow-head-' + entry.group} style={{ transform: `translateY(${entry.top}px)`, height: entry.height }} role="row">
             <span role="rowheader" className="flow-head-title">
               <button aria-expanded={!folded.includes(entry.group)} onClick={() => fold(entry.group)}>
-                <ChevronDown size={13} aria-hidden="true" />
+                <ChevronDown size={12} aria-hidden="true" />
                 {groupNames[entry.group]}
                 <span className="flow-count">{entry.count}</span>
               </button>

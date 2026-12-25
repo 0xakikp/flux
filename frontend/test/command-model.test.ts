@@ -18,7 +18,7 @@ import {
 import { matcher } from '../src/match.ts';
 import { menuAccelerators } from '../src/menuModel.ts';
 import { readLinks } from '../src/newDownloadModel.ts';
-import { transferChoices, commandOrder, type ChoiceEnv } from '../src/transferActions.ts';
+import { actionLabel, commandOrder, transferChoices, type ChoiceFacts, type Platform } from '../src/actionModel.ts';
 import type { Job } from '../src/downloads.ts';
 
 const read = (path: string) => readFileSync(new URL(path, import.meta.url), 'utf8');
@@ -143,16 +143,25 @@ test('only a link, or several, offers Add as a download', () => {
 
 const job = (over: Partial<Job>): Job =>
   ({ id: 'a', filename: 'report.pdf', url: 'https://example.test/report.pdf', type: 'http', status: 'completed', progress: 100, size: 1, downloaded: 1, speed: 0, connections: 0, eta: '', createdAt: '', category: 'Documents', outputPath: '/dl/report.pdf', ...over }) as Job;
-const env: ChoiceEnv = { desktop: true, mac: true, kind: (j) => (/\.(mp4|mp3)$/.test(j.filename) ? (j.filename.endsWith('.mp3') ? 'Audio' : 'Videos') : 'Files') };
-const ids = (j: Job, targets: Job[] = [j], over: Partial<ChoiceEnv> = {}) => transferChoices(j, targets, { ...env, ...over }).map((c) => c.id);
+const facts = (j: Job): ChoiceFacts => ({ status: j.status, type: j.type, url: j.url, outputPath: j.outputPath, error: j.error, media: /\.(mp4|mp3)$/.test(j.filename) });
+const mac: Platform = { desktop: true, mac: true };
+const choices = (j: Job, targets: Job[] = [j], platform: Platform = mac, busy = false) => transferChoices(j, targets, facts, platform, busy);
+const ids = (j: Job, targets: Job[] = [j], platform: Platform = mac) => choices(j, targets, platform).map((c) => c.id);
 
-test('a transfer offers the actions that apply to it, as its context menu does', () => {
-  assert.deepEqual(ids(job({})), ['open', 'reveal', 'activity', 'details', 'review', 'again', 'copy-link', 'copy-path', 'copy-log', 'remove']);
+test('a transfer offers the actions that apply to it, as its row menu does', () => {
+  assert.deepEqual(ids(job({})), ['open', 'reveal', 'copy-link', 'copy-path', 'copy-log', 'again', 'review', 'activity', 'details', 'remove']);
+  // The menu's groups, in order: state and file, copies, the source, the inspector, removal.
+  assert.deepEqual(choices(job({})).map((c) => c.group), [0, 0, 1, 1, 1, 2, 2, 3, 3, 4]);
   // Outside the desktop app nothing opens or shows a file.
-  assert.ok(!ids(job({}), undefined, { desktop: false }).some((id) => id === 'open' || id === 'reveal'));
+  assert.ok(!ids(job({}), undefined, { desktop: false, mac: true }).some((id) => id === 'open' || id === 'reveal'));
   // Programs are shown in their folder, never opened.
-  assert.deepEqual(ids(job({ outputPath: '/dl/setup.pkg', filename: 'setup.pkg' })).slice(0, 2), ['reveal', 'activity']);
-  assert.equal(transferChoices(job({}), [job({})], { ...env, mac: false })[1].label, 'Show in folder');
+  assert.deepEqual(ids(job({ outputPath: '/dl/setup.pkg', filename: 'setup.pkg' })).slice(0, 2), ['reveal', 'copy-link']);
+  assert.equal(choices(job({}), undefined, { desktop: true, mac: false })[1].label, 'Show in folder');
+  assert.equal(choices(job({}))[1].label, 'Show in Finder');
+  assert.equal(choices(job({ type: 'youtube' })).find((c) => c.id === 'review')!.label, 'Choose quality…');
+  // Keys from the menu bar's accelerators.
+  assert.equal(choices(job({}))[0].shortcut, '⌘O');
+  assert.equal(choices(job({}), undefined, { desktop: true, mac: false })[0].shortcut, 'Ctrl+O');
   const moving = ids(job({ status: 'downloading', outputPath: undefined }));
   assert.ok(moving.includes('pause') && !moving.includes('again') && !moving.includes('open'));
   const failed = ids(job({ status: 'error', error: 'HTTP 404', outputPath: undefined }));
@@ -160,8 +169,12 @@ test('a transfer offers the actions that apply to it, as its context menu does',
   assert.ok(ids(job({ status: 'queued' })).includes('next'));
   assert.ok(ids(job({ type: 'magnet', status: 'seeding', filename: 'linux.iso' })).includes('limits'));
   assert.ok(ids(job({ filename: 'clip.mp4', outputPath: '/dl/clip.mp4' })).includes('studio'));
-  const convert = ids(job({ type: 'convert', status: 'converting', outputPath: undefined }));
-  assert.ok(!convert.includes('pause') && !convert.includes('again') && !convert.includes('remove'));
+  // A conversion in progress cannot be removed: the menu shows Remove disabled, Command leaves it out.
+  const convert = choices(job({ type: 'convert', status: 'converting', outputPath: undefined }));
+  assert.ok(!convert.some((c) => c.id === 'pause' || c.id === 'again'));
+  assert.equal(convert.find((c) => c.id === 'remove')!.enabled, false);
+  // The labels are the ones rows and the inspector show.
+  for (const c of choices(job({}))) assert.equal(c.label, actionLabel(c.id, mac, job({})));
 });
 
 test('several selected transfers offer only what applies to a selection, with counts', () => {
@@ -169,10 +182,14 @@ test('several selected transfers offer only what applies to a selection, with co
   const b = job({ id: 'b', status: 'downloading' });
   const c = job({ id: 'c', status: 'paused' });
   const d = job({ id: 'd', type: 'convert', status: 'converting' });
-  const choices = transferChoices(a, [a, b, c, d], env);
-  assert.deepEqual(choices.map((x) => x.label), ['Pause (2)', 'Resume (1)', 'Copy source links', 'Remove selected…']);
-  assert.ok(choices.find((x) => x.id === 'pause')!.bulk);
-  assert.deepEqual(choices.find((x) => x.id === 'remove')!.targets.map((j) => j.id), ['a', 'b', 'c']);
+  const list = choices(a, [a, b, c, d]);
+  assert.deepEqual(list.map((x) => x.label), ['Pause (2)', 'Resume (1)', 'Copy links (4)', 'Remove selected…']);
+  assert.ok(list.find((x) => x.id === 'pause')!.bulk);
+  assert.ok(list.every((x) => x.shortcut === undefined));
+  assert.deepEqual(list.find((x) => x.id === 'remove')!.targets.map((j) => j.id), ['a', 'b', 'c']);
+  // While a batch runs, the state changes wait.
+  assert.deepEqual(choices(a, [a, b, c, d], mac, true).filter((x) => !x.enabled).map((x) => x.id), ['pause', 'resume']);
   // FLUX Command orders every choice.
-  for (const choice of [...transferChoices(job({}), [job({})], env), ...choices]) assert.ok(commandOrder.includes(choice.id), choice.id);
+  for (const choice of [...choices(job({})), ...list]) assert.ok(commandOrder.includes(choice.id), choice.id);
+  assert.equal(new Set(commandOrder).size, commandOrder.length);
 });

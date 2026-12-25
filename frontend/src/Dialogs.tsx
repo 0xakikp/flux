@@ -53,7 +53,7 @@ export function RemoveTransfers({
   return (
     <Modal
       title={'Remove ' + jobs.length + ' ' + plural + '?'}
-      icon={<Trash2 size={18} />}
+      icon={<Trash2 size={20} />}
       onClose={close}
       className="dialog-remove"
       subtitle={
@@ -146,14 +146,14 @@ export function Integration({ close, notify }: { close: () => void; notify: (mes
       title="Browser extension"
       className="dialog-extension"
       subtitle="FLUX Capture sends links and videos from Brave, Chrome or Edge to this queue."
-      icon={<Puzzle size={21} />}
+      icon={<Puzzle size={20} />}
       onClose={close}
       dismissable={!request}
     >
       <ol className="setup-steps">
         <li {...step(0)}>
           <span className="setup-mark" aria-hidden="true">
-            {steps[0] === 'done' ? <Check size={13} strokeWidth={2.4} /> : 1}
+            {steps[0] === 'done' ? <Check size={12} /> : 1}
           </span>
           <div className="setup-body">
             <h3>Open your browser’s extensions page</h3>
@@ -165,7 +165,7 @@ export function Integration({ close, notify }: { close: () => void; notify: (mes
         </li>
         <li {...step(1)}>
           <span className="setup-mark" aria-hidden="true">
-            {steps[1] === 'done' ? <Check size={13} strokeWidth={2.4} /> : 2}
+            {steps[1] === 'done' ? <Check size={12} /> : 2}
           </span>
           <div className="setup-body">
             <h3>Load unpacked</h3>
@@ -195,7 +195,7 @@ export function Integration({ close, notify }: { close: () => void; notify: (mes
         </li>
         <li {...step(2)}>
           <span className="setup-mark" aria-hidden="true">
-            {steps[2] === 'done' ? <Check size={13} strokeWidth={2.4} /> : 3}
+            {steps[2] === 'done' ? <Check size={12} /> : 3}
           </span>
           <div className="setup-body">
             <h3>Connect</h3>
@@ -307,7 +307,7 @@ export function TorrentLimits({ job, close, notify }: DialogProps & { job: Job }
   return (
     <Modal
       title="Torrent limits"
-      icon={<SlidersHorizontal size={18} />}
+      icon={<SlidersHorizontal size={20} />}
       onClose={close}
       className="dialog-limits"
       subtitle={job.filename}

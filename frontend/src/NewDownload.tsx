@@ -166,7 +166,7 @@ export function NewDownload({
         </p>
         <p>FLUX can still add it and detect the type when it starts.</p>
         <button type="button" className="add-text-btn" onClick={state.checkAgain}>
-          <RotateCw size={13} aria-hidden="true" />
+          <RotateCw size={14} aria-hidden="true" />
           Check again
         </button>
       </div>
@@ -197,7 +197,7 @@ export function NewDownload({
   return (
     <Modal
       title={shortLink ? 'Download a Short or Reel' : 'New download'}
-      icon={<Link2 size={18} />}
+      icon={<Link2 size={20} />}
       onClose={state.dismiss}
       className="dialog-new"
       subtitle="Paste or drop links, check what FLUX found, then add."
@@ -217,7 +217,7 @@ export function NewDownload({
         <Stage label={local ? 'File' : 'Links'} id={ids + '-links'}>
           {local ? (
             <div className={'add-drop' + (over ? ' over' : '')} {...dragging}>
-              <FileUp size={18} strokeWidth={1.7} aria-hidden="true" />
+              <FileUp size={20} aria-hidden="true" />
               <span>{torrent ? 'Drop another .torrent file to replace it' : 'Drop a .torrent file here'}</span>
               <span className="add-drop-actions">
                 <button type="button" className="btn small" data-autofocus onClick={() => picker.current?.click()}>
@@ -262,7 +262,7 @@ export function NewDownload({
               </span>
               {canImport && (
                 <button type="button" className="add-text-btn" onClick={() => picker.current?.click()}>
-                  <FileUp size={13} aria-hidden="true" />
+                  <FileUp size={14} aria-hidden="true" />
                   Open a .torrent file
                 </button>
               )}
@@ -312,8 +312,28 @@ export function NewDownload({
                 </label>
               </>
             )}
-            {torrentLink ? (
-              <p className="add-route-note">Torrents connect to their peers directly. Tor is not used for them.</p>
+            {torrentLink && state.torrentPlan.needsChoice ? (
+              <div className="add-direct" role="group" aria-labelledby={ids + '-direct'}>
+                <p id={ids + '-direct'}>
+                  <strong>Tor cannot carry this torrent.</strong> Tor is on for new downloads, but BitTorrent connects to
+                  peers and trackers directly, and they would see your public IP address. FLUX adds this torrent only if you
+                  choose a direct connection for it.
+                </p>
+                <label className="add-switch">
+                  <input
+                    type="checkbox"
+                    checked={state.direct}
+                    onChange={(e) => state.chooseDirect(e.target.checked)}
+                  />
+                  Connect directly for this torrent
+                </label>
+                <small>Only this torrent. Tor stays on for your other downloads.</small>
+              </div>
+            ) : torrentLink ? (
+              <p className="add-route-note">
+                Torrents connect to peers and trackers directly, and they see your public IP address. Tor is not used for
+                them.
+              </p>
             ) : (
               <label className="add-option add-route">
                 <span>Route</span>
@@ -334,7 +354,22 @@ export function NewDownload({
             {error}
           </p>
         )}
-        {state.leaving ? (
+        {state.confirming ? (
+          <div className="leave-review add-direct-confirm" role="alertdialog" aria-labelledby={ids + '-confirm'}>
+            <p id={ids + '-confirm'}>
+              Connect directly? Peers and trackers for this torrent will see your public IP address. This applies only to
+              this torrent; Tor stays on for everything else.
+            </p>
+            <footer>
+              <button className="btn" type="button" autoFocus onClick={state.cancelDirect}>
+                Back
+              </button>
+              <button className="btn primary" type="button" disabled={busy} onClick={state.confirmDirect}>
+                {busy ? 'Adding…' : 'Connect directly and add'}
+              </button>
+            </footer>
+          </div>
+        ) : state.leaving ? (
           <div className="leave-review" role="alert">
             <p>
               {remaining.length === 1 ? '1 link has' : remaining.length + ' links have'} not been reviewed yet.

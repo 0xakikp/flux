@@ -1,5 +1,5 @@
 // The sidebar: the transfer views, then the file types in the queue. It collapses to an icon rail
-// and can be hidden. Its foot shows the engine's state (the Pulse strip carries the rate) and a
+// and can be hidden; all three are widths of one element, so a change can turn back halfway. Its foot shows the engine's state (the Pulse strip carries the rate) and a
 // control that hides the sidebar. Collections are not offered because the engine has no
 // collections to show.
 import {
@@ -40,7 +40,7 @@ const typeIcons: Record<string, LucideIcon> = {
 };
 
 export function Sidebar({
-  collapsed,
+  mode,
   views,
   counts,
   view,
@@ -52,7 +52,7 @@ export function Sidebar({
   online,
   hide,
 }: {
-  collapsed: boolean;
+  mode: 'open' | 'rail' | 'hidden';
   views: string[];
   counts: Record<string, number>;
   view: string;
@@ -66,8 +66,13 @@ export function Sidebar({
   hide: () => void;
 }) {
   const present = types.filter((name) => typeCounts.get(name));
+  const collapsed = mode !== 'open';
   return (
-    <nav className={'sidebar' + (collapsed ? ' collapsed' : '')} aria-label="Transfers and file types">
+    <nav
+      className={'sidebar' + (collapsed ? ' collapsed' : '') + (mode === 'hidden' ? ' gone' : '')}
+      aria-label="Transfers and file types"
+      inert={mode === 'hidden'}
+    >
       <div className="sidebar-scroll">
         <h2 className="sidebar-group">Transfers</h2>
         {views.map((name) => {
@@ -80,9 +85,9 @@ export function Sidebar({
               title={collapsed ? name + ' (' + counts[name] + ')' : undefined}
               onClick={() => select(name)}
             >
-              <Icon size={16} strokeWidth={1.7} aria-hidden="true" />
+              <Icon size={16} aria-hidden="true" />
               <span className="sidebar-label">{name === 'All transfers' ? 'All transfers' : name}</span>
-              <span className="sidebar-count">{counts[name] || ''}</span>
+              <span className="sidebar-count num">{counts[name] || ''}</span>
             </button>
           );
         })}
@@ -98,20 +103,22 @@ export function Sidebar({
                 title={collapsed ? label + ' (' + typeCounts.get(name) + ')' : undefined}
                 onClick={() => setFileType(fileType === name ? 'all' : name)}
               >
-                <Icon size={16} strokeWidth={1.7} aria-hidden="true" />
+                <Icon size={16} aria-hidden="true" />
                 <span className="sidebar-label">{label}</span>
-                <span className="sidebar-count">{typeCounts.get(name)}</span>
+                <span className="sidebar-count num">{typeCounts.get(name)}</span>
               </button>
             );
           })}
       </div>
       <div className="sidebar-foot">
         <span className="sidebar-engine" role="status" title={online ? 'Engine online' : 'Engine offline'}>
-          <i className={'engine-dot' + (online ? ' on' : '')} aria-hidden="true" />
+          <span className="sidebar-slot" aria-hidden="true">
+            <i className={'engine-dot' + (online ? ' on' : '')} />
+          </span>
           <span className="sidebar-label">{online ? 'Engine online' : 'Engine offline'}</span>
         </span>
         <button className="sidebar-hide" onClick={hide} aria-label="Hide sidebar" title="Hide sidebar">
-          <PanelLeftClose size={15} strokeWidth={1.7} aria-hidden="true" />
+          <PanelLeftClose size={16} aria-hidden="true" />
         </button>
       </div>
     </nav>
