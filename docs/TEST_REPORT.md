@@ -1,6 +1,6 @@
 # Test report
 
-Latest full run: 2026-12-25, branch `feat/kelex-next` at `46705cf`, after merging the consolidation of Direction D, network privacy, the Media Studio refinement, the visual refinement and FLUX Command.
+Latest full run: 2026-12-25, branch `feat/kelex-next`, on the release candidate: `4fe300e` with the engine's development-dependency update (`npm audit fix`), which the commit carrying this report adds. It follows the merges of the consolidation of Direction D, network privacy, the Media Studio refinement, the visual refinement and FLUX Command.
 
 **Environment:** macOS 26.5.2 on Apple M1 Max · Node 22.23.1 · aria2 1.37.0 · yt-dlp 2026.07.04 · FFmpeg 9.0.1 · Rust 1.95.0 · Chrome 159 (headless, for interface measurements).
 
@@ -8,13 +8,14 @@ Every run used a temporary `HOME`, temporary download folders, random loopback p
 
 ## Automated suite: 253 passed, 0 failed, 0 skipped
 
-Latest count: 2026-12-25 on `feat/kelex-next` at `46705cf` (243 tests, one of them with 10 subtests: 253 results). `npm test` builds the engine, then runs everything in a scratch home, with the tests' temporary folders inside it (`TMPDIR`), and removes it afterwards; about 64 s. The desktop lifecycle test (`desktop/test/engine-lifecycle.test.mjs`) needs a built app and runs on its own; see "Packaged app" below.
+Latest count: 2026-12-25 on the release candidate (243 tests, one of them with 10 subtests: 253 results). `npm test` builds the engine, then runs everything in a scratch home, with the tests' temporary folders inside it (`TMPDIR`), and removes it afterwards; about 64 s. The desktop lifecycle test (`desktop/test/engine-lifecycle.test.mjs`) needs a built app and runs on its own; see "Packaged app" below.
 
 **Runs on the way to this count, 2026-12-25.** Every run in this list is reported as it came out; none was rerun until it passed.
 - 228 of 228 after merging the Media Studio refinement.
 - 240 of 241 after merging the visual refinement. `icons.test.ts` failed: two icons from the Studio merge were off the new icon grid. Fixed in `092bd54`; the interface tests then passed (97 of 97).
 - 252 of 252 on the FLUX Command branch after it merged `092bd54` (the agent's own run).
-- **253 of 253** on `46705cf`, the merged branch, with `cannotPlay` in `studio-model.test.ts` added in `b4348eb`.
+- 253 of 253 on `46705cf`, the merged branch, with `cannotPlay` in `studio-model.test.ts` added in `b4348eb`.
+- **253 of 253** on the release candidate: `4fe300e` (the WebKit first-frame fix) with the engine's development dependencies updated by `npm audit fix` (esbuild 0.28.2, cross-spawn 7.1.2, js-yaml 4.3.3, brace-expansion 1.1.22). 64 s. The engine and interface typechecks, `oxlint` and `vite build` were clean on the same tree.
 - Earlier that day, `network-routing.test.mjs` failed once under load, 1 of 222. That was a real race: the RSS routes answered before `rss.json` had loaded. Fixed in `bc6b6c8`; the file then passed 3 runs of 3 and the suite 222 of 222.
 
 | File | Tests | Covers |
@@ -76,11 +77,13 @@ Latest count: 2026-12-25 on `feat/kelex-next` at `46705cf` (243 tests, one of th
 
 | Check | Result |
 |---|---|
-| `cargo test --offline` (desktop shell) | 15 passed, with and without `--features keychain` (clippy clean in both); release builds checked with and without the feature: the development profile for debug builds (9: the owner's home and FLUX folders refused through links and another letter case, ports 3000–3002 refused, the shell's token and port variables removed, `FLUX_DEV_HOME`); debug builds keep their own Keychain service name; the engine proof matches the engine's HMAC; programs are refused by name and by executable bit; the vault's protocol, malformed requests, and the peer-pid check and 0700 folder on a real socket |
+| `cargo test --offline` (desktop shell) | 15 passed, with and without `--features keychain` (2026-12-25 on the release candidate, scratch `CARGO_TARGET_DIR`; the keychain build uses an in-memory stand-in, never the real Keychain; `cargo fmt --check` clean; clippy clean in both on 2026-12-24); release builds checked with and without the feature: the development profile for debug builds (9: the owner's home and FLUX folders refused through links and another letter case, ports 3000–3002 refused, the shell's token and port variables removed, `FLUX_DEV_HOME`); debug builds keep their own Keychain service name; the engine proof matches the engine's HMAC; programs are refused by name and by executable bit; the vault's protocol, malformed requests, and the peer-pid check and 0700 folder on a real socket |
 | `cargo build --offline` (desktop shell) | Clean; it also checks that every permission in `capabilities/default.json` exists |
 | Engine `tsc --noEmit` | Clean |
 | Interface `tsc -b --noEmit`, `oxlint src`, `vite build` | Clean |
-| `npm audit` (engine production dependencies, interface, root) | 0 vulnerabilities (as of `362b9f4`) |
+| `npm audit` (engine, interface, root; development dependencies included) | 0 vulnerabilities on 2026-12-25. Before `npm audit fix`, the engine's development tools had 4 advisories: `cross-spawn` (critical, Windows only), `js-yaml` and `brace-expansion` (high, denial of service) under `eslint`, and `esbuild` (low) under `tsx`. The fix changed only those development packages, all from the public npm registry; production had none |
+| Release bundle, no design exploration code (2026-12-25, `vite build` of the release candidate) | No match for `review-switch`, `DirectionSwitcher`, `data-direction`, the `xa-`/`xb-`/`xc-` class prefixes or `explore/` in `dist`. The one `flux.review` string is `flux.review.direction.d.`, the one-time migration read of the old review layout. No hex colour literal in the JavaScript; its only `rgba(` strings are LiveChart applying an alpha to a token colour read at run time (`LiveChart.tsx`) and the name of Tauri's image method; the pre-paint colours in `index.html` match the `index.css` tokens. The only fonts are the 11 Geist and Geist Mono `.woff2` files |
+| Repository and branding (2026-12-25) | `gh repo view`: `0xakikp/flux`, public, default branch `main`; the old `kelex-download-engine` address redirects there. KELEX appears only in the compatibility layer (the `kelex` and `kelex-cli` commands, the health answer's `service`, `kelex.*` storage fallbacks, "Formerly Kelex" in About). The bundle name "FLUX Desktop" and the identifier `com.kelex.downloadengine` are kept on purpose ([`verification/REBRAND.md`](verification/REBRAND.md)) |
 
 ## Desktop app (scratch build, 2026-12-24)
 
@@ -113,6 +116,21 @@ Done against an isolated dev engine on port 3101 with a scratch download folder,
 - Content Security Policy, against a production build served with the shipped policy and the hashes Tauri adds for inline blocks: the queue (13 rows), inspector, Details, Graphs (11 charts), Settings and Media Studio, with an engine-streamed video at ready state 4, raised no violation. Injected inline script, `<style>` element and `style` attribute, and an image from another host, were blocked. The packaged app is not yet tried.
 - Shift+arrows on the demo queue: three Shift+↓ from the second row selected rows 2–4 with selection mode on ("3 selected"); Shift+↑ shrank the range one row at a time back to the anchor; a plain ↓ moved the current row and kept the selection.
 
+## Packaged app on macOS (release candidate, 2026-12-25)
+
+Two scratch builds of the release candidate: `com.flux.rctest`, the production interface, and `com.flux.probetest`, the same interface with an in-page probe added to a scratch copy of the bundle. Each was launched with `open -g -n` on a scratch home, with `FLUX_ISOLATED=1` and port 3211. No input was posted to the desktop, and only the test window was captured.
+
+| Check | Result |
+|---|---|
+| Media Studio in WebKit | Loaded an engine-streamed video (ready state 4, first frame before Play) and played it with sound. It stepped one frame (0.0343 s) and one second, and trimmed with I and O to "0:05.00, frame 150" and "0:12.03, frame 361". It exported a Web MP4 (H.264 and AAC, 7.03 s by ffprobe), stopped a WebM export (the partial file was removed) and retried it (VP9 and Opus, 20.008 s). A dropped file played from its `blob:` address |
+| Security, 21 checks in each build | 21 of 21 in both ([`SECURITY_REVIEW.md`](SECURITY_REVIEW.md#live-checks-against-the-packaged-release-candidate-2026-12-25)) |
+| Engine killed with SIGKILL | Started again by the app, with a new PID, in both |
+| App quit (SIGTERM) | Engine stopped and no process of the run left, in both |
+| Isolation | `Data folders` named only scratch paths, with `isolated: true`; the identifier's macOS folders were deleted afterwards and checked absent |
+| Release interface | Flow with the inspector, thumbnails and the shared transfer actions rendered. The RC build sent no probe reports, so it carries no probe |
+
+Two bugs were found and fixed in this run: the first frame of a new video in WebKit (`4fe300e`), and an interrupted `play()` switching the Studio to frames (`b4348eb`). `npm run test:desktop` was not rerun on these builds, because it starts the executable directly and its window could take focus on the owner's desktop. `run-probe.sh` repeats its checks with `open -g` instead: a restart after SIGKILL, and the engine stopping with the app. Details: [`verification/NATIVE_DESKTOP.md`](verification/NATIVE_DESKTOP.md#release-candidate-2026-12-25).
+
 ## Packaged app on macOS (scratch build, 2026-12-24)
 
 A scratch build (`com.flux.nativetest`, "FLUX Native Test") ran with a scratch `HOME` and download folder, `FLUX_ISOLATED=1` and port 3201, against a local fixture server. It was driven through the Accessibility API, and only its own window was captured. 44 checks: 24 verified, 17 not verified, 3 failed.
@@ -129,6 +147,8 @@ FLUX Capture was loaded unpacked into fresh scratch profiles (`--use-mock-keycha
 - **Direction D redesign:** 50 checks, 49 verified, 1 partial (Chrome's cookie-permission dialog: headless Chrome grants it without one). 18 popup and review states captured in dark and light, and recordings of capture, pairing, pause and resume, and reconnection.
 - **First pass, before the redesign:** 38 checks, 35 verified, 1 partial, 2 not implemented then (light theme, now done; interception of downloads not started by a link click, still open).
 
+- **Release candidate (2026-12-25):** the full check rerun against the final engine and extension (unchanged since `e576a20`): 55 checks, 54 verified, 1 partial (the same cookie-permission dialog). No CSP violation. Only the scratch engines (3721, 3722), the fixture site (3723) and Chrome's own pages were contacted, and both engines logged scratch data folders. The desktop side of pairing (the setup stepper and "Connect a browser?") was captured against the merged interface on the same day; it has not changed since. Evidence: `design/review/kelex-next/rc/extension/`.
+
 Method, tables and evidence: [`verification/EXTENSION.md`](verification/EXTENSION.md); captures in the git-ignored `design/review/kelex-next/d/extension/` and `design/review/extension/`.
 
 ## Design directions (headless Chrome, scratch engine, 2026-12-24)
@@ -142,7 +162,7 @@ The current design and directions A, B and C were captured on the real component
 - **Settings and dialogs:** 19 of 19 interactions against a scratch engine (a setting saves and survives a reload; settings fixed by `FLUX_MAX_RETRIES=4` and `FLUX_NETWORK_WAIT=15` are read-only and named; New download inspects a fixture link and adds it with ⌘↵). The current design's 20 Settings and dialog screens render the same DOM as before.
 - **Media Studio:** the export summary checked at 1440 × 900 and 1100 × 760 in both themes, for Reframe and Audio cutter: it ends where the Export button starts.
 - **Packaged app:** two review builds (`com.flux.dreviewtest`, Flow and Table) on a scratch home: D renders in WebKit, a transfer waits through an outage and continues by itself, the file matches the source's sha256, and the engine stops with the app ([`verification/NATIVE_DESKTOP.md`](verification/NATIVE_DESKTOP.md#direction-d-review-builds)).
-- **Release build:** no review styles, fonts or Studio chunk; the review components' code is present but never renders ([`KNOWN_ISSUES.md`](KNOWN_ISSUES.md)).
+- **Release build:** no review styles, fonts or Studio chunk. Since D-24 the review components are removed too; see "Release bundle" under Other checks.
 
 ## Not run, and why
 
@@ -151,7 +171,8 @@ The current design and directions A, B and C were captured on the real component
 | Windows and Linux | Not available; nothing is claimed for them |
 | Real video sites | Tests use local fixtures only, by design |
 | VoiceOver | Not done yet; grid roles, tab stops and the live region were checked in the DOM |
-| Open, Show in Finder, drag and drop, file pickers and Media Studio playback in the packaged app | Need real input at the window, which was not posted to the owner's session; the menu bar was checked ([`verification/NATIVE_DESKTOP.md`](verification/NATIVE_DESKTOP.md)) |
+| Open, Show in Finder, drags from Finder and a browser, and file pickers in the packaged app | Need real input at the window, which was not posted to the owner's session. The menu bar and Media Studio were checked ([`verification/NATIVE_DESKTOP.md`](verification/NATIVE_DESKTOP.md)); the rest is in [`verification/MANUAL_CHECKLIST.md`](verification/MANUAL_CHECKLIST.md) |
+| `npm run test:desktop` on the release candidate | It starts the app's executable directly, so the window could come to the front on the owner's desktop; its checks were repeated with `open -g` (above) |
 
 ## Coverage gaps
 
