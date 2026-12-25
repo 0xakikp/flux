@@ -1,14 +1,21 @@
 # Test report
 
-Latest full run: 2026-12-24, branch `feat/kelex-next` after `c61ad04`.
+Latest full run: 2026-12-25, branch `feat/kelex-next` at `46705cf`, after merging the consolidation of Direction D, network privacy, the Media Studio refinement, the visual refinement and FLUX Command.
 
 **Environment:** macOS 26.5.2 on Apple M1 Max · Node 22.23.1 · aria2 1.37.0 · yt-dlp 2026.07.04 · FFmpeg 9.0.1 · Rust 1.95.0 · Chrome 159 (headless, for interface measurements).
 
 Every run used a temporary `HOME`, temporary download folders, random loopback ports and local fixture servers, with `FLUX_ISOLATED=1`. Isolation is proven from the scratch side: `npm test` runs through `scripts/run-tests.mjs` (scratch `HOME` and `DOWNLOAD_DIR`), every test file imports `backend/test/isolation-guard.mjs` first and refuses the real home, and engines log their `Data folders`. The owner's folders are not opened, not even to list them ([`INCIDENT_2026-12-24.md`](INCIDENT_2026-12-24.md)).
 
-## Automated suite: 185 passed, 0 failed, 0 skipped
+## Automated suite: 253 passed, 0 failed, 0 skipped
 
-Latest count: 2026-12-24 on `feat/kelex-next` after merging Direction D's Media Studio, its Settings and dialogs and the extension redesign (175 tests, 10 of them with subtests: 185 results). `npm test` builds the engine, then runs everything in a scratch home, with the tests' temporary folders inside it (`TMPDIR`), and removes it afterwards; about 57 s. The desktop lifecycle test (`desktop/test/engine-lifecycle.test.mjs`) needs a built app and runs on its own (`npm run test:desktop`).
+Latest count: 2026-12-25 on `feat/kelex-next` at `46705cf` (243 tests, one of them with 10 subtests: 253 results). `npm test` builds the engine, then runs everything in a scratch home, with the tests' temporary folders inside it (`TMPDIR`), and removes it afterwards; about 64 s. The desktop lifecycle test (`desktop/test/engine-lifecycle.test.mjs`) needs a built app and runs on its own; see "Packaged app" below.
+
+**Runs on the way to this count, 2026-12-25.** Every run in this list is reported as it came out; none was rerun until it passed.
+- 228 of 228 after merging the Media Studio refinement.
+- 240 of 241 after merging the visual refinement. `icons.test.ts` failed: two icons from the Studio merge were off the new icon grid. Fixed in `092bd54`; the interface tests then passed (97 of 97).
+- 252 of 252 on the FLUX Command branch after it merged `092bd54` (the agent's own run).
+- **253 of 253** on `46705cf`, the merged branch, with `cannotPlay` in `studio-model.test.ts` added in `b4348eb`.
+- Earlier that day, `network-routing.test.mjs` failed once under load, 1 of 222. That was a real race: the RSS routes answered before `rss.json` had loaded. Fixed in `bc6b6c8`; the file then passed 3 runs of 3 and the suite 222 of 222.
 
 | File | Tests | Covers |
 |---|---|---|
@@ -29,12 +36,19 @@ Latest count: 2026-12-24 on `feat/kelex-next` after merging Direction D's Media 
 | `backend/test/processes.test.mjs` | 3 | The watchdog stops the groups it holds when its input ends, ignores signals and malformed lines, and never touches an unlisted group; cancelling a video transfer stops yt-dlp; SIGKILL on the engine while aria2c, curl and yt-dlp run leaves none of them running (this part fails with process groups turned off); an engine whose output backs up and whose pipes then all break, as when the desktop app is killed, exits (fails 3 of 3 with the previous buffered log writer) |
 | `backend/test/queue.test.mjs` | 3 | A version 2 state resumes oldest first, a version 3 state in its saved order, and "Download next" survives a restart; a seeding torrent (a trackerless torrent whose file is already there) leaves the only slot to the next transfer; a trackerless magnet stops after the timeout with a clear message and no automatic retry. All three fail on the previous build |
 | `backend/test/state.test.mjs` | 1 | While a transfer moves, progress alone does not rewrite `state.json`; a pause is saved within a second with the latest progress (fails if progress is saved every second) |
-| `backend/test/brand-migration.test.mjs` | 5 | KELEX folders used in place, `.flux` for new folders, default folder choice, `FLUX_` over `KELEX_` variables, health compatibility |
+| `backend/test/brand-migration.test.mjs` | 8 | KELEX folders used in place, `.flux` for new folders, default folder choice, `FLUX_` over `KELEX_` variables, health compatibility |
 | `backend/test/rate.test.mjs` | 3 | Engine and app parse limits identically; decimals for upload limits; aria2 notation |
 | `backend/test/version.test.mjs` | 1 | One version across packages |
 | `backend/test/cli-qualities.test.mjs` | 2 | The CLI lists only qualities the source reports; `--quality` validation |
+| `backend/test/credential-leaks.test.mjs` | 3 | Proxy logins reach aria2, curl and yt-dlp only on standard input, and no API answer, socket message, log, state file or temporary file repeats them; after a kill the next engine removes the private temporary folder left behind and older option folders, and nothing of a running engine; the real yt-dlp, FFmpeg, aria2c and curl, read with `ps` through local proxies that need a login, never show it on their command line or in their environment |
+| `backend/test/network-routing.test.mjs` | 5 | Feeds are checked through Tor when it is the default, on schedule and on demand, with names resolved by Tor; with Tor required but not running, feed checks, searches, lookups and transfers are refused and nothing connects directly; a Tor address curl cannot use is refused before anything is sent; the torrent search goes through Tor, and a direct choice leaves Tor out; a version 1 `rss.json` keeps its feeds, rules and seen items and is saved as version 2 |
+| `backend/test/routed-fetch.test.mjs` | 4 | A routed request keeps its size, time and redirect limits and stays on http and https; a login with quotes, spaces and backslashes reaches the proxy through curl's standard input; without curl a routed request is refused; a route curl cannot use is refused before anything is sent |
+| `backend/test/privacy-units.test.mjs` | 8 | Log lines, errors and replies lose logins in URLs, the gate login, Basic credentials and registered secrets; proxy parsing never repeats the address in errors; each tool gets its proxy in its own syntax on standard input, with control characters refused; source addresses go on standard input; tools do not inherit the engine token or the app's login channel; `flx --debug` hides secrets; a crash prints the error without logins; the startup sweep removes only folders of engines that are gone |
+| `backend/test/state-v6.test.mjs` | 3 | A version 5 queue moves its proxy logins to the credential store and every proxy keeps working; Download again reuses a stored login only for FLUX itself and only with that job's proxy; when the store cannot save, the logins stay in `state.json` and the jobs keep working |
+| `backend/test/torrent-direct.test.mjs` | 3 | With Tor as the default: a torrent with a direct connection chosen for it stays direct through the automatic retry and a manual Retry, the Tor setting is unchanged and later web downloads still take Tor; a web download through Tor retries through Tor every time; a paired browser gets 403 for a direct connection on `/downloads` and `/downloads/inspect` (fails with the guard removed) |
+| `backend/test/studio-presets.test.mjs` | 2 | Every Media Studio preset on lavfi fixtures, checked with ffprobe (codec, size, length within a frame of the trim); Stop; export failures read as sentences without paths or logins, and the disk check refuses in time |
 | `desktop/test/extension-handoff.test.mjs` | 16 | The extension sends nothing to an engine that cannot prove the token, trusts only FLUX or KELEX engines, asks to pair, saves and forgets tokens; link parsing, batch send, and a multi-link selection through the real `background.js` (these three failed on the previous code); the redesigned popup's readings come from the engine, formatted and never invented; lifecycle groups, state sentences with the diagnosis, the header rate line, the reconnect back-off, detected media, the appearance choice, and no remote loads or new permissions |
-| `frontend/test/layout-model.test.ts` | 9 | Layout preferences: fresh defaults, v1 migration that keeps customized values, corrupt values, KELEX keys; a moved column lands next to its target and hidden columns keep their places |
+| `frontend/test/layout-model.test.ts` | 15 | Layout preferences: fresh defaults, v1 migration that keeps customized values, corrupt values, KELEX keys; a moved column lands next to its target and hidden columns keep their places |
 | `frontend/test/rate.test.ts` | 3 | Limit formatting round trip and parsing |
 | `frontend/test/announce.test.ts` | 1 | Wording of screen reader announcements |
 | `frontend/test/match.test.ts` | 4 | FLUX Command ranking: prefix, word start, substring, every word; punctuation and regex characters |
@@ -43,14 +57,20 @@ Latest count: 2026-12-24 on `feat/kelex-next` after merging Direction D's Media 
 | `frontend/test/tabs.test.ts` | 3 | Tab keys wrap, Home and End; a vertical list moves with ↑ and ↓; panels labelled by their tab |
 | `frontend/test/capture.test.ts` | 3 | Links from a URI list (comments and repeats dropped) or from text (sentence punctuation cut, brackets kept when the link opens them, other schemes ignored); `.torrent` names; which drags are offered |
 | `frontend/test/sort-model.test.ts` | 8 | Column sorting: natural first direction and reversal, names as people read them, unknown values last in both directions, status in lifecycle order, a transfer waiting for its network keeps its place, stable ties, time left only while moving, filter menu values |
-| `frontend/test/transferStatus.test.ts` | 3 | A transfer waiting for its network counts under Active and is not moving data; rows show a countdown to the next try; the inspector says since when, through which route and when FLUX gives up |
+| `frontend/test/transferStatus.test.ts` | 4 | A transfer waiting for its network counts under Active and is not moving data; rows show a countdown to the next try; the inspector says since when, through which route and when FLUX gives up |
 | `frontend/test/settingsModel.test.ts` | 8 | Network wait steps; FLUX Command finds the network settings; Direction D's Settings: groups in order, search ranking (name, group, explanation), empty search, long explanations fold after their first sentence, the match marked, every section summarised |
-| `frontend/test/newDownloadModel.test.ts` | 4 | New download's reading of pasted text: one link per word with what it names, hosts and broken escapes, torrents and magnets told apart, lengths |
+| `frontend/test/newDownloadModel.test.ts` | 6 | New download's reading of pasted text: one link per word with what it names, hosts and broken escapes, torrents and magnets told apart, lengths |
 | `frontend/test/dialogModel.test.ts` | 3 | Torrent limits say what a typed value means and when they take effect; About copies the versions as plain lines |
-| `frontend/test/studio-model.test.ts` | 11 | Media Studio rules shared by both layouts: times, which tools fit a source, the engine's crop maths, framing from a dragged box, trims, sizes and `resolution`, the shipped layout's export body unchanged, D's export body, contextual presets, encoder settings and labels, waveform folding, ruler and thumbnail times, the export queue |
+| `frontend/test/studio-model.test.ts` | 14 | Media Studio rules shared by both layouts: times, which tools fit a source, the engine's crop maths, framing from a dragged box, trims, sizes and `resolution`, the shipped layout's export body unchanged, D's export body, contextual presets, encoder settings and labels, waveform folding, ruler and thumbnail times, the export queue |
 | `frontend/test/history.test.ts` | 2 | A list refresh keeps known speed histories, never replaces one the engine sent, and keeps the same object when there is nothing to add |
 | `frontend/test/diagnosis.test.ts` | 2 | Engine messages (404, refused connection, timeout, unresolved host, 403) map to a sentence a person can act on; counts read naturally ("1 seed") |
 | `frontend/test/rangeSelection.test.ts` | 3 | Shift+arrow ranges grow, shrink, flip at the anchor and keep earlier selections |
+| `frontend/test/actionModel.test.ts` | 6 | One registry of transfer actions: each state's actions in one order, rows show the primary group, platform labels and keys, enabled states, the menu bar matches the model, and no component (rows, inspector, menus, FLUX Command) spells out action labels of its own |
+| `frontend/test/command-model.test.ts` | 9 | FLUX Command: shortcuts are the menu bar's accelerators, written per platform; ranking inside and across groups; caps and "Show all"; keys; transfers by name, status and address; links offer Add as a download; a transfer's and a selection's choices match the row menu, with counts |
+| `frontend/test/chart.test.ts` | 4 | Live charts: one point per reading, newest at the right, none invented; heights on the scale; a round ceiling above the peak; the curve stays between readings |
+| `frontend/test/icons.test.ts` | 3 | Every icon size is on the 12/14/16/20/24 grid, no icon takes a stroke prop, and each step draws a line of about the same weight |
+| `frontend/test/pairing-model.test.ts` | 2 | The pairing code counts down to the engine's expiry; the setup steps follow what the engine has seen |
+| `frontend/test/refusal.test.ts` | 1 | A refused request shows the engine's sentence, not the HTTP status name |
 
 ## Other checks
 
