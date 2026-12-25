@@ -36,10 +36,11 @@ The tokens are in `frontend/src/index.css`, for every theme; the layout is in th
 - The title bar's sidebar button collapses or expands it. When the window chose the mode, the button pins the sidebar open until the window no longer needs the room.
 - The foot of the sidebar has a Hide button. The title bar's button brings the sidebar back, and focus moves to that button when the sidebar hides.
 - The sidebar's foot shows the engine state. While the sidebar is expanded, the status bar does not repeat it.
+- Hierarchy (2026-12-25): group labels in `--text-xs` uppercase, items of 32 px in book weight with the icon in a fixed column, counts right-aligned in tabular figures, the current view on the surface with the ink lane. In the rail, labels fade in place and a coral dot marks Failed when it has transfers. Changing mode animates the width and can be reversed part-way (D-27).
 
 ### Pulse
 
-C's strip, inside the canvas: a "Live transfer" label, the engine's total rate (and the torrent upload rate when there is one), the last 90 seconds as a line, counts of active, waiting and failed transfers, and a Monitor button that opens the activity charts under it. It folds away when nothing moves or the engine is offline. As its column narrows, it gives up the waiting count first, then the Monitor button's label, then the line. Every figure is the engine's own reading, sampled once a second (`pulseStore.ts`).
+C's strip, inside the canvas: a "Live transfer" label, the engine's total rate (and the torrent upload rate when there is one), the last 90 seconds as a line, counts of active, waiting and failed transfers, and a Monitor button that opens the activity charts under it. It folds away when nothing moves or the engine is offline. As its column narrows, it gives up the waiting count first, then the Monitor button's label, then the line. Every figure is the engine's own reading, sampled once a second (`pulseStore.ts`). The line is drawn on a canvas at the display's pixel ratio by `LiveChart.tsx`, one point per reading, so a short history draws a short line; it has a waiting baseline and a dimmed offline state, and the inspector's speed history uses the same chart.
 
 ### Flow and Table
 
@@ -51,9 +52,9 @@ One queue, two presentations (the Flow | Table switch at the right of the toolba
 
 ### Inspector
 
-Docked right (the default for new installations), docked at the bottom with a height you drag, collapsed to one line, or closed; its own buttons and Appearance and layout › Inspector set it. It sits on the chrome surface with no border. Under 1000 px a right dock moves to the bottom until the window widens. In a narrow window, the bottom dock uses two columns so each fact stays on one line.
+Docked right (the default for new installations), docked at the bottom with a height you drag, collapsed to one line, or closed; its own buttons and Appearance and layout › Inspector set it. It sits on the chrome surface with no border. Under 1000 px a right dock moves to the bottom until the window widens. Docked at the bottom, the name and all of the actions share the first column, Activity and Details move into the head, and a finished video keeps the small tile, so a 900 × 600 window shows every action without scrolling. In a narrow window, the facts take one column so each stays on one line.
 
-Under the state, progress and actions, two sections fold out: **Activity** (the transfer's speed history and the engine log) and **Details** (every fact the engine reports, and the source URL and save location). The row menu's Show activity and Show details open them.
+Its actions are the shared list of D-26: the first group as buttons (the first primary), then the others as text buttons, with Remove… last. Under the state, progress and actions, two sections fold out: **Activity** (the transfer's speed history and the engine log) and **Details** (every fact the engine reports, and the source URL and save location). The row menu's Show activity and Show details open them.
 
 ## Settings and dialogs
 
@@ -123,6 +124,7 @@ No control is decorative: each one changes what the engine is asked to do, or wh
 - **Movable columns:** see D-23. `moveColumn` in `frontend/src/layout-model.ts`.
 - The status bar's Tor label no longer shrinks under the folder path in a narrow window.
 - With Settings and the dialogs: `Modal` moved to `Modal.tsx` and takes an optional class and subtitle; `TabList` takes `vertical`; New download's state is the `useAddDownload` hook, and the Settings rows and their saving are `settingRows.tsx`. Tests: `settingsModel.test.ts`, `tabs.test.ts`, `newDownloadModel.test.ts`, `dialogModel.test.ts`.
+- **Visual refinement (2026-12-25):** type, weight and icon tokens (D-27), one action list for every surface (D-26), live charts on a canvas, interruptible panel transitions, a wider Settings column from 960 px (rows of text and a 280–360 px control column, 48 px apart, up to 1040 px), and the bottom dock's lead column. Tests: `icons.test.ts`, `chart.test.ts`, `actionModel.test.ts`.
 - **Workspace layout version 3** (D-25): the presentation, the inspector's dock, the sidebar mode and the folded Flow groups are stored with the layout. Tests: `layout-model.test.ts`.
 
 ## Consolidation (2026-12-24)

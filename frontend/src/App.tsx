@@ -44,6 +44,8 @@ import { AddDownload, Integration, RemoveTransfers, TorrentLimits } from './Dial
 import { SettingsPage } from './SettingsPage';
 import type { SettingsSection } from './settingsModel';
 import { TransferMenu, type MenuAction } from './TransferMenu';
+import { actionFacts, actionIcons, jobActions, platform } from './transferActions';
+import { actionEnabled, actionLabel, actionShortcut, hasLink, transferActions, type ActionId } from './actionModel';
 import ActivityCards from './Activity';
 import QueueTable, { SortButton } from './QueueTable';
 import { comparator, defaultSort, menuSorts, parseSort, sameSort, sortName, sortValue, type Sort } from './sortModel';
@@ -78,7 +80,6 @@ import { useAnnouncements } from './announce';
 import { CommandPalette } from './CommandPalette';
 import { buildCommands, findTransfers, queueActions, type CommandContext } from './commands';
 import { useNativeMenu } from './nativeMenu';
-import { canOpen } from './openable';
 import { droppedLinks, isTorrentFile, offersCapture } from './capture';
 import './App.css';
 // Stylesheets in cascade order: the workspace, then its regions, then the pages and dialogs.
@@ -431,7 +432,6 @@ function App() {
         ? 'rail'
         : 'open';
   const sideAuto = !sidePinned && ((sideMode === 'rail' && !sideCollapsed) || (sideMode === 'hidden' && !sideHidden));
-  const railed = sideMode === 'rail';
   const toggleSide = () => {
     if (sideMode === 'hidden') {
       setSideHidden(false);
@@ -524,80 +524,41 @@ function App() {
   if (menuJob) {
     const targets = selection.ids?.has(menuJob.id) && selected.length > 1 ? selected : [menuJob];
     const single = targets.length === 1;
+    // The transfer's own actions (actionModel.ts), in their order and groups, then what only the
+    // menu offers, each beside the group it belongs to.
+    const own = single ? transferActions(actionFacts(menuJob), platform) : [];
+    const item = (id: ActionId, run: () => void, extra: Partial<MenuAction> = {}): MenuAction => ({
+      label: actionLabel(id, platform),
+      icon: actionIcons[id],
+      shortcut: single ? actionShortcut(id, platform) : undefined,
+      disabled: !actionEnabled(id, menuJob),
+      danger: id === 'remove',
+      run,
+      ...extra,
+    });
+    const groups: MenuAction[][] = [[], [], [], [], []];
     if (single) {
-      if (isTauri && menuJob.status === 'completed') {
-        if (canOpen(menuJob)) menuActions.push({ label: 'Open', run: () => openJob(menuJob) });
-        menuActions.push({
-          label: 'Show in folder',
-          run: () => void reveal(menuJob.outputPath).catch((e) => notify(String(e))),
-        });
-      }
-      for (const tab of ['Activity', 'Details'] as const)
-        menuActions.push({
-          label: 'Show ' + tab.toLowerCase(),
-          run: () => {
-            showJob(menuJob.id, tab);
-            // A one-line inspector has no room for the section: it opens to the side again.
-            if (dock === 'collapsed') setDock('right');
-            requestAnimationFrame(() =>
-              document.getElementById('inspector-' + tab.toLowerCase())?.scrollIntoView({ block: 'nearest' }),
-            );
-          },
-        });
-      if (['http', 'youtube'].includes(menuJob.type))
-        menuActions.push({
-          label: menuJob.type === 'youtube' ? 'Choose quality…' : 'Review download…',
-          run: () => {
-            setReviewSource(menuJob);
-            setModal('add');
-          },
-        });
-      if (menuJob.status==='completed' && ['Audio','Videos'].includes(kind(menuJob)))
-        menuActions.push({label:'Open in Media Studio',run:()=>openStudio(menuJob)});
-      if (menuJob.type==='torrent' || menuJob.type==='magnet')
-        menuActions.push({label:'Torrent limits…',run:()=>setLimitJob(menuJob)});
-      if (menuJob.status === 'completed' && menuJob.type !== 'convert')
-        menuActions.push({
-          label: 'Download again',
-          run: () =>
-            void downloadAgain(menuJob).then(showAdded, (err) => notify((err as Error).message)),
-        });
+      for (const verb of ['pause', 'resume', 'retry'] as const)
+        if (own.includes(verb))
+          groups[0].push(
+            item(verb, () => {
+              showJob(menuJob.id);
+              void action(menuJob.id, verb);
+            }),
+          );
       if (menuJob.status === 'queued')
-        menuActions.push({
+        groups[0].push({
           label: 'Download next',
           run: () => void action(menuJob.id, 'prioritize', 'POST', 'Moved to the front of the queue.'),
         });
-    }
-    for (const verb of ['pause', 'resume', 'retry'] as const) {
-      const eligible = targets.filter((j) => transferAction(j) === verb);
-      if (eligible.length)
-        menuActions.push({
-          label: verb[0].toUpperCase() + verb.slice(1) + (single ? '' : ' (' + eligible.length + ')'),
-          run: () => {
-            if (single) {
-              showJob(menuJob.id);
-              void action(menuJob.id, verb);
-            } else void batch(verb, eligible);
-          },
-        });
-    }
-    menuActions.push({
-      divider: true,
-      label: single ? 'Copy source link' : 'Copy source links',
-      run: () => void copyLinks(targets.map((j) => j.url)),
-    });
-    if (single && menuJob.outputPath && menuJob.status === 'completed')
-      menuActions.push({
-        label: 'Copy file path',
-        run: () => void copyText(menuJob.outputPath!, 'File path copied.'),
-      });
-    if (single && menuJob.error)
-      menuActions.push({
-        label: 'Copy error',
-        run: () => void copyText(menuJob.error!, 'Error copied.'),
-      });
-    if (single)
-      menuActions.push({
+      if (own.includes('open')) groups[0].push(item('open', () => openJob(menuJob)));
+      if (own.includes('reveal'))
+        groups[0].push(item('reveal', () => void reveal(menuJob.outputPath).catch((e) => notify(String(e)))));
+      if (own.includes('copy-link')) groups[1].push(item('copy-link', () => void copyLinks([menuJob.url])));
+      if (menuJob.outputPath && menuJob.status === 'completed')
+        groups[1].push({ label: 'Copy file path', run: () => void copyText(menuJob.outputPath!, 'File path copied.') });
+      if (menuJob.error) groups[1].push({ label: 'Copy error', run: () => void copyText(menuJob.error!, 'Error copied.') });
+      groups[1].push({
         label: 'Copy activity log',
         run: async () => {
           try {
@@ -609,14 +570,50 @@ function App() {
           }
         },
       });
-    const removable = targets.filter((j) => j.status !== 'converting');
-    if (removable.length)
-      menuActions.push({
-        label: single ? 'Remove…' : 'Remove selected…',
-        danger: true,
-        divider: true,
-        run: () => setDeletion(removable),
-      });
+      if (own.includes('again'))
+        groups[2].push(
+          item('again', () => void downloadAgain(menuJob).then(showAdded, (err) => notify((err as Error).message))),
+        );
+      if (['http', 'youtube'].includes(menuJob.type))
+        groups[2].push({
+          label: menuJob.type === 'youtube' ? 'Choose quality…' : 'Review download…',
+          run: () => {
+            setReviewSource(menuJob);
+            setModal('add');
+          },
+        });
+      if (own.includes('studio')) groups[2].push(item('studio', () => openStudio(menuJob)));
+      if (menuJob.type === 'torrent' || menuJob.type === 'magnet')
+        groups[2].push({ label: 'Torrent limits…', run: () => setLimitJob(menuJob) });
+      for (const tab of ['Activity', 'Details'] as const)
+        groups[3].push({
+          label: 'Show ' + tab.toLowerCase(),
+          run: () => {
+            showJob(menuJob.id, tab);
+            // A one-line inspector has no room for the section: it opens to the side again.
+            if (dock === 'collapsed') setDock('right');
+            requestAnimationFrame(() =>
+              document.getElementById('inspector-' + tab.toLowerCase())?.scrollIntoView({ block: 'nearest' }),
+            );
+          },
+        });
+      groups[4].push(item('remove', () => setDeletion([menuJob])));
+    } else {
+      for (const verb of ['pause', 'resume', 'retry'] as const) {
+        const eligible = targets.filter((j) => transferAction(j) === verb);
+        if (eligible.length)
+          groups[0].push(item(verb, () => void batch(verb, eligible), { label: actionLabel(verb, platform) + ' (' + eligible.length + ')', disabled: batchBusy }));
+      }
+      const linked = targets.filter((j) => hasLink(j.url));
+      if (linked.length)
+        groups[1].push(item('copy-link', () => void copyLinks(linked.map((j) => j.url)), { label: 'Copy links (' + linked.length + ')' }));
+      const removable = targets.filter((j) => actionEnabled('remove', j));
+      groups[4].push(item('remove', () => setDeletion(removable), { label: 'Remove selected…', disabled: !removable.length }));
+    }
+    for (const group of groups.filter((g) => g.length)) {
+      if (menuActions.length) group[0].divider = true;
+      menuActions.push(...group);
+    }
   }
   const queueShortcut = useEffectEvent((event: KeyboardEvent) => {
     if (!downloadsShown || menu || event.defaultPrevented || document.querySelector('dialog[open]')) return;
@@ -887,8 +884,9 @@ function App() {
         pausable: actions.pausable,
         resumable: actions.resumable,
         failed: actions.failed.length,
-        open: !!current && canOpen(current),
-        reveal: !!current?.outputPath,
+        // The same rules as the row menu and the inspector (actionModel.ts).
+        open: !!current && jobActions(current).includes('open'),
+        reveal: !!current && jobActions(current).includes('reveal'),
       };
     },
     (id) => {
@@ -915,7 +913,7 @@ function App() {
 
                 <div className="empty">
                   <div className="empty-art">
-                    <FolderDown size={26} strokeWidth={1.6} />
+                    <FolderDown size={24} />
                   </div>
                   <h3>
                     {query || status !== 'any'
@@ -1038,7 +1036,7 @@ function App() {
                     search.current?.focus();
                   }}
                 >
-                  <X size={13} />
+                  <X size={14} />
                 </button>
               ) : (
                 <kbd>{mac ? '⌘F' : 'Ctrl F'}</kbd>
@@ -1051,7 +1049,7 @@ function App() {
             title={'New download (' + (mac ? '⌘N' : 'Ctrl+N') + ')'}
             onClick={() => setModal('add')}
           >
-            <Plus size={15} />
+            <Plus size={16} />
             <span>New download</span>
           </button>
           <div className="top-tools">
@@ -1088,24 +1086,22 @@ function App() {
         </div>
       </header>
       <main className="downloads" hidden={!downloadsShown}>
-        {sideMode !== 'hidden' && (
-          <Sidebar
-            hide={() => {
-              setSideHidden(true);
-              requestAnimationFrame(() => sideToggle.current?.focus());
-            }}
-            collapsed={railed}
-            views={navigation}
-            counts={viewCounts}
-            view={view}
-            select={select}
-            types={categories}
-            typeCounts={typeCounts}
-            fileType={fileType}
-            setFileType={setFileType}
-            online={online}
-          />
-        )}
+        <Sidebar
+          hide={() => {
+            setSideHidden(true);
+            requestAnimationFrame(() => sideToggle.current?.focus());
+          }}
+          mode={sideMode}
+          views={navigation}
+          counts={viewCounts}
+          view={view}
+          select={select}
+          types={categories}
+          typeCounts={typeCounts}
+          fileType={fileType}
+          setFileType={setFileType}
+          online={online}
+        />
         {dropping && (
           <div className="drop-hint" aria-hidden="true">
             <ArrowDownToLine size={20} />
@@ -1188,7 +1184,7 @@ function App() {
                     {(['pause', 'resume', 'retry'] as const).map((verb) => {
                       const count = selected.filter((j) => transferAction(j) === verb).length;
                       if (!count) return null;
-                      const Icon = verb === 'pause' ? Pause : verb === 'resume' ? Play : RotateCw;
+                      const Icon = actionIcons[verb];
                       return (
                         <button
                           className="tool-btn"
@@ -1204,12 +1200,12 @@ function App() {
                           title={verb + ' ' + count + ' eligible transfers'}
                         >
                           <Icon size={14} />
-                          <span>{verb === 'pause' ? 'Pause' : verb === 'resume' ? 'Resume' : 'Retry'}</span>
+                          <span>{actionLabel(verb, platform)}</span>
                         </button>
                       );
                     })}
                     <button className="tool-btn" disabled={!links.length} onClick={() => copyLinks()}>
-                      <Copy size={14} />
+                      <Copy size={14} aria-hidden="true" />
                       <span>Copy links</span>
                     </button>
                     <button
@@ -1218,8 +1214,8 @@ function App() {
                       disabled={batchBusy || !removable.length}
                       onClick={() => setDeletion(removable)}
                     >
-                      <Trash2 size={14} />
-                      <span>Remove</span>
+                      <Trash2 size={14} aria-hidden="true" />
+                      <span>{actionLabel('remove', platform)}</span>
                     </button>
                     <span className="tool-sep" aria-hidden="true" />
                     <button
@@ -1271,7 +1267,7 @@ function App() {
                     aria-expanded={filters}
                     onClick={() => setFilters(!filters)}
                   >
-                    <SlidersHorizontal size={15} />
+                    <SlidersHorizontal size={16} />
                   </button>
                 </div>
               )}
@@ -1285,7 +1281,7 @@ function App() {
                       title={p === 'flow' ? 'Group transfers by what they need' : 'Sortable table with columns'}
                       onClick={() => setPresentation(p)}
                     >
-                      <Icon size={14} strokeWidth={1.8} aria-hidden="true" />
+                      <Icon size={14} aria-hidden="true" />
                       {p === 'flow' ? 'Flow' : 'Table'}
                     </button>
                   );
@@ -1295,7 +1291,7 @@ function App() {
             {filters && (
               <div className="filters">
                 <label>
-                  <SlidersHorizontal size={13} />
+                  <SlidersHorizontal size={14} />
                   Status
                   <select value={status} onChange={(e) => setStatus(e.target.value)}>
                     <option value="any">All statuses</option>
@@ -1307,7 +1303,7 @@ function App() {
                   </select>
                 </label>
                 <label>
-                  <ArrowUpDown size={13} />
+                  <ArrowUpDown size={14} />
                   Sort
                   <select value={sortValue(sort)} onChange={(e) => setSort(parseSort(e.target.value))}>
                     {(menuSorts.some((s) => sameSort(s, sort)) ? menuSorts : [...menuSorts, sort]).map((s) => (
@@ -1599,7 +1595,7 @@ function App() {
             title={layout.graphsOpen ? 'Hide graphs' : 'Show graphs'}
             onClick={() => change({ graphsOpen: !layout.graphsOpen })}
           >
-            <ChartColumn size={13} aria-hidden="true" />
+            <ChartColumn size={14} aria-hidden="true" />
             Graphs
           </button>
         )}
@@ -1625,7 +1621,7 @@ function App() {
         <div className="toast" role="status">
           {snack}
           <button aria-label="Dismiss message" onClick={() => setSnack('')}>
-            <X size={15} />
+            <X size={16} />
           </button>
         </div>
       )}
