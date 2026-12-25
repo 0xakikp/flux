@@ -45,7 +45,7 @@ Measured contrast (WCAG 2.x) for the text tokens, worst case across `--bg`, `--c
 | Graphite | 5.00 (surface-hover) | 5.50 | 2.58 | 3.01 / 3.01 / 3.52 |
 | Light | 4.65 (hover) | 4.57 | 2.17 | 3.02 / 3.02 / 3.02 |
 
-Text drawn on a tint rather than on a token surface was measured too. On a selected row (`--ink-soft`) `--muted` keeps 4.73 or more. On a chosen row in motion (ink mixed 9 % into `--surface`) it would reach only 4.12 in Light and 4.13 in Graphite, so that row's quieter text uses `--text-2`. A check of the rendered app in every theme (Flow, Table, a selection, Media Studio, Settings) found no other text under 4.5:1; the one exception is the amber "Demo data" badge in Light (3.49), which appears only in demonstration builds.
+Text drawn on a tint rather than on a token surface was measured too. On a selected row (`--ink-soft`) `--muted` keeps 4.73 or more. On a chosen row in motion (ink mixed 9 % into `--surface`) it would reach only 4.12 in Light and 4.13 in Graphite, so that row's quieter text uses `--text-2`. A check of the rendered app in every theme (Flow, Table, a selection, Media Studio, Settings) found no other text under 4.5:1. The amber "Demo data" badge of demonstration builds, which reached 3.49 in Light, now mixes 28 % of `--text` into `--amber` and passes. The audit after the visual refinement (2026-12-25) covered 21 states (Flow, a row inspected, a selection, Table, the Completed view, Media Studio and Settings, in each theme) and found 0 text under 4.5:1.
 
 ## Type
 
@@ -53,14 +53,19 @@ Geist for the interface and Geist Mono (`--mono`) for live figures (rates, times
 
 | Token | Size | Use |
 |---|---|---|
-| `--text-xs` | 11 px | Table header, status bar, keyboard hints (the minimum) |
+| `--text-xs` | 11 px | Table header, status bar, group labels, keyboard hints (the minimum) |
 | `--text-sm` | 12 px | Toolbar, secondary text, hints |
 | `--text-sub` | 12 px | The quieter second line under a name (rows, the inspector, dialogs) |
 | `--text-md` | 13 px | Body, rows (the list font is adjustable from 11 to 17 px) |
+| `--text-name` | 14 px | Setting names, the inspector's rate, empty-state titles |
 | `--text-lg` | 15 px | Dialog titles |
-| `--text-xl` | 18 px | Rare; no large page headings in the app |
+| `--text-xl` | 18 px | View titles, the Settings title |
+| `--text-2xl` | 20 px | The Pulse rate, Settings section headings, Monitor readings |
+| `--text-display` | 28 px | The inspector's percentage |
 
-File names sit one step above the list font in medium weight. Group labels are 11 px uppercase with wide letter spacing ("IN MOTION · 5"). Numbers that change (sizes, speeds, percentages) use tabular figures so columns do not jitter; counts use tabular Geist rather than Mono.
+Weights are tokens too, tuned for Geist's variable axis on a black ground: `--weight-regular` 430 (body), `--weight-book` 470 (sidebar items, quiet labels), `--weight-medium` 540 (names, buttons) and `--weight-strong` 620 (titles, counts that matter). Line height is `--leading` 1.5 for running text and `--leading-tight` 1.25 for names and titles; `--tracking-label` (0.06em) spaces uppercase labels and `--tracking-title` (-0.018em) tightens large titles. Components use these tokens, not raw sizes or weights.
+
+File names sit one step above the list font in medium weight. Group labels are 11 px uppercase with wide letter spacing ("IN MOTION · 5"). Numbers that change (sizes, speeds, percentages) use tabular figures so columns do not jitter (the `.num` class, `font-variant-numeric: tabular-nums`); counts use tabular Geist rather than Mono.
 
 ## Space, radius and density
 
@@ -85,10 +90,17 @@ Table follows the row height exactly; rows of 34 px or more carry a second line 
 | `--dur-slow` | 280 ms | Dialogs, large panels |
 | `--ease` | `cubic-bezier(0.2, 0.7, 0.2, 1)` | Entering and settling |
 | `--ease-in-out` | `cubic-bezier(0.45, 0, 0.25, 1)` | Moving between two states |
-| `--m-press`, `--m-change`, `--m-panel`, `--m-shared`, `--m-exit` | 90, 160, 220, 280, 120 ms | The workspace: presses, changes of state, panels opening, a row gliding to its new Flow group, leaving |
+| `--m-press`, `--m-change`, `--m-panel`, `--m-shared`, `--m-exit` | 90, 160, 200, 240, 120 ms | The workspace: presses, changes of state, panels opening, a row gliding to its new Flow group, leaving |
 | `--m-enter`, `--m-standard`, `--m-out` | `cubic-bezier(0.2, 0.8, 0.2, 1)`, `(0.2, 0, 0, 1)`, `(0.3, 0, 1, 1)` | Entering, settling, leaving |
 
 Progress fills ease to their new width over 0.4 s; numbers change in place without animation, so a busy queue does not shimmer. A transfer that finishes glows once as it arrives in Finished. `prefers-reduced-motion` turns transitions off and shortens every `--m-*` duration and animation to almost nothing.
+
+Panels move by transitions, never keyframes, so a second click reverses a change from where it is instead of jumping (D-27):
+
+- The inspector is a grid track of `main.downloads` (`--dock-width`, `--dock-height`), so docking it right, at the bottom, folding it to its head or closing it animates the track over `--m-panel`. Dragging its edge turns the transition off while the pointer is down.
+- The sidebar animates its width between expanded (232 px), rail (56 px) and hidden (0, with `visibility` held until the width arrives and `inert` set). Labels and counts fade in place rather than sliding.
+- Switching Flow and Table fades the new list in from 4 px below (`@starting-style`); the inspector's Activity and Details fade in the same way. Folds turn one chevron in CSS.
+- Measured in headless Chrome: reversing the sidebar 80 ms into a collapse turned it back at 70 px and it reached 232 px again; reversing a dock change at 80 ms turned the right track back at 67 px (`design/review/kelex-next/rc/visual/interrupted-transitions*.mp4`, local).
 
 ## Layout
 
@@ -104,10 +116,10 @@ Progress fills ease to their new width over 0.4 s; numbers change in place witho
 └ status bar ─ engine · Tor · folder ····································· ↓ speed · ↑ speed · free space ┘
 ```
 
-- **Sidebar.** Views (All transfers, Active, Waiting, Paused, Completed, Failed) and file types, each with a count. Expanded (232 px), a rail of icons (56 px), or hidden; the title bar's sidebar button collapses or expands it, and its foot has Hide. It rails itself when the window needs the room and hides under 720 px. When it is hidden, the view title becomes a view picker.
-- **Pulse.** The engine's total rate and the last 90 seconds as a line, with counts and a Monitor button that opens the charts. Present only while something moves and the engine is online.
+- **Sidebar.** Views (All transfers, Active, Waiting, Paused, Completed, Failed) and file types, each with a count. Items are 32 px with the icon in a fixed column, counts right-aligned in tabular figures, and the engine state on the same icon column at the foot; in the rail a coral dot marks a view with failures. Expanded (232 px), a rail of icons (56 px), or hidden; the title bar's sidebar button collapses or expands it, and its foot has Hide. It rails itself when the window needs the room and hides under 720 px. When it is hidden, the view title becomes a view picker.
+- **Pulse.** The engine's total rate and the last 90 seconds as a line, with counts and a Monitor button that opens the charts. Present only while something moves and the engine is online. The line and the inspector's speed history are drawn by `LiveChart.tsx` on a canvas at the display's pixel ratio: one point per real reading, newest at the right, joined by a monotone curve that never overshoots a reading (`chart.ts`, tested in `chart.test.ts`). Fewer readings draw a shorter line; nothing is padded. The scale rounds up to a readable ceiling and eases to a new one over 260 ms (at once with reduced motion). Before the first reading it shows a dashed baseline, and with the engine offline the last readings stay dimmed with a note.
 - **Flow and Table** show the same filtered, sorted list (D-24). Flow groups it by what each transfer needs; Table has sortable, movable, resizable and hideable columns, with widths stored as weights so they survive window resizes. The choice is remembered.
-- **Inspector.** Docked on the right (352 px), at the bottom with a height you drag, folded to one line, or closed. Under 1000 px a right dock moves to the bottom until the window widens. Its Activity section holds the speed history and the engine log, and Details holds every fact and the source and save paths.
+- **Inspector.** Docked on the right (352 px), at the bottom with a height you drag, folded to one line, or closed. Under 1000 px a right dock moves to the bottom until the window widens. Docked at the bottom, the name and every action share the first column and Activity and Details sit in the head, so a 900 × 600 window shows all of them without scrolling. Its Activity section holds the speed history and the engine log, and Details holds every fact and the source and save paths.
 
 ## Components
 
@@ -121,14 +133,25 @@ Progress fills ease to their new width over 0.4 s; numbers change in place witho
 | Table rows | Monochrome file-type glyph (or a thumbnail when enabled), the name with a second line when the row is 34 px or taller, then contextual cells: a finished time, the waiting reason and Retry sit in the Progress cell |
 | Progress | Ink lane (`--progress-ink`); finished transfers use `--progress-done` |
 | Status | 6 px dot in the status hue plus the word |
-| Menus | `menu` and `menuitem` roles, arrow keys, Home and End, Esc restores focus |
+| Menus | `menu` and `menuitem` roles, arrow keys, Home and End, Esc restores focus. 30 px items with a 16 px icon column, the label, and the shortcut at the right in `--text-xs`; groups are separated by a hairline. Disabled items are skipped by the arrow keys |
+| Transfer actions | One list, `actionModel.ts` (D-26): Pause, Resume, Retry, Open, Show in Finder, Copy link, Download again, Open in Media Studio, Remove…, in that order, with the same labels, icons (`transferActions.ts`), enabled states and shortcuts in Flow and Table rows, the inspector, the row menu and the native menu |
 | Dialogs | Native `<dialog>`, 16 px radius and no border, the title with a one-line subtitle, a round close button, pill buttons, the footer on `--chrome`. Only read-only dialogs close when you click outside, and only when the press also started outside (D-13) |
 | Form fields | `--control-line` border, accent focus ring (`--accent-soft`, 3 px); checkboxes in Settings read as switches |
 | Toasts | One line, bottom center, `role="status"` |
 
 ## Icons
 
-Lucide icons at 14 to 18 px, stroke 1.75 to 2, colored with the text tokens. File-type glyphs are monochrome; the category is the shape, not the color.
+Lucide icons on one grid, colored with the text tokens. File-type glyphs are monochrome; the category is the shape, not the color.
+
+| Token | Size | Stroke | Drawn line | Use |
+|---|---|---|---|---|
+| `--icon-xs` | 12 px | 2.25 | 1.13 px | Chevrons, inline marks in 11–12 px text |
+| `--icon-sm` | 14 px | 2 | 1.17 px | Buttons, menus, toolbar text buttons, the inspector |
+| `--icon-md` | 16 px | 1.75 | 1.17 px | Icon buttons, sidebar items, the title bar |
+| `--icon-lg` | 20 px | 1.5 | 1.25 px | Dialog headers, the drop overlay |
+| `--icon-xl` | 24 px | 1.25 | 1.25 px | Empty states, Media Studio's import area |
+
+Components pass only `size` (one of 12, 14, 16, 20, 24); `index.css` sets the width, height and stroke for each size, so the drawn line stays between 1.1 and 1.3 px at every size. `frontend/test/icons.test.ts` fails on a size off the grid or a `strokeWidth` prop.
 
 ## Preferences and migration
 
