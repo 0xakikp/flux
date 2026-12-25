@@ -177,7 +177,11 @@ test(
       } else assert.equal(video, undefined, preset.id + ' has no picture');
       const seconds = Number(info.format.duration);
       // Within one frame of the trim (and the picture alone within a frame when its stream says).
-      assert.ok(Math.abs(seconds - expectedLength) <= 1 / rate + 1e-6, preset.id + ': ' + seconds + ' s for ' + expectedLength);
+      // MP3 codes 1152 samples at a time, and its encoder delay and end padding span up to two of
+      // those frames; FFmpeg builds that write no gapless header (Ubuntu's 6.1) count them in the
+      // length, so an MP3 may be up to two MP3 frames longer.
+      const mp3Padding = audio?.codec_name === 'mp3' ? (2 * 1152) / Number(audio.sample_rate) : 0;
+      assert.ok(Math.abs(seconds - expectedLength) <= 1 / rate + mp3Padding + 1e-6, preset.id + ': ' + seconds + ' s for ' + expectedLength);
       if (video?.nb_frames) assert.ok(Math.abs(Number(video.nb_frames) - Math.round(expectedLength * rate)) <= 1, preset.id + ' frames ' + video.nb_frames);
       return { job, info, seconds };
     }
