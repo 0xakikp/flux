@@ -408,7 +408,7 @@ export function Timeline({ studio: s, source, playing, tall, toggle, playSelecti
           title={playable ? (playing ? 'Pause (Space)' : 'Play (Space)') : 'This codec does not play here; frames still come from FFmpeg.'}
           onClick={toggle}
         >
-          {playing ? <Pause size={15} /> : <Play size={15} />}
+          {playing ? <Pause size={16} /> : <Play size={16} />}
         </button>
         <button
           className="studio-pill"
