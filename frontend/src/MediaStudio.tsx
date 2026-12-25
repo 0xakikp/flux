@@ -235,6 +235,13 @@ export function MediaStudio({ jobs, folder, seed, active, online, share, resize,
     },
     onSeeked: (e) => s.setAt(e.currentTarget.currentTime),
     onTimeUpdate: (e) => s.setAt(e.currentTarget.currentTime),
+    // WebKit, the macOS app's engine, stops at the metadata with preload="metadata" and shows no
+    // picture until playback starts. A seek makes it decode the frame there, as Chrome does itself.
+    onLoadedMetadata: (e) => {
+      const media = e.currentTarget;
+      const at = media.currentTime;
+      if (media.readyState < HTMLMediaElement.HAVE_CURRENT_DATA) media.currentTime = Math.min(at + 0.001, media.duration || at + 0.001);
+    },
     onError: () => {
       setPlaying(false);
       s.setPlayError(true);
@@ -457,6 +464,7 @@ type MediaEvents = {
   onPause: MediaHandler;
   onSeeked: MediaHandler;
   onTimeUpdate: MediaHandler;
+  onLoadedMetadata: MediaHandler;
   onError: MediaHandler;
 };
 type Fit = { left: number; top: number; width: number; height: number };
