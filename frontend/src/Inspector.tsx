@@ -240,12 +240,16 @@ export function Inspector({
   const rest = actions.filter((id) => actionGroup[id] !== 'primary');
   const primaryRow = first.length > 0 && <div className="inspector-actions">{first.map((id, i) => button(id, i === 0))}</div>;
   const secondaryRow = rest.length > 0 && <div className="inspector-secondary">{rest.map((id) => button(id))}</div>;
+  // Docked below, both rows move to the lead column under the name, so a short window shows every action.
+  const below = dock === 'bottom';
+  const actionRows = below ? null : primaryRow;
+  const laterRow = below ? null : secondaryRow;
 
   let body: ReactNode;
   if (job.status === 'completed') {
     body = (
       <>
-        {primaryRow}
+        {actionRows}
         <dl className="inspector-facts">
           <Fact label="Size">{size(job.size || job.downloaded)}</Fact>
           {when(job.completedAt) && <Fact label="Finished">{when(job.completedAt)}</Fact>}
@@ -257,7 +261,7 @@ export function Inspector({
           )}
           {job.format && <Fact label="Format">{job.format.toUpperCase()}</Fact>}
         </dl>
-        {secondaryRow}
+        {laterRow}
       </>
     );
   } else if (job.status === 'error') {
@@ -267,8 +271,8 @@ export function Inspector({
           <strong>Couldn’t finish this download</strong>
           <p>{diagnosis(job.error)}</p>
         </div>
-        {primaryRow}
-        {secondaryRow}
+        {actionRows}
+        {laterRow}
         <dl className="inspector-facts">
           <Fact label="Source">{source}</Fact>
           {job.downloaded > 0 && <Fact label="Received">{size(job.downloaded)}{job.size ? ' of ' + size(job.size) : ''}</Fact>}
@@ -333,17 +337,35 @@ export function Inspector({
           <Fact label="Source">{source}</Fact>
         </dl>
         {moving && <TransferSpeed job={charted} online={online} />}
-        {primaryRow}
-        {secondaryRow}
+        {actionRows}
+        {laterRow}
       </>
     );
   }
 
   // Only a finished video or picture earns the large preview; anything else keeps the compact tile.
-  const visual = job.status === 'completed' && (kind(job) === 'Videos' || kind(job) === 'Images');
+  // Docked below, height is scarce, so the tile stays compact and the actions stay in view.
+  const visual = dock !== 'bottom' && job.status === 'completed' && (kind(job) === 'Videos' || kind(job) === 'Images');
   // A moving transfer draws its speed in the body; any other keeps its readings under Activity.
   const movingNow = !waiting && (job.status === 'downloading' || job.status === 'converting' || job.status === 'seeding');
   const readings = !movingNow && (!!charted.speedHistory?.length || !!charted.uploadHistory?.length);
+  const identity = (
+    <div className={'inspector-identity' + (visual ? ' finished' : '')}>
+      <FilePreview job={job} large={visual} />
+      <div>
+        <h2 className="inspector-name" title={job.filename}>{job.filename}</h2>
+        <p>
+          {kind(job) === 'Files' ? 'File' : kind(job).replace(/s$/, '')} · {source}
+        </p>
+      </div>
+    </div>
+  );
+  const notice = job.note && (
+    <div className="inspector-diagnosis notice" role="note">
+      <strong>Saved, not started</strong>
+      <p>{job.note}</p>
+    </div>
+  );
   return (
     <aside className={'inspector inspector-' + dock} id="transfer-inspector" tabIndex={-1} aria-label={'Inspector: ' + job.filename}>
       {dock === 'bottom' && (
@@ -362,22 +384,25 @@ export function Inspector({
       {head}
       {dock !== 'collapsed' && (
         <div className="inspector-body">
-          <div className={'inspector-identity' + (visual ? ' finished' : '')}>
-            <FilePreview job={job} large={visual} />
-            <div>
-              <h2 className="inspector-name" title={job.filename}>{job.filename}</h2>
-              <p>
-                {kind(job) === 'Files' ? 'File' : kind(job).replace(/s$/, '')} · {source}
-              </p>
-            </div>
-          </div>
-          {job.note && (
-            <div className="inspector-diagnosis notice" role="note">
-              <strong>Saved, not started</strong>
-              <p>{job.note}</p>
-            </div>
+          {below ? (
+            <>
+              <div className="inspector-lead">
+                {identity}
+                {primaryRow}
+                {secondaryRow}
+              </div>
+              <div className="inspector-main">
+                {notice}
+                {body}
+              </div>
+            </>
+          ) : (
+            <>
+              {identity}
+              {notice}
+              {body}
+            </>
           )}
-          {body}
           <div className="inspector-log">
             {dock !== 'bottom' && folds}
             {section === 'Activity' && (

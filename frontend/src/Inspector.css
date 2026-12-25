@@ -107,31 +107,42 @@
 }
 .inspector-bottom .inspector-body {
   display: grid;
-  grid-template-columns: minmax(220px, 300px) minmax(0, 1fr) minmax(0, 1fr);
+  grid-template-columns: minmax(220px, 300px) minmax(0, 1fr);
   align-content: start;
-  column-gap: 32px;
+  column-gap: var(--space-8);
 }
-/* Docked below, the actions sit under the name so a short window still shows them. */
-
-.inspector-bottom .inspector-identity {
-  grid-area: 1 / 1;
-  align-self: start;
+/* Docked below, the name and every action share the lead column, so a short window still shows them. */
+.inspector-bottom .inspector-lead {
+  min-width: 0;
 }
-.inspector-bottom .inspector-actions {
-  grid-area: 2 / 1;
-  align-self: start;
-  flex-wrap: wrap;
+.inspector-bottom .inspector-main {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) minmax(0, 1fr);
+  align-content: start;
+  align-items: start;
+  column-gap: var(--space-8);
+  min-width: 0;
+}
+.inspector-bottom .inspector-main > .inspector-diagnosis,
+.inspector-bottom .inspector-main > .inspector-raw {
+  grid-column: 1 / -1;
 }
 .inspector-bottom .inspector-log {
   grid-column: 1 / -1;
 }
-@media (max-width: 820px) {
-/* In a narrow window two columns keep the facts on one line each; the chart moves below. */
-
-
+@media (max-width: 1000px) {
   .inspector-bottom .inspector-body {
-    grid-template-columns: minmax(190px, 0.9fr) minmax(0, 1fr);
-    column-gap: 24px;
+    grid-template-columns: minmax(200px, 240px) minmax(0, 1fr);
+  }
+  .inspector-bottom .inspector-body,
+  .inspector-bottom .inspector-main {
+    column-gap: var(--space-6);
+  }
+}
+/* In a narrow window the main area is one column, so each fact keeps its line; the chart moves below. */
+@media (max-width: 820px) {
+  .inspector-bottom .inspector-main {
+    grid-template-columns: minmax(0, 1fr);
   }
 }
 .inspector-identity {
@@ -245,9 +256,10 @@
   gap: var(--space-2);
   margin-bottom: var(--space-4);
 }
+/* Quieter actions sit as text buttons whose label lines up with the primary row's edge. */
 .inspector-secondary {
   gap: var(--space-1);
-  margin-left: -8px;
+  margin-left: calc(-1 * var(--space-2));
 }
 .inspector-actions button,
 .inspector-secondary button {
