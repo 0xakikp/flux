@@ -1,9 +1,9 @@
-// Media Studio's requests to the engine. Like api.ts's request(), but a refusal reads as the
-// engine's own sentence (Fastify's `message`, such as "The source file is no longer where it
-// was…") rather than its status name ("Bad Request"): the Studio shows it, and picks the next
-// step from it.
+// Media Studio's requests to the engine, with the longer timeout encoding and probing need. A
+// refusal reads as the engine's own sentence (refusal.ts), which the Studio shows and picks the next
+// step from.
 import { apiUrl, authHeaders, request } from './api';
 import { demo } from './demo';
+import { refusal } from './refusal';
 
 const fallback = 'The engine could not complete this request.';
 export async function studioRequest<T>(path: string, method = 'GET', body?: unknown, signal?: AbortSignal): Promise<T> {
@@ -23,13 +23,13 @@ export async function studioRequest<T>(path: string, method = 'GET', body?: unkn
     throw err;
   }
   const text = await res.text();
-  let data: { error?: string; message?: string } | undefined;
+  let data: { error?: string; message?: string; statusCode?: number } | undefined;
   try {
     data = text ? JSON.parse(text) : {};
   } catch {
     /* an HTML error page or an empty body */
   }
-  if (!res.ok) throw new Error(data?.message || data?.error || res.statusText || fallback);
+  if (!res.ok) throw new Error(refusal(data) || res.statusText || fallback);
   if (data === undefined) throw new Error(fallback);
   return data as T;
 }
