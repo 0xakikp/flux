@@ -52,8 +52,7 @@ Open problems in FLUX 3.0 development builds, newest first. Each links to the au
 | --- | --- | --- |
 | Only clicks on file links are captured; typed, redirected or script-started downloads go to Chrome | Partial capture | Not planned yet (needs `chrome.downloads`) |
 | Chrome's cookie-permission dialog was not seen in automated testing | Consent prompt untested by hand | Manual check |
-| FLUX Capture sends no route choice, so with Tor as the default for new downloads its torrent and magnet links are refused | Such links must be added in FLUX with a direct choice, or the default turned off | Extension change needed: a direct choice for torrents |
-| FLUX Capture's Light theme keeps coral `#d4443f` for failure text, which the app replaced with `#c4372f` for contrast (4.47:1 on white, less on tinted surfaces) | Failure text in the light popup may be under 4.5:1 | Open: carry the app's value over and recheck the extension ([`verification/EXTENSION.md`](verification/EXTENSION.md)) |
+| FLUX Capture sends no route choice, so with Tor as the default for new downloads its torrent and magnet links are refused | Such links must be added in FLUX with a direct choice, or the default turned off | By design: a direct connection is chosen in FLUX only, never from the browser. The popup keeps FLUX's refusal on screen until dismissed, and the context menu's notification carries it ([`verification/EXTENSION.md`](verification/EXTENSION.md#pairing-stepper-and-refusals-2026-12-25)) |
 | The extension ID is not fixed | `chrome://extensions` flags the unpacked extension; moving the folder changes its ID | Owner decision ([`design/EXTENSION_IDENTITY.md`](design/EXTENSION_IDENTITY.md)) |
 
 ## Platforms
@@ -69,6 +68,7 @@ The engine listens on loopback only, answers only requests addressed to this mac
 
 ## Fixed in 3.0 development
 
+- FLUX Capture's Light theme kept coral `#d4443f` for failure text after the app moved to `#c4372f` (4.47:1 on white, less on tinted surfaces). It now uses `#c4372f`: 5.34:1 on the light canvas and 4.57:1 on the hover surface, the lowest; dark coral is 6.51:1 or more ([`verification/EXTENSION.md`](verification/EXTENSION.md#pairing-stepper-and-refusals-2026-12-25)).
 - When the CLI had to start the engine, it started it on port 3001 whatever `FLUX_PORT` or `KELEX_PORT` said: the `--port` option's default overwrote `FLUX_PORT`, which the 3.0 engine reads before `PORT`. The CLI then waited on the other port and timed out (Kelex 2.x engines read only `PORT`, so `KELEX_PORT` used to work). `--port` and `--host` never took effect. The CLI now hands the engine its port under both names, and the options apply (`brand-migration.test.mjs`, which failed before the fix).
 - The root `package-lock.json` still declared a bare `flux` command after `package.json` had dropped it. It now matches (`flx`, `fluxctrl`, `kelex`), and a test keeps every manifest, lockfile and the installer free of a bare `flux` ([`CLI_NAMING.md`](CLI_NAMING.md)).
 - RSS feed checks (scheduled and manual) and the public torrent search went directly, also with Tor as the default for new downloads. They now go through Tor (`socks5h`, names resolved by Tor) by the feed's or search's own choice or the default, with size, time and redirect limits on every route, and are refused with the reason and the setting when Tor cannot be used. Source lookups in New download, `/youtube/info`, `/youtube/search` and the extractor update follow the same route (`network-routing.test.mjs`; [`NETWORK_PRIVACY.md`](NETWORK_PRIVACY.md)).
