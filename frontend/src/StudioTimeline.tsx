@@ -15,7 +15,8 @@ import {
   type RefObject,
 } from 'react';
 import { ArrowLeftToLine, ArrowRightToLine, Keyboard, Pause, Play, Repeat, RotateCcw } from 'lucide-react';
-import { mediaUrl as ticketed, request } from './api';
+import { mediaUrl as ticketed } from './api';
+import { studioRequest as request } from './studioApi';
 import { follow } from './pointerDrag';
 import type { Studio } from './useStudio';
 import {
