@@ -1,14 +1,11 @@
 # Session handoff
 
-**Last updated 2026-12-29 · FLUX 3.0.0 release preparation.**
+## Current release
 
-## Current release work
-
-- `feat/kelex-next` resumes from `6ce3421`. The recovery checkpoint preserved the original 64 modified and 19 untracked files without changing the index. The previous GitHub draft was built from `d2769b0`; its assets predate the resumed changes.
-- Reconciled the engine, interface, performance, desktop packaging and extension findings from the interrupted review. [Known issues](KNOWN_ISSUES.md), [security](SECURITY_REVIEW.md), [performance](PERFORMANCE_REPORT.md) and the [test report](TEST_REPORT.md) record the fixes and verification.
-- The signing configuration for GitHub has no updater key. Use the draft's checked installers for this build. [Release setup](RELEASING.md#update-packages-fluxs-own-key) covers signed updates for a later build.
-- The release workflow builds the exact revision on `release-candidate/3.0.0`. Its assembly step requires a matching source commit on each accepted platform artifact. The source revision is linked in the draft notes.
-- Keep publishing blocked until the owner resolves or explicitly accepts the personal file in published history and approves publication. The local remediation plan is in the ignored review folder. The [manual checklist](verification/MANUAL_CHECKLIST.md) covers the remaining hands-on checks.
+- [FLUX v3.0.0](https://github.com/0xakikp/flux/releases/tag/v3.0.0) is published. The tag and installers use sanitized commit `1ebf22b`. The verified product was fast-forwarded to `main`.
+- [GitHub Actions build 52441376980](https://github.com/0xakikp/flux/actions/runs/52441376980) produced the published macOS, Windows, Linux and FLUX Capture packages. Test results and platform coverage are in [project status](PROJECT_STATUS.md#release-verification).
+- The release uses manual updates. [Release setup](RELEASING.md#update-packages-fluxs-own-key) documents signing for future updater builds.
+- Use a clean clone based on the current repository history for release work. The [manual checklist](verification/MANUAL_CHECKLIST.md) records the remaining hands-on checks.
 
 ## What the consolidation and release-candidate work did (2026-12-24 to 2026-12-25)
 

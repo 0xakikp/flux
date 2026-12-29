@@ -23,23 +23,17 @@ node scripts/version.mjs check v3.0.1 # what the release workflow runs: the tag 
 
 ## Making a release
 
-1. **Pass CI on `main`.** Merge into `main`, then wait for CI to pass on `main`.
-2. **Set the version** if it changed: `node scripts/version.mjs set <version>`, then commit and push.
-3. **Tag it:** `git tag v<version> && git push origin v<version>`. The workflow refuses a tag that does not match `package.json`.
-4. **Wait for "Release".** Each platform builds, then `scripts/release-tools/package.mjs` checks it. Only installers that pass every check are collected. A platform that fails is left out, and the notes say so. The Apple silicon Mac build is required: without it there is no draft.
-5. **Review the draft** on the Releases page:
-   - Download the Apple silicon DMG, check it with `SHA256SUMS.txt`, and install it.
-   - Run [`verification/MANUAL_CHECKLIST.md`](verification/MANUAL_CHECKLIST.md).
-   - Read the notes.
-6. **Publish the draft.** GitHub creates the tag, if it doesn't exist yet, at the commit the draft names. Only a published release is `releases/latest`, which FLUX's update check reads. Drafts and pre-releases are never offered as updates.
+1. Set the version with `node scripts/version.mjs set <version>` when it changes. Run the regression suite and commit the result.
+2. Build a draft from `release-candidate/<version>` or use **Run workflow** with **draft release** enabled. The workflow records the source commit on each artifact. Apple silicon is required. Failed optional platform checks leave their packages out of the draft.
+3. Review the checks, download the Apple silicon DMG, verify `SHA256SUMS.txt`, and follow the [manual checklist](verification/MANUAL_CHECKLIST.md). Verify the release notes and included platforms.
+4. Merge the verified source into `main`. Confirm that the draft target and all artifacts match the release revision. Rebuild the draft if the source revision changed.
+5. Publish the verified draft with the owner’s approval. GitHub creates the official tag at the draft target if the tag is absent. Verify the public tag, assets and checksums.
 
-Running the workflow again for the same version refreshes the draft: same title, new notes, and exactly the new build's files. It never changes a published release.
-
-A **`release-candidate/<version>`** branch builds a draft of the code before it is on `main`. GitHub runs manual workflows only from the default branch, so this is how to get a draft before merging. Publish only a draft built from `main`.
+A tag push also starts the release workflow. It refuses a tag that disagrees with the package version and protects published assets from replacement. Later documentation-only commits on `main` do not change the existing tag or installer provenance.
 
 ## What the checks prove
 
-For every platform, `scripts/release-tools/package.mjs` checks the following. The log and the release's `platform.json` list each check that passed.
+For every platform, `scripts/release-tools/package.mjs` checks the following. Workflow logs and each platform artifact’s `platform.json` list the source revision and checks that passed.
 
 | Check | Why |
 |---|---|
@@ -81,7 +75,7 @@ With all three set, the release build does the following:
 
 The workflow enables app updates when all three entries are present. Otherwise users download each version from GitHub Releases. A signed build requires a signature bound to the offered version. It checks settings again before installation and asks for a new check if the route changed. Tor uses remote name resolution. An authenticated Tor proxy requires manual updates because its login stays in the engine. Checks and package downloads require HTTPS.
 
-The 3.0.0 draft is built for manual updates. The local signed fixtures cover valid packages, altered packages, a mismatched key, a mismatched version and proxy routing. Before turning on production updates, use an isolated signed build and two test versions to check installation and restart on each enabled platform.
+The public 3.0.0 release uses manual updates. The local signed fixtures cover valid packages, altered packages, a mismatched key, a mismatched version and proxy routing. Before turning on production updates, use an isolated signed build and two test versions to check installation and restart on each enabled platform.
 
 ### Apple Developer ID and notarization
 
@@ -98,7 +92,7 @@ With them, Tauri signs with the hardened runtime and the entitlements in `deskto
 
 Windows code signing is not set up. SmartScreen warns about the unsigned installer.
 
-## Before the first public release
+## Before publication
 
 - **Resolve the public-history issue.** Publication requires the owner to approve remediation or explicitly accept the known personal file in old history. The plan is outside the repository in the local review package. If history is rewritten, rebuild the draft from the resulting source revision.
 - **Decide the licence.** The repository has none yet, so the default is all rights reserved.

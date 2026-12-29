@@ -1,6 +1,6 @@
 # Known issues
 
-Open problems in FLUX 3.0 development builds, newest first. Each links to the audit that found it. Fixed items are listed at the end.
+Known limitations and follow-up checks for FLUX 3.0. Fixed development findings are recorded at the end.
 
 ## Engine
 

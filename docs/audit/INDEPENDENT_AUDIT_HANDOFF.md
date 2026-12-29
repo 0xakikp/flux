@@ -25,8 +25,8 @@ The owner uses this Mac and runs FLUX on it with real data. These rules are not 
 
 ## Already known
 
-The authors list these as open in [`../KNOWN_ISSUES.md`](../KNOWN_ISSUES.md) and in [`../PROJECT_STATUS.md`](../PROJECT_STATUS.md#decisions-waiting-for-the-owner). Report one only if you find it worse than stated.
-- **History.** A personal file is in `main`'s published history (`7ca4d2c`); it is untracked since `d2d4677`.
+The authors list these as open in [`../KNOWN_ISSUES.md`](../KNOWN_ISSUES.md) and in [`../PROJECT_STATUS.md`](../PROJECT_STATUS.md#follow-up). Report one only if you find it worse than stated.
+- **History.** This review predated the approved cleanup of the published branches.
 - **Routes.** `POST /downloads` answers a refused route with 400, where other routes use 409.
 - **Credentials and logs:**
   - FFmpeg's command line carries the media address, and for some sites `-headers` and `-cookies`;

@@ -1,13 +1,14 @@
 # Installing FLUX
 
-FLUX is published on the repository's [Releases page](https://github.com/0xakikp/flux/releases). Every release lists its files, their sizes and their SHA-256 checksums.
+Use the [platform download links](../README.md#download-flux-300) for FLUX 3.0.0. The [release page](https://github.com/0xakikp/flux/releases/tag/v3.0.0) lists the installers, release notes and SHA-256 checksums. The app bundles Node.js.
 
 ## Check the download (optional)
 
 Each release has a `SHA256SUMS.txt`. Put it in the same folder as your download, then run:
 
 ```bash
-shasum -a 256 -c SHA256SUMS.txt --ignore-missing     # macOS, Linux
+shasum -a 256 -c SHA256SUMS.txt --ignore-missing    # macOS
+sha256sum --check --ignore-missing SHA256SUMS.txt   # Linux
 ```
 
 ```powershell
@@ -28,13 +29,13 @@ FLUX needs macOS 13.1 (Ventura) or later. To install:
 
 ### The first time macOS stops FLUX
 
-Releases are built without an Apple Developer ID, so Apple has not notarized them. The app is signed ad hoc, which proves it was not changed after the build but not who built it. The first time you open it, macOS says it cannot check FLUX Desktop for malicious software. To open it anyway:
+The 3.0.0 app is ad-hoc signed. Verify the download against the published checksum. If Gatekeeper asks for additional approval when you first open it, follow these steps.
 
 1. Choose **Done** (not Move to Trash).
 2. Open **System Settings › Privacy & Security** and scroll to the security section. It names FLUX Desktop; choose **Open Anyway**.
 3. Confirm with your password or Touch ID, then choose **Open**.
 
-macOS remembers the choice for that copy, so do this once per version. If you checked the download's checksum, you know you have the file the release published. A notarized build would skip this step, and the release notes will say when a release is notarized.
+macOS remembers the choice for that copy. Consult the release notes for the signing status of future versions.
 
 ### Moving from Kelex
 
@@ -47,7 +48,7 @@ FLUX is the new name of Kelex, and it keeps Kelex's identifier, so macOS treats 
 
 ## Windows
 
-Download `FLUX-<version>-Windows-x64-setup.exe` and run it. FLUX installs for your account only, without administrator rights.
+On Windows 10 or 11 (x64), download `FLUX-<version>-Windows-x64-setup.exe` and run it. FLUX installs for your account only, without administrator rights.
 
 The installer is not code-signed, so Windows SmartScreen may say it "protected your PC". To continue, choose **More info › Run anyway**.
 
@@ -83,20 +84,11 @@ winget install aria2.aria2 Gyan.FFmpeg yt-dlp.yt-dlp   # Windows (untested)
 
 ## The browser extension
 
-`FLUX-Capture-<version>.zip` is FLUX Capture, the extension for Brave, Chrome and Edge. It sends links and videos to FLUX.
-
-1. Unzip it to a folder you will keep.
-2. Open your browser's extensions page (`chrome://extensions`, `brave://extensions` or `edge://extensions`) and turn on **Developer mode**.
-3. Choose **Load unpacked** and select the folder.
-4. Open FLUX's **Settings › Browser › Set up** and follow the pairing steps.
+[Install and pair FLUX Capture](BROWSER_EXTENSION.md) in Brave, Chrome or Edge.
 
 ## Updates
 
-A FLUX build can check for updates only if it was built with FLUX's release signing key. Such a build offers **FLUX › Check for Updates…** and an automatic-check setting, off until you turn it on.
-
-Before installing, FLUX checks each update package against that key, and it checks that the signature names the version on offer. A package that fails either check is not installed. With "Use Tor for new downloads" on, update checks go through Tor, and never directly instead.
-
-A build without the key has no update controls. Update it by downloading the new version from the Releases page.
+Download new versions of FLUX from [GitHub Releases](https://github.com/0xakikp/flux/releases/latest). The public 3.0.0 build uses manual updates. Builds with the FLUX updater public key offer an **Updates** section under **About FLUX** and accept packages signed for the offered version. [Updater signing](RELEASING.md#update-packages-fluxs-own-key)
 
 ## Removing FLUX
 

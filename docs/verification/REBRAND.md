@@ -1,5 +1,7 @@
 # KELEX → FLUX rebrand: verification
 
+> This is the pre-release branding audit. See [project status](../PROJECT_STATUS.md) and the [published release](https://github.com/0xakikp/flux/releases/tag/v3.0.0) for current packaging and verification.
+
 **Checked on 2026-12-24** against `feat/kelex-next` at `b63018f`, plus the fixes listed at the end (same branch). This replaces the first pass of the same day (at `333f3ef`).
 
 How it was checked:

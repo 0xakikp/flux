@@ -1,20 +1,19 @@
-# Licensing: evaluation for the owner's decision
+# Licensing and third-party notices
 
-FLUX has no licence yet, so its code is "all rights reserved" even though the repository is public. This page evaluates the MIT licence against what FLUX ships, so the owner can decide. No `LICENSE` file and no `license` field has been added.
+The public repository and the v3.0.0 source tag have no project-wide `LICENSE` file. The license evaluation below records options for the owner’s decision.
+
+FLUX desktop installers ship `THIRD_PARTY_NOTICES.txt`. The [3.0.0 packaging run](https://github.com/0xakikp/flux/actions/runs/52441376980) checked the notices, and the published Apple silicon DMG contains the file at `FLUX Desktop.app/Contents/Resources/THIRD_PARTY_NOTICES.txt`. It includes the bundled Node.js runtime, npm and Rust dependencies, and Geist fonts. These notices cover third-party components.
 
 ## What a FLUX build ships
 
-`scripts/release-tools/notices.mjs` lists every third-party component in a build and writes `THIRD_PARTY_NOTICES.txt`. The release workflow puts that file in every app, and `package.mjs` checks it is there. On macOS (Apple silicon) the build holds 422 components:
+`scripts/release-tools/notices.mjs` generates the notices for the runtime, production npm dependencies, bundled fonts and Rust crates. The release workflow checks that the installers include the generated file.
 
-| Component | Licences | What they require of FLUX |
-|---|---|---|
-| Node.js runtime inside the engine | MIT; Node's LICENSE also covers what Node bundles (OpenSSL Apache-2.0, ICU, V8 BSD-3-Clause, libuv MIT and others) | Ship Node's LICENSE: done |
-| Engine npm packages (149) | MIT 133, ISC 9, BSD-3-Clause 6, MIT or CC0 1 | Ship their notices: done |
-| Interface npm packages (5) | MIT, ISC, Apache-2.0 or MIT | The same: done |
-| Rust crates in the app (~270 per platform) | Mostly MIT or Apache-2.0. Also Unicode-3.0, Zlib, ISC, BSD-3-Clause, CDLA-Permissive-2.0, MPL-2.0 (5 crates, such as `selectors` and `cssparser`); some are dual-licensed with an LGPL option, where MIT is used | Ship their notices: done. For MPL-2.0, the source of those files must stay available. FLUX uses them unmodified from crates.io, which publishes their source, and the notices name them |
-| Geist and Geist Mono fonts (interface and extension) | SIL Open Font License 1.1 | Ship the OFL text: done (`frontend/src/fonts/OFL.txt`, `extension/fonts/OFL.txt`). Don't sell the fonts on their own, and rename them if modified (they are not) |
-
-Nothing that FLUX ships is under the GPL.
+| Component | Information in the packaged notices |
+| --- | --- |
+| Node.js 22.24.0 in FLUX Engine | Node.js license and notices for dependencies it bundles |
+| Engine and interface npm packages | Per-package license identifiers and texts |
+| Rust crates | Per-crate licenses and source URLs, including MPL-2.0 components such as `cssparser` and `selectors` |
+| Geist and Geist Mono fonts | SIL Open Font License 1.1 |
 
 ## What FLUX uses but does not ship
 
@@ -23,13 +22,13 @@ Nothing that FLUX ships is under the GPL.
 | aria2 | GPL-2.0-or-later, with an OpenSSL exception | Runs the copy installed on the system as a separate program |
 | FFmpeg, ffprobe | LGPL-2.1-or-later, or GPL, depending on how it was built | The same |
 | curl | curl licence (MIT-like) | The same |
-| yt-dlp | Unlicense | Runs the system copy, or downloads the official release from GitHub when the person asks (Settings › Video extractor) |
+| yt-dlp | Unlicense | Runs the system copy or fetches the official release from GitHub when needed. Updates are available from Settings › Transfers › Video extractor |
 
-FLUX starts these as separate programs and talks to them through their command lines and output. It does not link them or ship them, so their licences place no conditions on FLUX's own licence. **If a future version bundles aria2 or a GPL build of FFmpeg**, every release would need their licence texts and an offer of their source code. That would be a separate decision.
+FLUX invokes these tools as separate processes. If a future release bundles any of them, review that package’s distribution and source obligations before shipping it.
 
 ## MIT for FLUX
 
-MIT works with everything above:
+The pre-release evaluation considered MIT for the project’s own source:
 - the permissive licences ask only for notices, which FLUX now ships;
 - MPL-2.0 is file-level and allows a larger work under any licence;
 - the fonts' OFL allows bundling.

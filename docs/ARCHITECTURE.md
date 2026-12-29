@@ -1,6 +1,6 @@
 # Architecture
 
-FLUX is four programs that talk over loopback HTTP and one WebSocket:
+The desktop shell starts or reuses the local FLUX Engine. The webview, FLUX Capture and the CLI share its queue through authenticated loopback HTTP. The webview uses a WebSocket for live progress and pairing.
 
 ```
 ┌───────────────────────┐   invoke    ┌──────────────────────────┐
@@ -35,7 +35,7 @@ FLUX is four programs that talk over loopback HTTP and one WebSocket:
   - `pair`, `clients` and `auth/ticket`: extension pairing and media tickets.
 - **Transfers:** `services/download-manager.ts` owns the queue, persistence and concurrency (seeding torrents do not take a slot; torrents that receive nothing for `FLUX_TORRENT_TIMEOUT` minutes stop through aria2's `--bt-stop-timeout`). `services/transfer.ts` turns a job into a child process: aria2c for files and torrents, yt-dlp for media pages, curl as a fallback. aria2 runs with `--no-conf` and `--stop-with-process`; curl with `-q`. `utils/children.ts` starts every long-running tool (transfers, Media Studio exports, yt-dlp lookups) in a process group of its own, so a cancel stops whatever the tool started, and keeps one `/bin/sh` watchdog per engine. The engine writes the group ids to the watchdog's input; when that pipe closes, because the engine ended in any way, the watchdog stops the groups still listed (TERM, then KILL after 2 s). Tools get the source address, the referrer, the route and any login on standard input (aria2 `--input-file=-`, curl `--config -`, yt-dlp `--config-locations -`), never on the command line, and network tools start without the engine's token in their environment.
 - **Routes and the engine's own requests:** `download-manager.ts` decides a job's route (its proxy, Tor, or direct; `lookupRoute` for requests that are not downloads) and refuses what cannot keep it (`RouteRefusal`; torrents under Tor or a proxy). Feed checks, the torrent search and extractor updates go through `services/routed-fetch.ts` (curl on standard input, with size, time, redirect and protocol limits). Proxy logins are in the credential store (`flux-proxy:<id>`); log lines, errors and crash output pass `utils/redact.ts`. See [`NETWORK_PRIVACY.md`](NETWORK_PRIVACY.md).
-- **State:** `<download folder>/.flux/state.json` (or an existing `.kelex/` used in place). Written through `utils/durable.ts` (owner-only, fsync, atomic rename, `.bak` kept, unreadable files set aside). The manager saves within a second after any change except progress, which it saves at most every 15 seconds (a resumed transfer measures its partial file again), and saves everything at shutdown. Version 2 adds `settings` (transfers at once, retries, Tor default), version 3 the queue's order, version 4 `settings.totalLimit`, and version 5 `settings.networkWait`, `settings.resumeOnLaunch` and the `active` list of transfers running at quit ([`design/NETWORK_RECOVERY.md`](design/NETWORK_RECOVERY.md)); a version 1 file loads unchanged and takes the defaults, and files without an order resume oldest first.
+- **State and ownership.** The queue uses `<downloads>/.flux/state.json` or an existing `.kelex/` directory in place. The engine holds an exclusive state-folder lock. Durable writes serialize by destination, write an owner-only temporary file, sync it and atomically replace the destination. A last-known-good backup supports recovery from corrupt JSON. An unreadable state file blocks replacement and is reported in health. Version 6 moves proxy logins into the credential store. Older versions migrate in place, including queue order, limits and restart settings ([migration guide](BRAND_MIGRATION.md)).
 - **Settings:** `utils/settings.ts` holds the defaults, ranges and validation. A setting's environment variable fixes it: the effective value is the variable's if set, otherwise the stored one, and `/system/config` reports which are fixed and by which variable. `updateSettings()` validates the whole change before saving any of it and starts queued transfers at once when the limit rises.
 - **Brand compatibility:** `utils/brand.ts` reads `FLUX_*` variables with `KELEX_*` fallbacks and finds the state and tools folders under either name. See [`BRAND_MIGRATION.md`](BRAND_MIGRATION.md).
 - **Auth:** `~/.flux/engine-token` (0600) or `FLUX_TOKEN`. Clients prove the engine first with `/health?challenge=`; the proof is an HMAC bound to the port the engine actually listens on. Paired extensions are stored as hashes in `~/.flux/clients.json` with the `capture` scope. Media elements that cannot send headers use short-lived tickets. Details in [`SECURITY_REVIEW.md`](SECURITY_REVIEW.md).
@@ -45,16 +45,18 @@ FLUX is four programs that talk over loopback HTTP and one WebSocket:
 
 `src/main.rs`:
 
-- Picks port 3001 or 3002. It reuses an engine there only if that engine proves it holds the token. Otherwise it starts the bundled `flux-engine` sidecar on the first free port, with logs in the app log folder. The engine writes each log line at once (`utils/logger.ts`): a buffered writer could keep it from exiting after the app was killed.
+- Picks port 3001 or 3002. It reuses an engine there only if that engine proves it holds the token. It starts the bundled `flux-engine` sidecar on the first free port when no verified engine is available. Desktop logs are owner-only and rotated. The engine writes each log line at once (`utils/logger.ts`): a buffered writer could keep it from exiting after the app was killed.
 - Gives the UI the engine URL and token through the `engine_connection` command. Nothing else in the webview can read the token file.
 - Reveals files in Finder, opens finished files (`open_download` refuses programs, scripts and installers, by name or executable bit) and shows the extension folder. Both file commands accept only paths inside the download folder, after resolving links.
-- Stops the sidecar it started when the app quits.
+- Stops the sidecar it started when the app quits. On macOS, closing the window hides it while transfers continue. The Dock icon restores the window.
 
 `src/menu.rs`: the macOS menu bar. Its items carry FLUX Command ids and reach the interface as `flux-menu` events; the interface reports which items apply and which are checked through `menu_state`.
 
 `tauri.conf.json`: product "FLUX Desktop", window "FLUX", minimum 900 × 600, bundle ID `com.kelex.downloadengine` (kept so existing installs upgrade in place). Its Content Security Policy allows only the app's own scripts and styles, and network access only to the app and `127.0.0.1` (the engine). A new kind of source, such as an image from another host, needs a change there and in [`SECURITY_REVIEW.md`](SECURITY_REVIEW.md) (F-11).
 
 `capabilities/default.json`: the Tauri APIs the window may call: event listen and unlisten (menu events), the window theme, and dragging and zooming by the title bar. A call to another Tauri API fails until its permission is added there.
+
+`src/updates.rs` checks HTTPS release metadata and verifies the package signature and offered version before installation. Builds with an update public key expose the controls in About FLUX. The public 3.0.0 build uses manual updates. [Release signing](RELEASING.md#update-packages-fluxs-own-key)
 
 ## Interface (`frontend/`)
 
@@ -91,11 +93,11 @@ React 19 and TypeScript, built by Vite. No router and no state library. The inte
 
 ## Extension (`extension/`)
 
-Manifest V3 for Chromium browsers. `engine.js` discovers the engine on 3001 and 3002 and checks the proof before sending anything. It pairs (code shown in the popup and in FLUX), then sends Bearer requests. `background.js` sniffs media requests and handles link capture (opt-in). `player.js` adds the on-video button. `popup.*` lists detected sources and recent transfers.
+FLUX Capture is a Manifest V3 extension for Brave, Chrome and Edge. `engine.js` discovers the local engine on ports 3001 and 3002. The pairing code links the browser to the desktop, and later requests verify the engine proof. Requests stay on the chosen loopback origin and reject redirects. `background.js` handles opt-in link capture and detects media. `player.js` adds the video button, and `popup.*` lists detected sources and transfers. [Install and pair FLUX Capture](BROWSER_EXTENSION.md).
 
 ## CLI (`backend/src/cli`)
 
-Commander program installed as `flx` (alias `fluxctrl`, legacy `kelex`). `client.ts` reads the token and verifies the engine before any request. It reads `FLUX_PORT` on purpose, not the generic `PORT`. `flx server` starts a detached engine when none is running.
+Commander program installed as `flx` (alias `fluxctrl`, legacy `kelex`). `client.ts` reads the token and verifies the engine before any request. Its port default is `FLUX_PORT`, then 3001. `flx server start` starts a detached engine when needed. [CLI setup and commands](CLI.md).
 
 ## Tests
 

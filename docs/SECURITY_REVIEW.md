@@ -1,4 +1,4 @@
-# KELEX Security Review
+# FLUX Security Review
 
 - **Date:** 2026-12-24
 - **Revision reviewed:** `feat/kelex-next` @ `90ce289` (desktop 2.3.5, extension 2.3.0, backend package 2.3.0)
