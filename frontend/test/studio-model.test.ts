@@ -15,6 +15,7 @@ import {
   rulerLabel,
   stepFrom,
   stepRate,
+  stillEncoding,
   trimIn,
   trimOut,
   allowedFormats,
@@ -335,4 +336,18 @@ test('only a source the window cannot decode turns playback into frames', () => 
   assert.equal(cannotPlay(refusal('NotAllowedError')), false);
   assert.equal(cannotPlay(undefined), false);
   assert.equal(cannotPlay('NotSupportedError'), false);
+});
+
+test('a refused Stop is news only while the export is still encoding', async () => {
+  // The export ended a moment after the refusal (it was saved as Stop crossed its end): not news.
+  let status: string | undefined = 'converting';
+  setTimeout(() => (status = 'completed'), 30);
+  assert.equal(await stillEncoding(() => status, 1000, 10), false);
+  // Already ended, or gone from the list: not news, and no wait.
+  const started = Date.now();
+  assert.equal(await stillEncoding(() => 'error', 1000, 10), false);
+  assert.equal(await stillEncoding(() => undefined, 1000, 10), false);
+  assert.ok(Date.now() - started < 100);
+  // Still encoding after the wait: the refusal is shown.
+  assert.equal(await stillEncoding(() => 'converting', 50, 10), true);
 });

@@ -13,7 +13,7 @@ import {
   Play,
   X,
 } from 'lucide-react';
-import { isActive, networkReading, size, speed, type SystemInfo, type Job } from './downloads';
+import { isActive, isStoppedExport, matchesView, networkReading, size, speed, type SystemInfo, type Job } from './downloads';
 
 import {
   chartMinimum,
@@ -334,12 +334,15 @@ function GraphsPanel({
       count: jobs.filter((j) => j.status === 'completed').length,
       color: 'var(--green)',
     },
-    { label: 'Failed', count: jobs.filter((j) => j.status === 'error').length, color: 'var(--coral)' },
+    // The Failed view's count: an export the person stopped is not a failure.
+    { label: 'Failed', count: jobs.filter((j) => matchesView(j, 'Failed')).length, color: 'var(--coral)' },
   ];
-  const waiting = jobs.length - metrics.reduce((n, item) => n + item.count, 0);
+  const stopped = jobs.filter(isStoppedExport).length;
+  const waiting = jobs.length - stopped - metrics.reduce((n, item) => n + item.count, 0);
   const breakdown = [
     ...metrics.map((m) => m.count + ' ' + m.label.toLowerCase()),
     waiting + ' queued or paused',
+    ...(stopped ? [stopped + (stopped === 1 ? ' stopped export' : ' stopped exports')] : []),
   ].join(', ');
   const days = weeklyDownloads(jobs);
   const weeklyTotal = days.reduce((sum, day) => sum + day.count, 0);

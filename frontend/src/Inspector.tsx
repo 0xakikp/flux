@@ -8,7 +8,7 @@ import { ChevronRight, Minimize2, X, PanelBottom, PanelRight } from 'lucide-reac
 import { openFile, reveal } from './api';
 import { actionEnabled, actionGroup, actionLabel, actionTitle, type ActionId } from './actionModel';
 import { actionIcons, jobActions, platform } from './transferActions';
-import { diagnosis, downloadAgain, host, isActive, isWaiting, kind, remaining, routeLabel, size, speed, statusLabel, waitingDetail, waitingNote, type Job } from './downloads';
+import { diagnosis, downloadAgain, host, isActive, isStoppedExport, isWaiting, kind, remaining, routeLabel, size, speed, statusLabel, waitingDetail, waitingNote, type Job } from './downloads';
 import { useNow } from './useNow';
 import FilePreview from './FilePreview';
 import { EngineLog } from './TransferActivity';
@@ -16,6 +16,7 @@ import { TransferSpeed } from './LiveChart';
 import { useHistory } from './useHistory';
 import { ResizeHandle } from './ResizeHandle';
 import type { InspectorDock } from './layout-model';
+import { progressFill } from './progressGlide';
 
 export type Dock = InspectorDock;
 /** The inspector's two folded sections; the menu's Show activity and Show details open them. */
@@ -96,6 +97,7 @@ export function Inspector({
   dock,
   setDock,
   close,
+  pending = false,
   act,
   remove,
   studio,
@@ -118,6 +120,8 @@ export function Inspector({
   /** Docked at the bottom: its height, and how a drag on its top edge changes it. */
   height: { value: number; max: number; change: (px: number) => void; reset: () => void };
   close: () => void;
+  /** A request for this transfer, or a bulk action, is still running: Pause, Resume and Retry wait. */
+  pending?: boolean;
   act: (verb: 'pause' | 'resume' | 'retry') => void;
   remove: () => void;
   studio: (job: Job) => void;
@@ -228,7 +232,7 @@ export function Inspector({
         key={id}
         className={primary ? 'inspector-primary' : id === 'remove' ? 'danger-text' : undefined}
         title={actionTitle(id, platform)}
-        disabled={!actionEnabled(id, job) || (id === 'again' && busy)}
+        disabled={!actionEnabled(id, job, pending) || (id === 'again' && busy)}
         onClick={() => runAction(id)}
       >
         <Icon size={14} aria-hidden="true" />
@@ -265,11 +269,13 @@ export function Inspector({
       </>
     );
   } else if (job.status === 'error') {
+    // An export the person stopped is not a failure, so it is not worded as one.
+    const stopped = isStoppedExport(job);
     body = (
       <>
-        <div className="inspector-diagnosis" role="note">
-          <strong>Couldn’t finish this download</strong>
-          <p>{diagnosis(job.error)}</p>
+        <div className={'inspector-diagnosis' + (stopped ? ' notice' : '')} role="note">
+          <strong>{stopped ? 'Export stopped' : 'Couldn’t finish this download'}</strong>
+          <p>{stopped ? 'It was stopped before it finished, and the partial file was removed.' : diagnosis(job.error)}</p>
         </div>
         {actionRows}
         {laterRow}
@@ -311,7 +317,7 @@ export function Inspector({
         </div>
         {job.status !== 'seeding' && (
           <div className="inspector-bar" role="progressbar" aria-valuenow={Math.round(pct)} aria-valuemin={0} aria-valuemax={100} aria-label="Progress">
-            <i style={{ width: pct + '%' }} />
+            <i style={progressFill(pct)} />
           </div>
         )}
         {waiting && (

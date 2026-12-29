@@ -3,6 +3,7 @@
 // and read as one sentence, so a busy queue does not flood the reader.
 import { useEffect, useRef, useState } from 'react';
 import type { Job } from './downloads';
+import { isStoppedExport } from './transferStatus.ts';
 
 const WAIT = 1500;
 
@@ -14,27 +15,58 @@ export function announcement(done: string[], failed: string[]): string {
     .join(' ');
 }
 
+/**
+ * What changed since `previous` (each transfer's last status) that is news: the names of transfers
+ * that finished (or finished and went on seeding) and of those that failed. A transfer seen for the
+ * first time is not news, and neither is an export the person stopped.
+ */
+export function statusNews(
+  previous: ReadonlyMap<string, Job['status']>,
+  jobs: readonly Pick<Job, 'id' | 'filename' | 'status' | 'type' | 'error'>[],
+) {
+  const done: string[] = [];
+  const failed: string[] = [];
+  for (const job of jobs) {
+    const before = previous.get(job.id);
+    if (before === undefined || before === job.status) continue;
+    if (job.status === 'completed' || (job.status === 'seeding' && before === 'downloading')) done.push(job.filename);
+    else if (job.status === 'error' && !isStoppedExport(job)) failed.push(job.filename);
+  }
+  return { done, failed };
+}
+
 export function useAnnouncements(jobs: Job[], connection: string) {
   const [polite, setPolite] = useState('');
   const [urgent, setUrgent] = useState('');
-  const seen = useRef<Map<string, Job['status']> | null>(null);
+  // Each transfer's last status, and the transfer objects already read: the engine sends a new
+  // object for each change, so only the transfers a batch changed are looked at again.
+  const seen = useRef<{ status: Map<string, Job['status']>; read: WeakSet<Job> } | null>(null);
   const batch = useRef({ done: [] as string[], failed: [] as string[] });
   const timer = useRef<ReturnType<typeof setTimeout> | undefined>(undefined);
   const wasOnline = useRef(false);
   const everOnline = useRef(false);
 
   useEffect(() => {
-    const previous = seen.current;
-    seen.current = new Map(jobs.map((job) => [job.id, job.status]));
+    const known = seen.current;
     // The first list is the existing queue, not news.
-    if (!previous) return;
-    for (const job of jobs) {
-      const before = previous.get(job.id);
-      if (before === undefined || before === job.status) continue;
-      if (job.status === 'completed' || (job.status === 'seeding' && before === 'downloading'))
-        batch.current.done.push(job.filename);
-      else if (job.status === 'error') batch.current.failed.push(job.filename);
+    if (!known) {
+      seen.current = { status: new Map(jobs.map((job) => [job.id, job.status])), read: new WeakSet(jobs) };
+      return;
     }
+    const changed = jobs.filter((job) => !known.read.has(job));
+    const news = statusNews(known.status, changed);
+    for (const job of changed) {
+      known.status.set(job.id, job.status);
+      known.read.add(job);
+    }
+    // Retain statuses only for transfers still in the queue. A progress-only batch never needs
+    // this pass, and a batch that removes and adds transfers together still drops the removed ids.
+    if (known.status.size > jobs.length) {
+      const listed = new Set(jobs.map((job) => job.id));
+      for (const id of known.status.keys()) if (!listed.has(id)) known.status.delete(id);
+    }
+    batch.current.done.push(...news.done);
+    batch.current.failed.push(...news.failed);
     const { done, failed } = batch.current;
     if ((done.length || failed.length) && !timer.current)
       timer.current = setTimeout(() => {

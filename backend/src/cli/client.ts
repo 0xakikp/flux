@@ -14,6 +14,8 @@ const __dirname = dirname(__filename);
 const BACKEND_ROOT = resolve(__dirname, '..', '..');
 
 let API_PORT = Number(env('PORT')) || 3001;
+// The desktop app uses the next port when 3001 is taken; the CLI looks there too unless a port is set.
+let chosenPort = Boolean(Number(env('PORT')));
 let API_HOST = env('HOST') || '127.0.0.1';
 export let API_BASE = `http://${API_HOST}:${API_PORT}`;
 
@@ -23,6 +25,7 @@ export function useEngineAt(port?: string, host?: string): void {
     const value = Number(port);
     if (!Number.isInteger(value) || value < 1 || value > 65535) throw new Error(`--port must be a port number, not "${port}".`);
     API_PORT = value;
+    chosenPort = true;
   }
   if (host !== undefined) API_HOST = host;
   API_BASE = `http://${API_HOST}:${API_PORT}`;
@@ -49,7 +52,7 @@ function findBackendEntry(): [string, string[]] | null {
   return null;
 }
 
-async function waitForBackend(timeoutMs = 30000): Promise<boolean> {
+async function waitForBackend(timeoutMs = 30000, exited?: () => number | null): Promise<boolean> {
   const start = Date.now();
   while (Date.now() - start < timeoutMs) {
     try {
@@ -58,13 +61,31 @@ async function waitForBackend(timeoutMs = 30000): Promise<boolean> {
     } catch (err) {
       debug('health check failed:', err instanceof Error ? err.message : err);
     }
+    if (exited?.() !== null && exited?.() !== undefined) return false;
     await new Promise(r => setTimeout(r, 250));
   }
   return false;
 }
 
+/** Whether a FLUX Engine (not some other program) answers on `port`. */
+async function engineAt(port: number): Promise<boolean> {
+  try {
+    const res = await fetch(`http://${API_HOST}:${port}/health`, { signal: AbortSignal.timeout(500) });
+    const health = (await res.json()) as { product?: string; service?: string };
+    return res.ok && (health.product === 'flux' || health.service === 'kelex');
+  } catch {
+    return false;
+  }
+}
+
 export async function ensureBackend(): Promise<void> {
   if (await waitForBackend(1000)) {
+    debug('backend already running at', API_BASE);
+    return;
+  }
+  // The app's engine, on the next port because something else had 3001.
+  if (!chosenPort && API_PORT < 65535 && (await engineAt(API_PORT + 1))) {
+    useEngineAt(String(API_PORT + 1));
     debug('backend already running at', API_BASE);
     return;
   }
@@ -90,11 +111,16 @@ export async function ensureBackend(): Promise<void> {
     writeFileSync(PID_FILE, String(backendProcess.pid));
   }
 
+  let exitCode: number | null = null;
+  backendProcess.once('exit', (code) => (exitCode = code ?? -1));
   backendProcess.unref();
 
-  const ready = await waitForBackend(30000);
+  const ready = await waitForBackend(30000, () => exitCode);
   if (!ready) {
     spinner.fail('Backend failed to start');
+    // utils/engine-lock.ts: another engine is using the same download folder.
+    if (exitCode === 75)
+      throw new Error('Another FLUX Engine is already using this download folder. Quit it (flx server stop) or set FLUX_PORT to its port.');
     throw new Error('Backend failed to start in time. Run with --debug to see logs.');
   }
   spinner.succeed(`Backend ready at ${API_BASE}`);

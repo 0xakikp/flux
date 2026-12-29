@@ -5,6 +5,7 @@
 //
 // Each build directory is served on loopback and opened with ?demo=empty, 100, 1000
 // and 10000. CHROME overrides the browser path. Results go to stdout as JSON lines.
+// Set FLUX_PERF_PRESENTATION=table to compare builds in Table, or =flow for Flow.
 // Demo mode replaces the whole list once a second, so the tick numbers measure
 // rendering, not the WebSocket batching.
 import http from 'node:http';
@@ -18,6 +19,9 @@ const reps = Number(process.argv[2] || 3);
 const builds = process.argv.slice(3);
 if (!builds.length) throw new Error('Usage: node queue.mjs <reps> <build-dir> [<build-dir> ...]');
 const chromePath = process.env.CHROME || '/Applications/Google Chrome.app/Contents/MacOS/Google Chrome';
+const presentation = process.env.FLUX_PERF_PRESENTATION;
+if (presentation && !['table', 'flow'].includes(presentation)) throw new Error('Expected table or flow');
+const rowSelector = '.job-row, .flow-row';
 const sizes = [['empty', 0], ['100', 100], ['1000', 1000], ['10000', 10000]];
 const types = { '.html': 'text/html', '.js': 'text/javascript', '.css': 'text/css', '.svg': 'image/svg+xml', '.png': 'image/png', '.woff2': 'font/woff2' };
 
@@ -43,13 +47,19 @@ async function session(url) {
   const port = 9400 + Math.floor(Math.random() * 400);
   const profile = await mkdtemp(join(tmpdir(), 'flux-perf-'));
   const chrome = spawn(chromePath, [
-    '--headless=new', '--disable-gpu', '--hide-scrollbars', `--remote-debugging-port=${port}`,
+    '--headless=new', '--disable-gpu', '--hide-scrollbars', '--disable-background-networking',
+    '--disable-component-update', '--no-first-run', `--remote-debugging-port=${port}`,
     `--user-data-dir=${profile}`, '--window-size=1280,800', 'about:blank',
   ], { stdio: 'ignore' });
   let target;
   for (let i = 0; i < 60 && !target; i++) {
     await delay(150);
     try { target = (await (await fetch(`http://127.0.0.1:${port}/json`)).json()).find((t) => t.type === 'page'); } catch {}
+  }
+  if (!target) {
+    chrome.kill();
+    await rm(profile, { recursive: true, force: true });
+    throw new Error('Headless Chrome did not open a debugging page');
   }
   const ws = new WebSocket(target.webSocketDebuggerUrl);
   await new Promise((r) => ws.addEventListener('open', r, { once: true }));
@@ -68,10 +78,11 @@ async function session(url) {
   await send('Runtime.enable');
   // Record when the first queue row (or the empty state) appears, and every long task.
   await send('Page.addScriptToEvaluateOnNewDocument', { source: `
+    ${presentation ? `localStorage.setItem('flux.workspace.v3', JSON.stringify({ version: 3, presentation: ${JSON.stringify(presentation)} }));` : ''}
     window.__long = []; window.__first = null;
     new PerformanceObserver((l) => { for (const e of l.getEntries()) window.__long.push(e.duration); }).observe({ type: 'longtask', buffered: true });
     (function check() {
-      if (document.querySelector('.job-row, .empty')) window.__first = performance.now();
+      if (document.querySelector('${rowSelector}, .empty')) window.__first = performance.now();
       else requestAnimationFrame(check);
     })();
   ` });
@@ -85,9 +96,10 @@ async function measure(base, demo) {
     for (let i = 0; i < 200; i++) { if (await live.evaluate('window.__first')) break; await delay(100); }
     await delay(2500);
     const first = await live.evaluate('window.__first');
+    if (first === null) throw new Error('The queue did not render. Build with VITE_FLUX_DEMO=1.');
     const loadLong = await live.evaluate('window.__long.reduce((a,b)=>a+b,0)');
     const nodes = await live.evaluate("document.getElementsByTagName('*').length");
-    const rows = await live.evaluate("document.querySelectorAll('.job-row').length");
+    const rows = await live.evaluate(`document.querySelectorAll('${rowSelector}').length`);
     await live.evaluate('window.__long = []');
     const m0 = await live.metrics();
     await delay(10000); // ten demo progress ticks
@@ -121,6 +133,7 @@ async function measure(base, demo) {
       heapMB: +(m1.JSHeapUsedSize / 1048576).toFixed(1),
       scriptMsPerSec: +busy('ScriptDuration').toFixed(1),
       layoutStyleMsPerSec: +(busy('LayoutDuration') + busy('RecalcStyleDuration')).toFixed(1),
+      layoutsPerSec: +((m1.LayoutCount - m0.LayoutCount) / (m1.Timestamp - m0.Timestamp)).toFixed(1),
       tickLongTasks: tickLong.n, tickLongestMs: Math.round(tickLong.max),
       searchMs: Math.round(search), scrollMs: scroll === null ? null : Math.round(scroll),
     };
@@ -130,11 +143,14 @@ async function measure(base, demo) {
 }
 
 const servers = [];
-for (const [i, dir] of builds.entries()) servers.push({ dir, port: 5301 + i, server: await serve(dir, 5301 + i) });
-for (let r = 0; r < reps; r++)
-  for (const [demo, n] of sizes)
-    for (const { dir, port } of servers) {
-      const res = await measure('http://127.0.0.1:' + port, demo);
-      console.log(JSON.stringify({ rep: r + 1, build: dir, transfers: n, ...res }));
-    }
-for (const { server } of servers) server.close();
+try {
+  for (const [i, dir] of builds.entries()) servers.push({ dir, port: 5301 + i, server: await serve(dir, 5301 + i) });
+  for (let r = 0; r < reps; r++)
+    for (const [demo, n] of sizes)
+      for (const { dir, port } of servers) {
+        const res = await measure('http://127.0.0.1:' + port, demo);
+        console.log(JSON.stringify({ rep: r + 1, build: dir, transfers: n, ...res }));
+      }
+} finally {
+  for (const { server } of servers) server.close();
+}

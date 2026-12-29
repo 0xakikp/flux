@@ -14,6 +14,23 @@ const URL_LOGIN = /\b([a-z][a-z0-9+.-]{1,15}):\/\/[^\s/?#@"'<>\\]+@/gi;
 const GATE_LOGIN = /\bflux-[0-9a-f]{18}:[0-9a-f]{48}\b/g;
 // A Basic login sent to a proxy or a server.
 const BASIC = /\b((?:proxy-)?authorization\s*[:=]\s*["']?basic\s+)[A-Za-z0-9+/=]{4,}/gi;
+// Where a header name starts: the start of the text, after a character that is not part of a name,
+// or after an escaped line break ("\r\n" written out, as in FFmpeg's -headers list).
+const NAME_START = String.raw`(?<=^|[^\w-]|\\[rn])`;
+// Any other credential in an Authorization or Proxy-Authorization header (Bearer, token, Digest,
+// or a bare value), as a header line, a JSON field or an option ("Authorization: Bearer x",
+// {"Authorization": "Bearer x"}). The value runs to the end of the line, a quote or a backslash;
+// the scheme's name stays. A value already hidden ("Basic ***") is left as it is.
+const AUTHORIZATION = new RegExp(
+  NAME_START +
+    String.raw`((?:proxy-)?authorization["']?\s*[:=]\s*["']?\s*(?:[a-z][a-z0-9-]*\s+(?=[^\s*"'\\]))?)` +
+    String.raw`(?!\*\*\*|[a-z][a-z0-9-]*\s+\*\*\*)[^\s"'\\][^\r\n"'\\]*`,
+  'gi',
+);
+// Cookie and Set-Cookie headers carry a site's session: their whole value goes.
+const COOKIE = new RegExp(NAME_START + String.raw`((?:set-)?cookie["']?\s*:\s*["']?)(?!\*\*\*)[^\r\n"'\\]+`, 'gi');
+// FFmpeg's -cookies option, as yt-dlp builds it and prints it in its debug output.
+const COOKIES_OPTION = /(-cookies\s+["']?)(?!\*\*\*)[^\r\n"'\\]+/g;
 
 /** Secrets in use (proxy passwords, gate passwords), with how many holders registered each. */
 const secrets = new Map<string, number>();
@@ -63,13 +80,33 @@ export function redactText(text: string): string;
 export function redactText(text: string | undefined): string | undefined;
 export function redactText(text: string | undefined): string | undefined {
   if (!text) return text;
-  let out = text.replace(URL_LOGIN, '$1://' + HIDDEN + '@').replace(GATE_LOGIN, HIDDEN).replace(BASIC, '$1' + HIDDEN);
+  let out = text
+    .replace(URL_LOGIN, '$1://' + HIDDEN + '@')
+    .replace(GATE_LOGIN, HIDDEN)
+    .replace(BASIC, '$1' + HIDDEN)
+    .replace(AUTHORIZATION, '$1' + HIDDEN)
+    .replace(COOKIE, '$1' + HIDDEN)
+    .replace(COOKIES_OPTION, '$1' + HIDDEN);
   if (secrets.size) {
     // Longest first, so a secret that contains another is removed whole.
     for (const secret of [...secrets.keys()].sort((a, b) => b.length - a.length))
       if (out.includes(secret)) out = out.split(secret).join(HIDDEN);
   }
   return out;
+}
+
+// A URL in free text: scheme, an optional login, host and path, then an optional query and fragment.
+const URL_IN_TEXT = /\b([a-z][a-z0-9+.-]{1,15}:\/\/)(?:[^\s/?#@"'<>\\]*@)?([^\s/?#"'<>\\]*)([^\s?#"'<>\\]*)(\?[^\s#"'<>\\]*)?(#[^\s"'<>\\]*)?/gi;
+
+/**
+ * A job log line (tool output, the engine's own messages): redactText, and every URL in it without
+ * its login, query string or fragment, where signed links, passkeys and tokens travel. The scheme,
+ * host and path stay, so the log still says what was fetched.
+ */
+export function redactLogLine(text: string): string {
+  return redactText(text).replace(URL_IN_TEXT, (_all, scheme: string, host: string, path: string, query?: string, fragment?: string) =>
+    scheme + host + path + (query && query.length > 1 ? '?' + HIDDEN : query ?? '') + (fragment && fragment.length > 1 ? '#' + HIDDEN : fragment ?? ''),
+  );
 }
 
 /** A URL for a log line: no login and no query string (feed passkeys, signed links). */

@@ -64,6 +64,12 @@ export interface Download {
   nextAttemptAt?: string;
   /** A sentence for the person about how the transfer ended, e.g. why a torrent file was saved but not started. */
   note?: string;
+  /**
+   * Set on a transfer FLUX added on its own (a feed's item): where it, its redirects, a torrent
+   * file it leads to and that torrent's HTTP trackers may connect (utils/destinations.ts). Absent
+   * for a transfer the person added, which goes wherever its address points.
+   */
+  automated?: { private: boolean; origin?: string };
 }
 
 export interface BrowserCookie {
@@ -96,6 +102,8 @@ export interface DownloadCreateInput {
   proxyCredential?: string;
   useTor?: boolean;
   seedTime?: number;
+  /** For FLUX's own callers only (RSS): where the transfer may connect. The API never sets it. */
+  automated?: { private: boolean; origin?: string };
 }
 
 export interface DownloadUpdateInput {

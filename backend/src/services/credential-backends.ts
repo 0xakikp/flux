@@ -7,7 +7,8 @@
 // - MemoryCredentialBackend: a stand-in for tests, with fault injection.
 //
 // Nothing here resolves a path or opens a file when the module is imported.
-import { readFile, rm } from 'node:fs/promises';
+import { readdir, readFile, rm } from 'node:fs/promises';
+import { basename, dirname, join } from 'node:path';
 import net from 'node:net';
 import { writeJsonDurably } from '../utils/durable.js';
 
@@ -78,6 +79,9 @@ export async function readCredentialsFile(file: string): Promise<FileRead> {
 export class FileCredentialBackend implements CredentialBackend {
   readonly kind = 'file';
   private entries?: Map<string, Credential>;
+  // One change at a time: each reads the entries, changes them and saves, so two at once would
+  // each save without the other's login.
+  private changing: Promise<unknown> = Promise.resolve();
   constructor(
     readonly file: string,
     private readonly load: () => Promise<Record<string, unknown> | undefined>,
@@ -85,11 +89,19 @@ export class FileCredentialBackend implements CredentialBackend {
 
   private async all() {
     if (!this.entries) {
-      this.entries = new Map();
+      // Kept only once the file has been read: a file that cannot be read is not taken as empty.
+      const entries = new Map<string, Credential>();
       for (const [domain, value] of Object.entries((await this.load()) ?? {}))
-        if (isCredential(value)) this.entries.set(normalizeDomain(domain), { username: value.username, password: value.password });
+        if (isCredential(value)) entries.set(normalizeDomain(domain), { username: value.username, password: value.password });
+      this.entries ??= entries;
     }
     return this.entries;
+  }
+
+  private change<T>(work: () => Promise<T>): Promise<T> {
+    const result = this.changing.then(work, work);
+    this.changing = result.catch(() => undefined);
+    return result;
   }
 
   private async save(entries: Map<string, Credential>) {
@@ -102,24 +114,34 @@ export class FileCredentialBackend implements CredentialBackend {
   async get(domain: string) {
     return (await this.all()).get(normalizeDomain(domain));
   }
-  async set(domain: string, credential: Credential) {
-    const next = new Map(await this.all());
-    next.set(normalizeDomain(domain), { username: credential.username, password: credential.password });
-    await this.save(next);
-    this.entries = next;
+  set(domain: string, credential: Credential) {
+    return this.change(async () => {
+      const next = new Map(await this.all());
+      next.set(normalizeDomain(domain), { username: credential.username, password: credential.password });
+      await this.save(next);
+      this.entries = next;
+    });
   }
-  async delete(domain: string) {
-    const next = new Map(await this.all());
-    if (!next.delete(normalizeDomain(domain))) return false;
-    await this.save(next);
-    this.entries = next;
-    return true;
+  delete(domain: string) {
+    return this.change(async () => {
+      const next = new Map(await this.all());
+      if (!next.delete(normalizeDomain(domain))) return false;
+      await this.save(next);
+      this.entries = next;
+      return true;
+    });
   }
 }
 
 /** Remove a plaintext credentials file and the copies the durable writer and reader leave. */
 export async function removePlaintext(file: string): Promise<void> {
   for (const name of [file, file + '.bak', file + '.tmp']) await rm(name, { force: true });
+  // Temporary files of writes that a crash interrupted (utils/durable.ts names each one).
+  const prefix = basename(file) + '.';
+  const names = await readdir(dirname(file)).catch(() => [] as string[]);
+  for (const name of names)
+    if (name.startsWith(prefix) && /^[0-9a-f]{12}\.tmp$/.test(name.slice(prefix.length)))
+      await rm(join(dirname(file), name), { force: true });
 }
 
 export interface MemoryFaults {

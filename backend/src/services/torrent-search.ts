@@ -31,6 +31,8 @@ export async function searchPublicTorrents(query: string, route?: FetchRoute): P
     maxRedirects: SEARCH_MAX_REDIRECTS,
     headers: { Accept: 'application/json' },
     what: 'The torrent search',
+    // FLUX's own request: it and its redirects reach only the internet (utils/destinations.ts).
+    destinations: { private: false },
   });
   if (res.status < 200 || res.status >= 300) throw new FetchError('The torrent search answered HTTP ' + res.status + '.');
   let data: any[];

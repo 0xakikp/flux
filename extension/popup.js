@@ -11,7 +11,10 @@ let tab,
   generation = 0,
   lastMedia = '',
   pairing = null,
-  // The engine as last seen: 'checking', 'online', 'pairing' or 'offline'.
+  // The user chose Pair again: the next pairing may replace a saved one that FLUX did not prove.
+  replacing = false,
+  // The engine as last seen: 'checking', 'online', 'pairing' (not paired), 'unproven' (paired, and
+  // what answers cannot prove it is that FLUX) or 'offline'.
   engineState = 'checking',
   // Failed attempts in a row while FLUX is away, and when the next one runs.
   attempt = 0,
@@ -54,6 +57,7 @@ function message(value, error = false) {
 
 function changeView(next) {
   view = next;
+  if (next !== 'connect') replacing = false;
   document.body.dataset.view = next;
   for (const section of document.querySelectorAll('.view')) section.hidden = section.id !== next;
   for (const btn of document.querySelectorAll('[data-view]')) {
@@ -95,7 +99,7 @@ function drawPulse(stats) {
   $('pulse').title = label + ' ' + stats.active + ' active' + (stats.failed ? ' · ' + stats.failed + ' need attention' : '');
 }
 function showOnline(stats) {
-  const recovered = engineState === 'offline';
+  const recovered = engineState === 'offline' || engineState === 'unproven';
   attempt = 0;
   retrying = false;
   const now = Date.now();
@@ -136,14 +140,36 @@ function showOffline(reason) {
   showNotice();
   return delay;
 }
+// ── Paired, and what answers on FLUX's port cannot prove it is that FLUX: a program posing as FLUX,
+// or FLUX after this browser was disconnected there. The pairing is kept and nothing is sent;
+// pairing again is the user's choice, never the popup's. ──
+let unprovenAt = '';
+function showUnproven(base) {
+  unprovenAt = base.replace(/^https?:\/\//, '');
+  attempt = 0;
+  retrying = false;
+  showAway('unproven', 'Not verified');
+  setText($('connection-detail'), 'What answers at ' + unprovenAt + ' did not prove it is FLUX. The pairing is kept, and nothing is sent to it.');
+  showNotice();
+}
 function showNotice() {
+  const unproven = engineState === 'unproven' && ['page', 'transfers', 'connect'].includes(view) && !(view === 'connect' && replacing);
+  $('unproven').hidden = !unproven;
+  if (unproven)
+    setText(
+      $('unproven-text'),
+      'Something at ' +
+        unprovenAt +
+        ' answers as FLUX but cannot prove it is the FLUX this browser is paired with. FLUX Capture sent it nothing and kept the pairing. If you disconnected this browser in FLUX, choose Pair again.',
+    );
   const away = engineState === 'offline' && ['page', 'transfers', 'connect'].includes(view);
   $('offline').hidden = !away;
   if (!away) return;
   // locateEngine() says which: no FLUX on either port, or one too old to pair. Anything else is a
   // request that failed on the way (the engine stopped, or answered with an error).
   const outdated = offlineReason.startsWith('Update the FLUX desktop app');
-  const missing = !offlineReason || /^Open the FLUX desktop app|Failed to fetch|NetworkError|aborted|timed out/i.test(offlineReason);
+  const missing =
+    !offlineReason || /^Open the FLUX desktop app|^FLUX stopped answering|^FLUX did not answer in time|Failed to fetch|NetworkError|aborted|timed out/i.test(offlineReason);
   setText($('offline-title'), outdated ? 'FLUX needs an update' : missing ? 'FLUX is not running' : 'FLUX did not answer');
   setText(
     $('offline-text'),
@@ -444,7 +470,11 @@ async function refresh() {
     if (stats.active > 0) next = 1000;
   } catch (err) {
     if (current !== generation) return;
-    if (err.name === 'PairingRequired') {
+    if (err.name === 'EngineUnproven') {
+      showUnproven(err.base);
+      clearJobs();
+      if (view === 'transfers') $('jobs-empty').hidden = true;
+    } else if (err.name === 'PairingRequired') {
       showAway('pairing', 'Not connected');
       setText($('connection-detail'), 'Not connected. Choose Connect to FLUX to pair this browser.');
       showNotice();
@@ -505,6 +535,8 @@ function pairingView(state) {
     denied: ['Not connected', 'FLUX did not allow this connection. Try again for a new code.', 'Try again'],
     expired: ['Not connected', 'The request expired before it was allowed. Try again for a new code.', 'Try again'],
   }[state];
+  if (replacing && state === 'start')
+    copy.splice(0, 3, 'Pair again', 'FLUX Capture keeps its current pairing until FLUX allows a new one.', 'Pair again');
   setText($('connect-title'), copy[0]);
   setText($('connect-text'), copy[1]);
   if (copy[2]) setText($('btn-connect').querySelector('span'), copy[2]);
@@ -516,7 +548,7 @@ async function connect() {
   const button = $('btn-connect');
   pairingView('connecting');
   try {
-    const request = await requestPairing();
+    const request = await requestPairing({ replace: replacing });
     if (request.paired) return changeView('page');
     pairing = request;
     setText($('connect-code'), request.code);
@@ -529,6 +561,7 @@ async function connect() {
       if (status === 'pending') continue;
       pairing = null;
       if (status === 'approved') {
+        replacing = false;
         pairingView('start');
         message('Connected to FLUX.');
         changeView('page');
@@ -537,7 +570,9 @@ async function connect() {
   } catch (err) {
     pairing = null;
     pairingView('start');
-    message(err.message, true);
+    // Not proven and not chosen as Pair again: the warning says it, with the choice.
+    if (err.name === 'EngineUnproven') void refresh();
+    else message(err.message, true);
   } finally {
     button.disabled = false;
     // Keep watching while this view stays: FLUX may close, or this browser may be paired elsewhere.
@@ -586,6 +621,12 @@ async function settingsStart() {
 async function start() {
   $('btn-connect').addEventListener('click', () => void connect());
   $('btn-refused').addEventListener('click', () => showRefused());
+  $('btn-unproven-retry').addEventListener('click', () => void refresh());
+  $('btn-repair').addEventListener('click', () => {
+    replacing = true;
+    changeView('connect');
+    void connect();
+  });
   $('btn-retry').addEventListener('click', () => {
     retrying = true;
     tickClock();

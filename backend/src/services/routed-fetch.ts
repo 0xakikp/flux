@@ -10,8 +10,14 @@
 // environment's proxy variables exactly as transfers do; Node's fetch is used only when curl is
 // missing and no route is required. The limits hold on every path: a total time limit, a redirect
 // limit (http and https only, through the same route), and a size limit on the decoded body.
+//
+// A request with `destinations` (the feed checks, the torrent search, the extractor update) follows
+// its redirects one at a time instead: each hop is checked against where FLUX may go on its own
+// (utils/destinations.ts) before anything is sent, and curl is pinned to the addresses that were
+// checked (`resolve`), so a name cannot answer differently for the check and for the connection.
 import { spawnTool, stopTool } from '../utils/children.js';
 import { findSystemBinary } from '../utils/dependencies.js';
+import { checkUrl, DestinationRefused, type DestinationPolicy } from '../utils/destinations.js';
 import { redactText, withLogin, ProxyAddressError } from '../utils/redact.js';
 import { curlProxyOptions, curlQuote, routeProxy, type ToolProxy } from './tool-options.js';
 
@@ -35,6 +41,11 @@ export interface RoutedFetchOptions {
   signal?: AbortSignal;
   /** What is being fetched, for messages: "The feed", "The torrent search". */
   what: string;
+  /**
+   * Where the request and its redirects may go (utils/destinations.ts). Set for every request
+   * FLUX makes on its own; the address the person entered is the policy's origin.
+   */
+  destinations?: DestinationPolicy;
 }
 
 export interface RoutedResponse {
@@ -42,6 +53,8 @@ export interface RoutedResponse {
   /** Where the last redirect led. */
   url: string;
   body: Buffer;
+  /** Where a redirect that was not followed points. */
+  redirect?: string;
 }
 
 /** Where curl is found. Only tests replace `find`, to check what happens without curl. */
@@ -94,22 +107,29 @@ export function curlRouteConfig(route: FetchRoute): string[] {
 // curl exit codes for a proxy that could not be reached or refused the request.
 const PROXY_FAILURES = new Set([5, 7, 97]);
 
-function curlRequest(url: string, o: RoutedFetchOptions, curl: string): Promise<RoutedResponse> {
+interface Hop {
+  /** Follow redirects in curl (false: report the redirect and stop). */
+  follow: boolean;
+  /** `host:port:address,…` for curl's `resolve`: connect only to these checked addresses. */
+  pin?: string;
+}
+
+function curlRequest(url: string, o: RoutedFetchOptions, curl: string, hop: Hop = { follow: true }): Promise<RoutedResponse> {
   const lines = [
     'url = ' + curlQuote(url),
     // Brackets and braces in an address are characters, not curl's URL patterns.
     'globoff',
     'silent',
     'show-error',
-    'location',
-    'max-redirs = ' + Math.max(0, Math.floor(o.maxRedirects)),
+    ...(hop.follow ? ['location', 'max-redirs = ' + Math.max(0, Math.floor(o.maxRedirects))] : []),
+    ...(hop.pin ? ['resolve = ' + curlQuote(hop.pin)] : []),
     'proto = "=http,https"',
     'proto-redir = "=http,https"',
     'max-time = ' + (o.timeoutMs / 1000).toFixed(1),
     'max-filesize = ' + o.maxBytes,
     'compressed',
-    // The status and final address go to standard error, after curl's own messages.
-    'write-out = "%{stderr}\\nFLUX_RESULT %{http_code} %{url_effective}\\n"',
+    // The status, final address and any redirect go to standard error, after curl's own messages.
+    'write-out = "%{stderr}\\nFLUX_RESULT %{http_code} %{url_effective} %{redirect_url}\\n"',
     ...Object.entries(o.headers ?? {}).map(([name, value]) => 'header = ' + curlQuote(name + ': ' + value)),
     ...(o.route ? curlRouteConfig(o.route) : []),
     '',
@@ -142,7 +162,7 @@ function curlRequest(url: string, o: RoutedFetchOptions, curl: string): Promise<
       clearTimeout(timer);
       o.signal?.removeEventListener('abort', onAbort);
       if (failure) return reject(failure);
-      const result = /FLUX_RESULT (\d{3}) (\S*)\s*$/.exec(stderr);
+      const result = /FLUX_RESULT (\d{3}) (\S*) ?(\S*)\s*$/.exec(stderr);
       const message = stderr.replace(/\n?FLUX_RESULT .*$/s, '').trim().split('\n').pop() || '';
       if (code !== 0) {
         const why = code === 63 ? o.what + ' is larger than ' + Math.round(o.maxBytes / 1048576) + ' MB.' : redactText(message) || 'curl exited with code ' + code + '.';
@@ -152,7 +172,7 @@ function curlRequest(url: string, o: RoutedFetchOptions, curl: string): Promise<
           : '';
         return reject(new FetchError(o.what + ' could not be fetched through ' + o.route.label + ': ' + why + hint));
       }
-      resolve({ status: Number(result?.[1]) || 0, url: result?.[2] || url, body: Buffer.concat(chunks) });
+      resolve({ status: Number(result?.[1]) || 0, url: result?.[2] || url, body: Buffer.concat(chunks), redirect: result?.[3] || undefined });
     });
   });
 }
@@ -162,6 +182,9 @@ async function directRequest(url: string, o: RoutedFetchOptions): Promise<Routed
   const signal = AbortSignal.any([AbortSignal.timeout(o.timeoutMs), ...(o.signal ? [o.signal] : [])]);
   let current = url;
   for (let hop = 0; ; hop++) {
+    // Node's fetch cannot be pinned to an address, so this checks each hop just before it goes.
+    // Only without curl, which macOS always has.
+    if (o.destinations) await checked(current, o, true);
     let res: Response;
     try {
       res = await fetch(current, { signal, redirect: 'manual', headers: o.headers });
@@ -190,6 +213,47 @@ async function directRequest(url: string, o: RoutedFetchOptions): Promise<Routed
   }
 }
 
+/** Routes that resolve names on this Mac (curl's socks5:// and socks4://): a hop is checked by address there too. */
+const LOCAL_NAMES = /^socks(?:4|5):\/\//i;
+
+/** Checks one hop against `o.destinations`; a refusal becomes the request's FetchError. */
+async function checked(url: string, o: RoutedFetchOptions, resolve: boolean) {
+  try {
+    return await checkUrl(url, o.destinations!, { resolve });
+  } catch (err) {
+    if (err instanceof DestinationRefused) throw new FetchError(o.what + ' was not fetched. ' + err.message);
+    throw new FetchError(o.what + ' could not be fetched: ' + redactText((err as Error).message));
+  }
+}
+
+/**
+ * Follows the redirects one at a time, each checked against `o.destinations` before it is sent,
+ * with the same limits: the time limit covers every hop, and at most `maxRedirects` redirects.
+ */
+async function guardedRequest(url: string, o: RoutedFetchOptions, curl: string): Promise<RoutedResponse> {
+  const deadline = Date.now() + o.timeoutMs;
+  // Names are resolved here unless the route resolves them (Tor, socks5h, an HTTP proxy).
+  const resolve = !o.route || LOCAL_NAMES.test(o.route.proxy);
+  let current = url;
+  for (let hop = 0; ; hop++) {
+    const target = new URL(current);
+    const addresses = await checked(target.href, o, resolve);
+    const port = Number(target.port) || (target.protocol === 'https:' ? 443 : 80);
+    const host = target.hostname.replace(/^\[|\]$/g, '');
+    const pin = addresses?.length && !isIPHost(host) ? host + ':' + port + ':' + addresses.map((a) => (a.includes(':') ? '[' + a + ']' : a)).join(',') : undefined;
+    const left = deadline - Date.now();
+    if (left <= 0) throw new FetchError(o.what + ' did not answer within ' + Math.round(o.timeoutMs / 1000) + ' seconds.');
+    const res = await curlRequest(current, { ...o, timeoutMs: left }, curl, { follow: false, pin });
+    if (res.status < 300 || res.status >= 400 || !res.redirect) return res;
+    if (hop >= o.maxRedirects) throw new FetchError(o.what + ' redirected more than ' + o.maxRedirects + ' times.');
+    const next = new URL(res.redirect, current);
+    if (!/^https?:$/.test(next.protocol)) throw new FetchError(o.what + ' redirected to an address that is not http or https.');
+    current = next.href;
+  }
+}
+
+const isIPHost = (host: string) => /^[\d.]+$/.test(host) || host.includes(':');
+
 /**
  * GET `url` through `o.route` (or without a route). Throws RouteError, before anything is sent, if
  * the route cannot be used, and FetchError if the request fails. Never falls back to a direct
@@ -206,5 +270,5 @@ export async function routedFetch(url: string, o: RoutedFetchOptions): Promise<R
       );
     return directRequest(url, o);
   }
-  return curlRequest(url, o, curl);
+  return o.destinations ? guardedRequest(url, o, curl) : curlRequest(url, o, curl);
 }

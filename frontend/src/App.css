@@ -619,7 +619,7 @@ input[type='checkbox']:disabled {
 }
 .file-line small {
   flex: 1 1 0;
-  font-size: calc(var(--list-font) - 1.5px);
+  font-size: max(11px, calc(var(--list-font) - 1.5px));
   color: var(--muted);
 }
 .file-line small.note-error {
@@ -685,7 +685,6 @@ input[type='checkbox']:disabled {
   height: 100%;
   border-radius: inherit;
   background: var(--accent);
-  transition: width 0.4s ease;
 }
 .progress.paused .bar i {
   background: var(--amber);
@@ -693,7 +692,8 @@ input[type='checkbox']:disabled {
 .progress.error .bar i {
   background: var(--coral);
 }
-.progress.queued .bar i {
+.progress.queued .bar i,
+.progress.stopped .bar i {
   background: var(--faint);
 }
 .progress.seeding .bar i {
@@ -706,7 +706,7 @@ input[type='checkbox']:disabled {
   flex: none;
   width: 32px;
   text-align: right;
-  font-size: calc(var(--list-font) - 1.5px);
+  font-size: max(11px, calc(var(--list-font) - 1.5px));
   color: var(--muted);
 }
 .cell-num {
@@ -714,7 +714,7 @@ input[type='checkbox']:disabled {
   overflow: hidden;
   text-overflow: ellipsis;
   white-space: nowrap;
-  font-size: calc(var(--list-font) - 1px);
+  font-size: max(11px, calc(var(--list-font) - 1px));
   color: var(--text-2);
 }
 .job-row:has(.status.downloading) .queue-speed {
@@ -1450,7 +1450,7 @@ input[type='checkbox']:disabled {
   .queue-scroll[data-compact='true'] .row-compact-stats {
     display: block;
     color: var(--muted);
-    font-size: calc(var(--list-font) - 2px);
+    font-size: max(11px, calc(var(--list-font) - 2px));
   }
   .app-identity strong,
   .workspace-switch button svg {

@@ -20,6 +20,22 @@ export const labels: Record<Job['status'], string> = {
  */
 export const isWaiting = (job: Pick<Job, 'waiting'>) => job.waiting === 'network';
 
+/** The engine's words for a transfer someone cancelled: Media Studio's Stop, or `flx cancel`. */
+export const cancelledByUser = 'Cancelled by user';
+
+/**
+ * A Media Studio export the person stopped. It ended as they asked, with its partial file removed,
+ * so it is not a failure: it is not in Failed or Needs attention and is not announced as failed.
+ * It has no Retry in Downloads; the Studio that started it exports it again.
+ */
+export const isStoppedExport = (job: Pick<Job, 'status'> & Partial<Pick<Job, 'type' | 'error'>>) =>
+  job.type === 'convert' && job.status === 'error' && job.error === cancelledByUser;
+
+/** The Status picker uses the same failure rule as the Failed view. */
+export function matchesStatus(job: Parameters<typeof isStoppedExport>[0], status: string) {
+  return status === 'any' || (job.status === status && (status !== 'error' || !isStoppedExport(job)));
+}
+
 /** Moving data now. A transfer checking whether its network is back is still waiting, not active. */
 export const isActive = (job: Pick<Job, 'status' | 'waiting'>) =>
   !isWaiting(job) && ['downloading', 'converting', 'seeding'].includes(job.status);
@@ -31,19 +47,20 @@ export const views = ['All transfers', 'Active', 'Queued', 'Paused', 'Completed'
  * before the network went: it is under way and needs nothing from the person. Queued is what has
  * not started and waits for a slot.
  */
-export function matchesView(job: Pick<Job, 'status' | 'waiting'>, view: string) {
+export function matchesView(job: Pick<Job, 'status' | 'waiting'> & Partial<Pick<Job, 'type' | 'error'>>, view: string) {
   if (view === 'All transfers') return true;
   if (view === 'Active') return isActive(job) || isWaiting(job);
   if (view === 'Queued') return job.status === 'queued' && !isWaiting(job);
   if (view === 'Paused') return job.status === 'paused';
   if (view === 'Completed') return job.status === 'completed';
-  if (view === 'Failed') return job.status === 'error';
+  if (view === 'Failed') return matchesStatus(job, 'error');
   return false;
 }
 
-/** The status a row shows: "Waiting for network", "Retrying", or the status itself. */
-export function statusLabel(job: Pick<Job, 'status' | 'eta' | 'waiting'>) {
+/** The status a row shows: "Waiting for network", "Retrying", "Stopped", or the status itself. */
+export function statusLabel(job: Pick<Job, 'status' | 'eta' | 'waiting'> & Partial<Pick<Job, 'type' | 'error'>>) {
   if (isWaiting(job)) return 'Waiting for network';
+  if (isStoppedExport(job)) return 'Stopped';
   if (job.status === 'queued' && job.eta === 'Retrying') return 'Retrying';
   return labels[job.status];
 }

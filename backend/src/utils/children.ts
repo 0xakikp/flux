@@ -10,6 +10,7 @@
 import { spawn, type ChildProcess, type ChildProcessByStdio, type SpawnOptions } from 'node:child_process';
 import type { Socket } from 'node:net';
 import type { Readable } from 'node:stream';
+import { basename } from 'node:path';
 
 const groups = process.platform !== 'win32';
 
@@ -38,7 +39,11 @@ let watchdog: ChildProcess | undefined;
 function tell(line: string) {
   if (!watchdog) {
     try {
-      const shell = spawn('/bin/sh', ['-c', watchdogScript], { stdio: ['pipe', 'ignore', 'ignore'], detached: true });
+      const shell = spawn('/bin/sh', ['-c', watchdogScript], {
+        env: toolEnv(),
+        stdio: ['pipe', 'ignore', 'ignore'],
+        detached: true,
+      });
       shell.on('error', () => undefined);
       shell.once('exit', () => {
         if (watchdog === shell) watchdog = undefined;
@@ -67,9 +72,9 @@ export interface ToolOptions extends Omit<SpawnOptions, 'stdio' | 'detached'> {
   input?: string;
 }
 
-// The engine's own secrets, which no tool needs: its API token and the app's login channel. A
-// tool's environment is readable by every process of the account (ps -E), so they stay out of it.
-const ENGINE_ONLY = /^(FLUX|KELEX)_(TOKEN|VAULT_SOCKET)$/i;
+// Tools receive their own route over stdin. The engine token, vault socket and Tor URL (which
+// may hold a stream isolation login) must stay out of their environments.
+const ENGINE_ONLY = /^(FLUX|KELEX)_(TOKEN|VAULT_SOCKET|TOR_PROXY)$/i;
 
 /** `env` without the engine's own secrets, for a tool. */
 export function toolEnv(env: NodeJS.ProcessEnv = process.env): NodeJS.ProcessEnv {
@@ -118,4 +123,86 @@ export function stopTool(child: ChildProcess, signal: NodeJS.Signals = 'SIGTERM'
     }
   }
   child.kill(signal);
+}
+
+export interface ExecToolOptions {
+  env?: NodeJS.ProcessEnv;
+  cwd?: string;
+  /** Milliseconds before the tool and everything it started are stopped. */
+  timeout?: number;
+  /** Bytes of standard output (and of standard error) kept; past it the tool is stopped. */
+  maxBuffer?: number;
+  encoding?: 'utf8' | 'buffer';
+  windowsHide?: boolean;
+}
+
+/** What a tool run by execTool printed, when it exits with an error. */
+export interface ExecToolError extends Error {
+  code: number | string | null;
+  signal: NodeJS.Signals | null;
+  killed: boolean;
+  stdout: string | Buffer;
+  stderr: string;
+}
+
+/**
+ * Runs a short tool (ffprobe, a thumbnail, unzip, aria2c --show-files) as spawnTool does: in its own
+ * process group, under the watchdog and without the engine's token, so it never outlives a killed
+ * engine. Resolves with its output like a promisified execFile, and rejects like one.
+ */
+export function execTool(command: string, args: readonly string[], options?: ExecToolOptions & { encoding?: 'utf8' }): Promise<{ stdout: string; stderr: string }>;
+export function execTool(command: string, args: readonly string[], options: ExecToolOptions & { encoding: 'buffer' }): Promise<{ stdout: Buffer; stderr: string }>;
+export function execTool(
+  command: string,
+  args: readonly string[],
+  { timeout = 0, maxBuffer = 1024 * 1024, encoding = 'utf8', ...options }: ExecToolOptions = {},
+): Promise<{ stdout: string | Buffer; stderr: string }> {
+  return new Promise((resolve, reject) => {
+    let child: ReturnType<typeof spawnTool>;
+    try {
+      child = spawnTool(command, args, options);
+    } catch (err) {
+      reject(err);
+      return;
+    }
+    const out: Buffer[] = [];
+    const err: Buffer[] = [];
+    let outBytes = 0;
+    let errBytes = 0;
+    let killed = false;
+    let failure: Error | undefined;
+    const stop = (why: Error) => {
+      failure ??= why;
+      killed = true;
+      stopTool(child, 'SIGKILL');
+    };
+    const timer = timeout > 0 ? setTimeout(() => stop(new Error(basename(command) + ' timed out')), timeout) : undefined;
+    child.stdout.on('data', (chunk: Buffer) => {
+      outBytes += chunk.length;
+      if (outBytes > maxBuffer) return stop(new RangeError('stdout maxBuffer length exceeded'));
+      out.push(chunk);
+    });
+    child.stderr.on('data', (chunk: Buffer) => {
+      errBytes += chunk.length;
+      if (errBytes > maxBuffer) return stop(new RangeError('stderr maxBuffer length exceeded'));
+      err.push(chunk);
+    });
+    child.once('error', (error) => {
+      if (timer) clearTimeout(timer);
+      reject(error);
+    });
+    child.once('close', (code, signal) => {
+      if (timer) clearTimeout(timer);
+      const stdout = encoding === 'buffer' ? Buffer.concat(out) : Buffer.concat(out).toString('utf8');
+      const stderr = Buffer.concat(err).toString('utf8');
+      if (code === 0 && !failure) return resolve({ stdout, stderr });
+      const error = (failure ?? new Error(basename(command) + ' exited with ' + (code ?? signal) + (stderr ? ': ' + stderr.trim().split('\n').pop() : ''))) as ExecToolError;
+      error.code = code;
+      error.signal = signal;
+      error.killed = killed;
+      error.stdout = stdout;
+      error.stderr = stderr;
+      reject(error);
+    });
+  });
 }

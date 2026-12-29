@@ -189,6 +189,11 @@ test('several selected transfers offer only what applies to a selection, with co
   assert.deepEqual(list.find((x) => x.id === 'remove')!.targets.map((j) => j.id), ['a', 'b', 'c']);
   // While a batch runs, the state changes wait.
   assert.deepEqual(choices(a, [a, b, c, d], mac, true).filter((x) => !x.enabled).map((x) => x.id), ['pause', 'resume']);
+  // So do a single transfer's, in its row menu, the inspector and FLUX Command, as on its row.
+  assert.deepEqual(choices(a, [a], mac, true).filter((x) => !x.enabled).map((x) => x.id), ['pause']);
+  const failed = job({ id: 'e', status: 'error', error: 'HTTP 404', outputPath: undefined });
+  assert.deepEqual(choices(failed, [failed], mac, true).filter((x) => !x.enabled).map((x) => x.id), ['retry']);
+  assert.ok(choices(a, [a]).every((x) => x.enabled));
   // FLUX Command orders every choice.
   for (const choice of [...choices(job({})), ...list]) assert.ok(commandOrder.includes(choice.id), choice.id);
   assert.equal(new Set(commandOrder).size, commandOrder.length);

@@ -2,6 +2,10 @@
 
 For the owner before a FLUX release. Only the owner merges into `main`, tags or publishes. Tick every line or write down why it does not apply.
 
+- [ ] Resolve or explicitly accept the known personal file in old public history before publication.
+- [ ] Confirm the draft targets the reviewed source commit and its checksums match the downloaded assets.
+- [ ] Confirm the signing status stated in the draft. Builds without the release updater key use manual updates.
+
 ## Code
 
 - [ ] `feat/kelex-next` is reviewed and merged into `main` by the owner.

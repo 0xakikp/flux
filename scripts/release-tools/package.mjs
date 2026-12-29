@@ -260,6 +260,7 @@ for (const [from, to] of assets) copyFileSync(from, join(out, to));
 writeFileSync(join(out, 'platform.json'), JSON.stringify({
   platform,
   version,
+  sourceCommit: process.env.GITHUB_SHA || null,
   updater: update ? { target: updater, file: assets.find(([from]) => from === update.file)[1], signature: update.signature } : null,
   checks: passed,
 }, null, 2));

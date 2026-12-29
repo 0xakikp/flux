@@ -25,6 +25,7 @@ import { logDestination } from './utils/logger.js';
 import { redactText } from './utils/redact.js';
 import { sweepLeftovers } from './utils/private-temp.js';
 import { crashed, installCrashHandlers } from './utils/crash.js';
+import { LOCKED_EXIT, lockDataFolder } from './utils/engine-lock.js';
 
 const isPublic = (method: string, path: string) =>
   (method === 'GET' && (path === '/health' || path === '/api/v1/health' || /^\/api\/v1\/pair\/[0-9a-f]{32}$/.test(path))) ||
@@ -44,6 +45,15 @@ if (REMOTE && env('ALLOW_REMOTE') !== '1') {
 installCrashHandlers();
 
 async function main() {
+// One engine per data folder (utils/engine-lock.ts), taken before anything is loaded.
+const lock = await lockDataFolder(stateDir());
+if (!lock.held) {
+  console.error(
+    `Another FLUX Engine (process ${lock.by}) is already using ${stateDir()}. ` +
+      'Two engines would run the same transfers and save over each other. Quit it first (flx server stop).',
+  );
+  process.exit(LOCKED_EXIT);
+}
 // Services do nothing until started, so importing one elsewhere never touches anyone's data.
 // Private temporary folders that killed engines left behind (utils/private-temp.ts).
 void sweepLeftovers().then((removed) => removed.length && console.log('Removed ' + removed.length + ' temporary folders left by stopped engines'));
@@ -56,7 +66,7 @@ const app = Fastify({
   logger: {
     // Query strings can carry media tickets, and URLs can carry signed links: log paths only.
     serializers: {
-      req: (req) => ({ method: req.method, url: req.url.split('?')[0], remotePort: req.socket?.remotePort }),
+      req: (req) => ({ method: req.method, url: req.url.split(/[?#]/)[0], remotePort: req.socket?.remotePort }),
     },
     // Unbuffered, so a killed desktop app cannot leave the engine stuck flushing at exit (utils/logger.ts).
     stream: logDestination,
@@ -67,9 +77,18 @@ const app = Fastify({
 
 // Set by the auth hook below (utils/auth.ts declares it).
 app.decorateRequest('fluxScope', undefined);
+// Fastify's own 404 logs and repeats the whole address, query string included (a media ticket, a
+// signed link). This one names the path only, and logs nothing.
+app.setNotFoundHandler((request, reply) => {
+  const path = request.url.split(/[?#]/)[0];
+  reply.code(404).send({ error: 'Not Found', message: `Route ${request.method}:${path} not found`, statusCode: 404 });
+});
 
 const origins = extraOrigins();
 app.addHook('onRequest', async (request, reply) => {
+  // A request target never holds a fragment. The router cuts the path at "#" as it does at "?",
+  // so one would let a path pass the scope check below as one route and reach another.
+  if (request.url.includes('#')) return reply.code(400).send({ error: 'The request address is not valid.' });
   if (!REMOTE && !loopbackHost(request.headers.host)) {
     return reply.code(403).send({ error: 'The FLUX Engine only answers requests addressed to this machine.' });
   }
@@ -94,7 +113,7 @@ await app.register(cors, {
 // After CORS, so a browser client can read why it was refused.
 app.addHook('onRequest', async (request, reply) => {
   if (request.method !== 'OPTIONS') {
-    const path = request.url.split('?')[0];
+    const path = request.url.split(/[?#]/)[0];
     if (!isPublic(request.method, path)) {
       const who = identify(request.headers.authorization, request.headers.origin);
       if (who) {

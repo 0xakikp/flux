@@ -5,12 +5,13 @@
 import { memo, useEffect, useRef, useState, type MouseEvent as ReactMouseEvent, type RefObject } from 'react';
 import { ChevronDown, RotateCw } from 'lucide-react';
 import { isTauri } from './api';
-import { diagnosis, host, isWaiting, remaining, size, speed, waitingDetail, waitingNote, type Job } from './downloads';
+import { diagnosis, host, isStoppedExport, isWaiting, remaining, size, speed, waitingDetail, waitingNote, type Job } from './downloads';
 import { useNow } from './useNow';
 import { count } from './diagnosis';
 import FilePreview from './FilePreview';
 import { RowButtons, type RowEvents } from './QueueRow';
-import { groupNames, groupOf, type Group } from './flowGroups';
+import { progressFill, glideWhenVisible } from './progressGlide';
+import { groupNames, groupOf, retryAllTargets, type Group } from './flowGroups';
 
 const heights = {
   compact: { head: 34, motion: 56, attention: 48, next: 38, finished: 38 },
@@ -73,6 +74,7 @@ const FlowRow = memo(function FlowRow({
         : Math.floor(pct) + '% · ' + size(job.downloaded) + (job.size ? ' of ' + size(job.size) : '') + ' · ' + source;
   else if (group === 'attention') sub = diagnosis(job.error).split('. ')[0];
   else if (waiting) sub = waitingNote(job, now) + (job.downloaded > 0 ? ' · ' + Math.floor(pct) + '% received' : '');
+  else if (isStoppedExport(job)) sub = 'Stopped · the partial file was removed';
   else if (group === 'next')
     sub =
       (job.status === 'paused' ? 'Paused' : job.eta === 'Retrying' ? 'Retrying shortly' : 'Waiting') +
@@ -139,8 +141,8 @@ const FlowRow = memo(function FlowRow({
             {sub}
           </small>
           {group === 'motion' && job.status !== 'seeding' && (
-            <span className="flow-lane" aria-hidden="true">
-              <i style={{ width: pct + '%' }} />
+            <span className="flow-lane" aria-hidden="true" ref={glideWhenVisible}>
+              <i style={progressFill(pct)} />
             </span>
           )}
         </span>
@@ -225,6 +227,8 @@ export function Flow({
     y += h[group];
   });
   const total = y;
+  // Retry all retries only what offers Retry; with fewer than two of those, each row's own Retry is enough.
+  const retryable = (counts.get('attention') ?? 0) > 1 ? retryAllTargets(items) : [];
 
   // Window: only entries near the viewport are rendered.
   const [view, setView] = useState({ top: 0, height: 900 });
@@ -258,6 +262,8 @@ export function Flow({
   // A transfer that has just finished is marked for a moment as it moves to Finished. Each mark
   // has its own timer, so the next progress message does not cancel it.
   const statuses = useRef(new Map<string, Job['status']>());
+  // Transfer objects already looked at: each change brings a new object, so only those are read.
+  const read = useRef(new WeakSet<Job>());
   const timers = useRef(new Set<ReturnType<typeof setTimeout>>());
   const [fresh, setFresh] = useState<ReadonlySet<string>>(() => new Set());
   useEffect(() => {
@@ -269,6 +275,8 @@ export function Flow({
   useEffect(() => {
     const done: string[] = [];
     for (const job of items) {
+      if (read.current.has(job)) continue;
+      read.current.add(job);
       const before = statuses.current.get(job.id);
       if (before && before !== 'completed' && job.status === 'completed') done.push(job.id);
       statuses.current.set(job.id, job.status);
@@ -299,9 +307,14 @@ export function Flow({
                 <span className="flow-count">{entry.count}</span>
               </button>
             </span>
-            {entry.group === 'attention' && entry.count > 1 && (
+            {entry.group === 'attention' && retryable.length > 1 && (
               <span role="gridcell" className="flow-head-cell">
-                <button className="flow-head-action" disabled={batchBusy} onClick={() => retryAll(items.filter((j) => groupOf(j) === 'attention'))}>
+                <button
+                  className="flow-head-action"
+                  title={'Retry ' + retryable.length + ' transfers'}
+                  disabled={batchBusy}
+                  onClick={() => retryAll(retryable)}
+                >
                   <RotateCw size={12} />
                   Retry all
                 </button>

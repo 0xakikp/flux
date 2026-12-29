@@ -202,12 +202,14 @@
   display: flex;
   align-items: center;
 }
-/* Live progress glides between engine readings (about one a second) instead of stepping. */
+/* Live progress glides between engine readings (about one a second) instead of stepping. The fill
+   slides with a transform (progressGlide.ts), so the glide runs on the compositor, and only tracks
+   on screen glide. The track clips the fill; Reduce motion turns the glide off (index.css). */
 
-.progress .bar i,
-.inspector-bar i,
-.flow-lane i {
-  transition: width 1s linear;
+.progress .bar[data-glide] i,
+.flow-lane[data-glide] i,
+.inspector-bar i {
+  transition: transform 1s linear;
 }
 :root :is(.file-cell strong, .flow-text strong, .inspector-name) {
   font-variant-numeric: normal;

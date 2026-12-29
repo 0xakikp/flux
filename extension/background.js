@@ -1,5 +1,18 @@
 importScripts('engine.js', 'links.js');
 
+// Content scripts run in web pages' renderers. Only the extension's own pages and this worker may
+// read chrome.storage.local, where the pairing token is: a compromised page renderer cannot. The
+// content scripts get their two settings from 'captureSettings' below instead. Browsers without
+// setAccessLevel on this area keep their default.
+function restrictStorage() {
+  try {
+    Promise.resolve(chrome.storage.local.setAccessLevel?.({ accessLevel: 'TRUSTED_CONTEXTS' })).catch(() => {});
+  } catch {
+    /* Not supported for storage.local in this browser. */
+  }
+}
+restrictStorage();
+
 chrome.runtime.onInstalled.addListener(async () => {
   // Updates from the Kelex-named extension still have its menu items; replace them.
   await chrome.contextMenus.removeAll();
@@ -10,6 +23,38 @@ chrome.runtime.onInstalled.addListener(async () => {
   });
   chrome.contextMenus.create({ id: 'flux-page', title: 'Send page to FLUX', contexts: ['page'] });
 });
+
+// What the engine accepts with a link (createSchema in backend/src/routes/downloads.ts). A part it
+// would refuse is left out rather than losing the link: a nameless cookie, a cookie name with a
+// space, a page address too long to be a referer. The engine's limits stay as they are.
+const COOKIES_MAX = 200;
+const REFERER_MAX = 4096;
+const acceptedCookie = ({ name, value, path }) =>
+  typeof name === 'string' &&
+  name.length >= 1 &&
+  name.length <= 1024 &&
+  /^[^\s=;]+$/.test(name) &&
+  typeof value === 'string' &&
+  value.length <= 8192 &&
+  /^[^\r\n\t]*$/.test(value) &&
+  typeof path === 'string' &&
+  path.length <= 2048 &&
+  /^\/[^\r\n\t]*$/.test(path);
+const acceptedUserAgent = (agent) => typeof agent === 'string' && agent.length <= 512 && /^[\x20-\x7e]+$/.test(agent);
+
+// A SameSite=Strict cookie goes only where the browser would send it: with a request from the same
+// site (scheme and registrable domain). Without the public suffix list, a page counts as the same
+// site when it is on the link's own host, or inside the cookie's own Domain, which the browser
+// never lets be a public suffix. A host-only cookie on a sibling host is therefore left out, which
+// the browser might have sent. A link with no page behind it (pasted in the popup) is like an
+// address typed into the browser, which sends them.
+function sameSite(source, target, cookie) {
+  if (!source) return true;
+  if (source.protocol !== target.protocol) return false;
+  if (source.hostname === target.hostname) return true;
+  const domain = String(cookie.domain || '').replace(/^\./, '').toLowerCase();
+  return !cookie.hostOnly && !!domain && (source.hostname === domain || source.hostname.endsWith('.' + domain));
+}
 
 async function downloadBody(url, tab, media) {
   if (typeof url !== 'string') throw new Error('Choose a file or video link.');
@@ -28,13 +73,21 @@ async function downloadBody(url, tab, media) {
     }
   }
   if (target.protocol !== 'magnet:') {
-    if (!youtubeWatchUrl(target.href)) body.userAgent = navigator.userAgent;
-    if (tab?.url && /^https?:\/\//i.test(tab.url)) {
-      const source = new URL(tab.url);
-      source.hash = '';
+    if (!youtubeWatchUrl(target.href) && acceptedUserAgent(navigator.userAgent)) body.userAgent = navigator.userAgent;
+    // The page the link was on, if any; a page that is not on the web (a browser page) is none.
+    let source = null;
+    if (tab?.url) {
+      try {
+        source = new URL(tab.url);
+        source.hash = '';
+      } catch {
+        source = null;
+      }
+    }
+    if (source && /^https?:$/.test(source.protocol)) {
       if (source.href === target.href || youtubeWatchUrl(target.href)) {
         /* Let the page extractor set its own referrer. */
-      } else if (source.origin === target.origin) body.referer = source.href;
+      } else if (source.origin === target.origin && source.href.length <= REFERER_MAX) body.referer = source.href;
       else if (!(source.protocol === 'https:' && target.protocol === 'http:'))
         body.referer = source.origin + '/';
     }
@@ -43,12 +96,10 @@ async function downloadBody(url, tab, media) {
       const stores = await chrome.cookies.getAllCookieStores();
       const storeId = stores.find((s) => s.tabIds.includes(tab?.id))?.id;
       const cookies = await chrome.cookies.getAll({ url: target.href, ...(storeId ? { storeId } : {}) });
-      body.browserCookies = cookies.map(({ name, value, path, secure }) => ({
-        name,
-        value,
-        path,
-        secure,
-      }));
+      body.browserCookies = cookies
+        .filter((cookie) => acceptedCookie(cookie) && (cookie.sameSite !== 'strict' || sameSite(source, target, cookie)))
+        .slice(0, COOKIES_MAX)
+        .map(({ name, value, path, secure }) => ({ name, value, path, secure }));
     }
   }
   return body;
@@ -382,14 +433,43 @@ chrome.tabs.onRemoved.addListener((tabId) => {
   if (sniffedMedia.delete(tabId)) persistSniffedMedia();
 });
 
+// ── The two settings content scripts follow (they cannot read chrome.storage.local themselves) ──
+async function captureSettings() {
+  const settings = await chrome.storage.local.get(['captureFileLinks', 'showPlayerButton']);
+  return { captureFileLinks: !!settings.captureFileLinks, showPlayerButton: settings.showPlayerButton !== false };
+}
+chrome.storage.onChanged.addListener(async (changes, area) => {
+  if (area !== 'local' || !(changes.captureFileLinks || changes.showPlayerButton)) return;
+  const settings = await captureSettings();
+  for (const tab of await chrome.tabs.query({ url: ['http://*/*', 'https://*/*'] }))
+    chrome.tabs.sendMessage(tab.id, { action: 'captureSettings', settings }).catch(() => {
+      /* No content script in that tab (yet). */
+    });
+});
+
+// A name from a link's download attribute counts only for a link on the page's own origin, as in
+// the browser, which ignores it for another origin's link.
+function ownName(filename, url, pageUrl) {
+  try {
+    return filename && new URL(url).origin === new URL(pageUrl).origin ? filename : undefined;
+  } catch {
+    return undefined;
+  }
+}
+
 // ── Listen for messages from popup.js ──
 chrome.runtime.onMessage.addListener((request, sender, sendResponse) => {
   if (sender.id !== chrome.runtime.id) return;
+  if (request.action === 'captureSettings') {
+    if (!sender.tab) return;
+    captureSettings().then(sendResponse, () => sendResponse({ captureFileLinks: false, showPlayerButton: true }));
+    return true;
+  }
   if (request.action === 'playerDownload' || request.action === 'fileClick') {
     if (!sender.tab || !/^https?:\/\//i.test(sender.url || '')) return;
     sniffReady
       .then(async () => {
-        const settings = await chrome.storage.local.get(['captureFileLinks', 'showPlayerButton']);
+        const settings = await captureSettings();
         if (request.action === 'fileClick') {
           if (!settings.captureFileLinks) throw new Error('Browser link capture is off.');
           return sendDownload(
@@ -397,17 +477,22 @@ chrome.runtime.onMessage.addListener((request, sender, sendResponse) => {
             { ...sender.tab, url: sender.url },
             {
               kind: 'FILE',
-              filename: request.filename,
+              filename: ownName(request.filename, request.url, sender.url),
             },
           );
         }
-        if (settings.showPlayerButton === false) throw new Error('Player downloads are off.');
+        if (!settings.showPlayerButton) throw new Error('Player downloads are off.');
         return sendPlayerSource(request.url, sender.url, sender.tab, sender.frameId);
       })
       .then((data) =>
         sendResponse({ success: true, review: !!data.review, duplicate: !!data.duplicate, id: data.download?.id || data.id }),
       )
-      .catch((err) => sendResponse({ success: false, error: err.message }));
+      .catch((err) => {
+        // FLUX declined it in its own words (a torrent under the Tor default, say): show them. The
+        // page does not hand such a click to the browser, so nothing goes round the refusal.
+        if (err.refused) notify('FLUX did not add this', err.message);
+        sendResponse({ success: false, error: err.message, refused: !!err.refused });
+      });
     return true;
   }
   if (!sender.url?.startsWith(chrome.runtime.getURL(''))) return;

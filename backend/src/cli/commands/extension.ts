@@ -1,9 +1,10 @@
-import { spawn, execSync } from 'child_process';
+import { spawn, execFileSync } from 'child_process';
 import { existsSync } from 'fs';
 import { resolve, dirname } from 'path';
 import { fileURLToPath } from 'url';
 import chalk from 'chalk';
 import { header, box } from '../styles.js';
+import { toolEnv } from '../../utils/children.js';
 
 const __filename = fileURLToPath(import.meta.url);
 const __dirname = dirname(__filename);
@@ -51,7 +52,7 @@ function findInstalledBrowsers(): BrowserInfo[] {
     ];
     for (const b of list) {
       try {
-        const path = execSync(`which ${b.bin}`, { stdio: ['ignore', 'pipe', 'ignore'] }).toString().trim();
+        const path = execFileSync('which', [b.bin], { env: toolEnv(), stdio: ['ignore', 'pipe', 'ignore'] }).toString().trim();
         if (path && !found.some(f => f.path === path)) {
           found.push({ id: b.id, name: b.name, path });
         }
@@ -62,17 +63,24 @@ function findInstalledBrowsers(): BrowserInfo[] {
   return found;
 }
 
-function copyToClipboard(text: string): boolean {
-  try {
-    if (process.platform === 'darwin') {
-      execSync(`echo -n ${JSON.stringify(text)} | pbcopy`);
+/**
+ * Puts `text` on the clipboard. It reaches the clipboard tool on standard input and no shell is
+ * involved, so a folder name with quotes, `$(...)` or backticks is copied as it is and never run.
+ */
+export function copyToClipboard(text: string): boolean {
+  const tools: [string, string[]][] =
+    process.platform === 'darwin'
+      ? [['pbcopy', []]]
+      : process.platform === 'linux'
+        ? [['xclip', ['-selection', 'clipboard']], ['wl-copy', []]]
+        : [];
+  for (const [command, args] of tools) {
+    try {
+      execFileSync(command, args, { env: toolEnv(), input: text, stdio: ['pipe', 'ignore', 'ignore'] });
       return true;
-    } else if (process.platform === 'linux') {
-      execSync(`echo -n ${JSON.stringify(text)} | xclip -selection clipboard || echo -n ${JSON.stringify(text)} | wl-copy`, { stdio: 'ignore' });
-      return true;
+    } catch {
+      /* not installed, or no display: try the next one */
     }
-  } catch {
-    /* ignore */
   }
   return false;
 }
@@ -112,11 +120,11 @@ export async function installExtension(targetBrowserName?: string): Promise<void
       const child = spawn(target.path, [
         `--load-extension=${EXTENSION_DIR}`,
         pageUrl,
-      ], { detached: true, stdio: 'ignore' });
+      ], { env: toolEnv(), detached: true, stdio: 'ignore' });
       child.unref();
     } catch {
       try {
-        execSync(`open ${EXTENSION_DIR}`);
+        execFileSync('open', [EXTENSION_DIR], { env: toolEnv(), stdio: 'ignore' });
       } catch { /* ignore */ }
     }
   }

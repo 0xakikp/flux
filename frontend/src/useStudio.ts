@@ -20,6 +20,7 @@ import {
   selectedFormat,
   stepFrom,
   stepRate,
+  stillEncoding,
   toolFits,
   trimIn,
   trimOut,
@@ -106,6 +107,11 @@ export function useStudio({
   const ticket = useRef(0),
     abort = useRef<AbortController | undefined>(undefined);
   const latestJob = jobs.find((j) => j.id === last);
+  // The list as it is now, for a Stop's answer that arrives after a later render.
+  const latestJobs = useRef(jobs);
+  useEffect(() => {
+    latestJobs.current = jobs;
+  });
   const eligible = jobs.filter(
     (j) => j.status === 'completed' && j.outputPath && ['Audio', 'Videos'].includes(kind(j)),
   );
@@ -314,7 +320,8 @@ export function useStudio({
     try {
       await request('/downloads/' + encodeURIComponent(id) + '/cancel', 'POST');
     } catch (e) {
-      setIssue(problem(e));
+      // A Stop that crosses the export's end is refused; once the export has ended, that is not news.
+      if (await stillEncoding(() => latestJobs.current.find((j) => j.id === id)?.status)) setIssue(problem(e));
     }
   }
   function chooseTool(name: Tool) {

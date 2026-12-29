@@ -489,3 +489,16 @@ export function exportsOf<T extends { type: string; createdAt: string }>(jobs: r
 export function cannotPlay(err: unknown) {
   return typeof err === 'object' && err !== null && (err as { name?: unknown }).name === 'NotSupportedError';
 }
+
+/**
+ * Whether an export whose Stop was refused is still encoding. Stop can cross the export's end: the
+ * engine refuses it once the file is being saved or the export has ended, and the list may hear of
+ * that end a moment after the refusal. So this waits up to `patience` ms for `status` (the export's
+ * status in the list, undefined once it is gone) to leave 'converting'. Only a refusal for an export
+ * still encoding after that is news.
+ */
+export async function stillEncoding(status: () => string | undefined, patience = 1500, step = 100) {
+  for (let waited = 0; waited < patience && status() === 'converting'; waited += step)
+    await new Promise((resolve) => setTimeout(resolve, step));
+  return status() === 'converting';
+}

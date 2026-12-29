@@ -257,7 +257,8 @@ svg {
 .engine[data-state='pairing'] i {
   background: var(--amber);
 }
-.engine[data-state='offline'] i {
+.engine[data-state='offline'] i,
+.engine[data-state='unproven'] i {
   background: var(--coral);
 }
 .pulse {
@@ -585,7 +586,7 @@ main {
 }
 
 /* ── FLUX is away: one notice with the next try and a way to try now. The same notice carries a
-   link FLUX refused, in the engine's own words. ── */
+   link FLUX refused, in the engine's own words, and an engine that did not prove itself. ── */
 .notice {
   margin: 0 0 18px;
   padding: 13px 14px 14px;

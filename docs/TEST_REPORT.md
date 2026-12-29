@@ -1,6 +1,18 @@
 # Test report
 
-Latest full run: 2026-12-25, branch `feat/kelex-next`, on the release candidate: `4fe300e` with the engine's development-dependency update (`npm audit fix`), which the commit carrying this report adds. It follows the merges of the consolidation of Direction D, network privacy, the Media Studio refinement, the visual refinement and FLUX Command.
+## Final review verification (2026-12-29)
+
+- The final isolated `npm test` run passed all 335 tests in 72 seconds, with zero failures or skips. Coverage includes legacy queue and settings fixtures, credential and layout migrations, routing, durable state, engine locking and process cleanup.
+- The Apple Silicon production app built with a scratch identifier. It launched in the background, reported scratch-only data folders and returned 401 for unauthenticated queue access. Quitting stopped the engine and the scratch WebKit and cache data were removed.
+- Backend TypeScript and frontend TypeScript, Oxlint and the production Vite bundle passed. The version check found 3.0.0 in all 13 locations.
+- Rust formatting, Clippy and 30 tests passed on Apple silicon with and without the Keychain build feature. The vault tests use a stand-in. The updater tests use localhost fixtures for signed packages, route changes and explicit proxy requests.
+- All 29 extension handoff tests passed. A fresh headless Chrome profile paired with an isolated engine and downloaded a local fixture with matching bytes. See [extension verification](verification/EXTENSION.md#release-verification-2026-12-29).
+- npm advisory checks returned zero advisories for the backend, frontend and desktop lockfiles. The release assembly fixture verified the checksums and rejected a mismatched source revision.
+- The first integrated macOS run had one test assertion expecting the old inherited Tor environment variable. The regression now requires removal of both FLUX and KELEX proxy login variables. The pre-resume GitHub CI run failed because the watchdog inherited the engine token. The watchdog now uses the same sanitized environment as the tools it runs.
+
+## Earlier release candidate (2026-12-25)
+
+Full run: 2026-12-25, branch `feat/kelex-next`, on the release candidate: `4fe300e` with the engine's development-dependency update (`npm audit fix`), which the commit carrying this report adds. It follows the merges of the consolidation of Direction D, network privacy, the Media Studio refinement, the visual refinement and FLUX Command.
 
 **Environment:** macOS 26.5.2 on Apple M1 Max · Node 22.23.1 · aria2 1.37.0 · yt-dlp 2026.07.04 · FFmpeg 9.0.1 · Rust 1.95.0 · Chrome 159 (headless, for interface measurements).
 

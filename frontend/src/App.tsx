@@ -44,7 +44,7 @@ import { AddDownload, Integration, RemoveTransfers, TorrentLimits } from './Dial
 import { SettingsPage } from './SettingsPage';
 import type { SettingsSection } from './settingsModel';
 import { TransferMenu, type MenuAction } from './TransferMenu';
-import { actionIcons, jobActions, jobChoices, platform } from './transferActions';
+import { actionIcons, jobChoices, platform } from './transferActions';
 import { actionLabel, type Choice } from './actionModel';
 import ActivityCards from './Activity';
 import QueueTable, { SortButton } from './QueueTable';
@@ -56,6 +56,7 @@ import {
   isActive,
   kind,
   labels,
+  matchesStatus,
   matchesView,
   networkReading,
   size,
@@ -72,6 +73,7 @@ import { densities, densityOf } from './layout-model';
 import { LayoutDialog } from './LayoutDialog';
 import { useTheme } from './theme';
 import { AboutDialog } from './About';
+import { useUpdates } from './useUpdates';
 import { PairingPrompt } from './Pairing';
 import { FluxMark, FluxWordmark } from './brand';
 import { QueueRow, type RowEvents } from './QueueRow';
@@ -81,6 +83,7 @@ import { CommandPalette } from './CommandPalette';
 import { buildCommands, queueActions, type CommandContext } from './commands';
 import { useNativeMenu } from './nativeMenu';
 import { droppedLinks, isTorrentFile, offersCapture } from './capture';
+import { cachedKind, currentTransfer, openMenuFor, queueCounts } from './queueModel';
 import './App.css';
 // Stylesheets in cascade order: the workspace, then its regions, then the pages and dialogs.
 import './Sidebar.css';
@@ -100,6 +103,8 @@ import { PulseStrip } from './Pulse';
 const MediaStudio = lazy(() => import('./MediaStudio').then((m) => ({ default: m.MediaStudio })));
 
 const mac = /Mac|iPhone|iPad/.test(navigator.platform);
+// File types, worked out once per transfer object (queueModel.ts).
+const kindOf = cachedKind(kind);
 
 function App() {
   const [workspace,setWorkspace]=useState<'Downloads'|'Media Studio'|'Settings'>('Downloads');
@@ -167,6 +172,7 @@ function App() {
   const closeMenu = useCallback(() => setMenu(null), []);
   const { jobs, sys, tor, config, setConfig, connection, legacyVersion, canImport, canInspect } =
     useEngine((id) => setDetail((previous) => previous || id));
+  const updates = useUpdates(config !== null && demo === null);
   const [view, setView] = useState('All transfers');
   const [query, setQuery] = useState('');
   const [status, setStatus] = useState('any');
@@ -226,20 +232,24 @@ function App() {
       if (keyboard) document.getElementById('transfer-inspector')?.focus({ preventScroll: true });
     });
   }
-  function closePane() {
-    change({ paneOpen: false });
-    // Back to the row that was open, so keyboard users keep their place in the list.
-    const id = detailJob?.id;
+  /** Focuses a transfer's row once the list has drawn, so keyboard users keep their place. */
+  function focusRow(id: string | undefined, first?: () => HTMLElement | null | undefined) {
     requestAnimationFrame(() => {
       const cell = id
         ? document.querySelector<HTMLButtonElement>('[data-job="' + CSS.escape(id) + '"] .file-cell')
         : null;
       // If that row is folded or scrolled out of the rendered window, the list's tab stop takes focus.
       (
+        first?.() ??
         cell ??
         document.querySelector<HTMLElement>('main.downloads [role="row"] .file-cell[tabindex="0"]')
       )?.focus({ preventScroll: true });
     });
+  }
+  function closePane() {
+    change({ paneOpen: false });
+    // Back to the row that was open.
+    focusRow(detailJob?.id);
   }
   function notify(message: string) {
     setSnack(message);
@@ -388,19 +398,19 @@ function App() {
     }
   }
 
-  const items = useMemo(
-    () =>
-      jobs
-        .filter(
-          (j) =>
-            matchesView(j, view) &&
-            (fileType === 'all' || kind(j) === fileType) &&
-            (status === 'any' || j.status === status) &&
-            (j.filename + ' ' + j.url).toLowerCase().includes(query.toLowerCase()),
-        )
-        .sort((flowMode ? byGroup : (order: (a: Job, b: Job) => number) => order)(comparator<Job>(sort))),
-    [jobs, view, fileType, status, query, sort, flowMode],
-  );
+  const items = useMemo(() => {
+    // Without a search, no text is built for each transfer.
+    const q = query.toLowerCase();
+    return jobs
+      .filter(
+        (j) =>
+          matchesView(j, view) &&
+          (fileType === 'all' || kindOf(j) === fileType) &&
+          matchesStatus(j, status) &&
+          (!q || (j.filename + ' ' + j.url).toLowerCase().includes(q)),
+      )
+      .sort((flowMode ? byGroup : (order: (a: Job, b: Job) => number) => order)(comparator<Job>(sort)));
+  }, [jobs, view, fileType, status, query, sort, flowMode]);
   // With nothing picked, the inspector shows the first active transfer, and then stays
   // on it when it finishes instead of jumping to whichever transfer is active next.
   const [followed, setFollowed] = useState('');
@@ -457,6 +467,13 @@ function App() {
   );
   const selection = useQueueSelection(items, jobs);
   const { selected } = selection;
+  // What the menu bar, ⌘O and FLUX Command act on (queueModel.ts).
+  const current = currentTransfer({
+    selected: selection.selecting ? selected : null,
+    shown: detailJob,
+    picked: detail,
+    inspecting,
+  });
   const removable = selected.filter((j) => j.status !== 'converting');
   const actionLabels = {
     pause: 'paused',
@@ -578,8 +595,13 @@ function App() {
   }
   /** The selection a transfer belongs to: every selected transfer when it is one of several. */
   const choiceTargets = (job: Job) => (selection.ids?.has(job.id) && selected.length > 1 ? selected : [job]);
-  const menuJob = jobs.find((j) => j.id === menu?.id);
-  const menuActions: MenuAction[] = (menuJob ? jobChoices(menuJob, choiceTargets(menuJob), batchBusy) : []).map(
+  // A transfer removed while its menu is open takes the menu with it.
+  const shownMenu = openMenuFor(menu, jobs);
+  if (menu && !shownMenu) setMenu(null);
+  const menuJob = shownMenu ? jobs.find((j) => j.id === shownMenu.id) : undefined;
+  /** A request for this transfer, or a bulk action, is still running: its state actions wait. */
+  const busyWith = (job: Job) => pending.has(job.id) || batchBusy;
+  const menuActions: MenuAction[] = (menuJob ? jobChoices(menuJob, choiceTargets(menuJob), busyWith(menuJob)) : []).map(
     (choice, i, all) => ({
       label: choice.label,
       icon: choice.id in actionIcons ? actionIcons[choice.id as keyof typeof actionIcons] : undefined,
@@ -592,7 +614,7 @@ function App() {
     }),
   );
   const queueShortcut = useEffectEvent((event: KeyboardEvent) => {
-    if (!downloadsShown || menu || event.defaultPrevented || document.querySelector('dialog[open]')) return;
+    if (!downloadsShown || shownMenu || event.defaultPrevented || document.querySelector('dialog[open]')) return;
     if (filters && event.key === 'Escape') return;
     if (
       inspecting &&
@@ -661,13 +683,16 @@ function App() {
       // ⌘O opens the focused row's file, or the current transfer's.
       const id =
         event.target instanceof Element ? event.target.closest<HTMLElement>('[data-job]')?.dataset.job : undefined;
-      const job = jobs.find((j) => j.id === id) ?? detailJob;
+      const job = jobs.find((j) => j.id === id) ?? current;
       if (!job) return;
       event.preventDefault();
       openJob(job);
     } else if (event.key === 'Escape' && selection.selecting) {
+      const id = event.target instanceof Element ? event.target.closest<HTMLElement>('[data-job]')?.dataset.job : undefined;
       selection.setSelecting(false);
-      selectButton.current?.focus({ preventScroll: true });
+      // Back to Table's Select button, which returns once selecting ends; Flow has none, so back to
+      // the current row.
+      focusRow(id ?? detailJob?.id, () => selectButton.current);
     } else if ((event.key === 'Delete' || event.key === 'Backspace') && removable.length) {
       event.preventDefault();
       setDeletion(removable);
@@ -699,26 +724,23 @@ function App() {
   const online = connection === 'Online';
   const announce = useAnnouncements(jobs, connection);
   const torLabel = !online || tor === null ? 'unknown' : tor ? 'reachable' : 'offline';
-  const torRequests = jobs.filter(
-    (job) =>
-      job.status === 'downloading' && job.useTor && (job.type === 'http' || job.type === 'youtube'),
-  ).length;
+  // Every count in one pass over the queue, again only when the queue or the file type changes.
+  const counts = useMemo(() => queueCounts(jobs, fileType, kindOf), [jobs, fileType]);
+  const { torRequests, types: typeCounts } = counts;
+  const viewCounts = counts.views;
   const disk = online ? sys?.disk : null;
   const filtered = Boolean(query || status !== 'any' || fileType !== 'all');
   const fullQueue = view === 'All transfers' && !filtered;
-  const visibleActions = (['pause', 'resume', 'retry'] as const).map((verb) => ({
-    verb,
-    targets: items.filter((j) => transferAction(j) === verb),
-  }));
+  const visibleActions = useMemo(() => {
+    const targets = { pause: [] as Job[], resume: [] as Job[], retry: [] as Job[] };
+    for (const job of items) {
+      const verb = transferAction(job);
+      if (verb) targets[verb].push(job);
+    }
+    return (['pause', 'resume', 'retry'] as const).map((verb) => ({ verb, targets: targets[verb] }));
+  }, [items]);
 
-  const net = networkReading(jobs);
-  // Tab counts follow the file-type filter so they always add up to what the list can show.
-  const typed = fileType === 'all' ? jobs : jobs.filter((j) => kind(j) === fileType);
-  const viewCounts = Object.fromEntries(
-    navigation.map((name) => [name, typed.filter((j) => matchesView(j, name)).length]),
-  );
-  const typeCounts = new Map<string, number>();
-  for (const job of jobs) typeCounts.set(kind(job), (typeCounts.get(kind(job)) || 0) + 1);
+  const net = useMemo(() => networkReading(jobs), [jobs]);
   function pick(job: Job, event: React.MouseEvent) {
     // Native list behaviour: ⌘/Ctrl-click toggles, Shift-click extends from the current row.
     const toggle = event.metaKey || event.ctrlKey;
@@ -803,24 +825,17 @@ function App() {
   /** What FLUX Command and the menu bar act through: the same functions as the toolbar. */
   function commandContext(): CommandContext {
     // FLUX Command's Selection: the selected transfers, else the one picked or shown in the inspector.
-    const chosen = selection.selecting && selected.length ? selected : null;
-    const current = chosen
-      ? (chosen.find((j) => j.id === detailJob?.id) ?? chosen[0])
-      : detail || inspecting
-        ? detailJob
-        : undefined;
     return {
       jobs,
       workspace,
       theme,
       layout,
       views: navigation,
-      viewCounts: Object.fromEntries(
-        navigation.map((name) => [name, jobs.filter((j) => matchesView(j, name)).length]),
-      ),
+      viewCounts: counts.allViews,
       desktop: isTauri,
       current,
       targets: current ? choiceTargets(current) : [],
+      busy: !!current && busyWith(current),
       sidebar: sideMode,
       settings: { section: settingsSection, setSection: setSettingsSection, config, setConfig, tor, theme, setTheme, layout, change, open: setModal },
       newDownload: () => setModal('add'),
@@ -873,7 +888,9 @@ function App() {
   useNativeMenu(
     () => {
       const actions = queueActions(jobs);
-      const current = downloadsShown && isTauri && detailJob?.status === 'completed' ? detailJob : undefined;
+      // Open and Show in Finder: on when the row menu would offer them for the current transfer.
+      const choices = downloadsShown && current ? jobChoices(current, choiceTargets(current)) : [];
+      const offers = (id: 'open' | 'reveal') => choices.some((choice) => choice.id === id && choice.enabled);
       return {
         blocked: Boolean(modal || palette || deletion || limitJob),
         workspace,
@@ -887,8 +904,8 @@ function App() {
         resumable: actions.resumable,
         failed: actions.failed.length,
         // The same rules as the row menu and the inspector (actionModel.ts).
-        open: !!current && jobActions(current).includes('open'),
-        reveal: !!current && jobActions(current).includes('reveal'),
+        open: offers('open'),
+        reveal: offers('reveal'),
       };
     },
     (id) => {
@@ -905,9 +922,9 @@ function App() {
       }
       if (document.querySelector('dialog[open]')) return;
       if (id === 'command') setPalette(true);
-      else if (id === 'open' && detailJob) openJob(detailJob);
-      else if (id === 'reveal' && detailJob?.outputPath)
-        void reveal(detailJob.outputPath).catch((err) => notify(String(err)));
+      else if (id === 'open' && current) openJob(current);
+      else if (id === 'reveal' && current?.outputPath)
+        void reveal(current.outputPath).catch((err) => notify(String(err)));
       else buildCommands(commandContext()).find((command) => command.id === id)?.run?.();
     },
   );
@@ -1438,6 +1455,7 @@ function App() {
               reset: () => change({ paneHeight: 0 }),
             }}
             close={closePane}
+            pending={busyWith(detailJob)}
             act={(verb) => void action(detailJob.id, verb)}
             remove={() => setDeletion([detailJob])}
             studio={(job) => openStudio(job)}
@@ -1516,7 +1534,7 @@ function App() {
       )}
       {limitJob && <TorrentLimits job={limitJob} close={() => setLimitJob(null)} notify={notify} />}
       {modal === 'extension' && <Integration close={() => setModal(null)} notify={notify} />}
-      {modal === 'about' && <AboutDialog close={() => setModal(null)} />}
+      {modal === 'about' && <AboutDialog close={() => setModal(null)} updates={updates} />}
       {palette && (
         <CommandPalette ctx={commandContext()} close={() => setPalette(false)} />
       )}

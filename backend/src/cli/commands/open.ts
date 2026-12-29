@@ -3,6 +3,7 @@ import chalk from 'chalk';
 import { api } from '../client.js';
 import { link } from '../styles.js';
 import type { Download } from '../types.js';
+import { toolEnv } from '../../utils/children.js';
 
 function getOpenCommand(): string {
   switch (process.platform) {
@@ -22,7 +23,7 @@ export async function openDownload(id: string): Promise<void> {
   }
 
   console.log(`Opening ${link(target, `file://${target}`)}...`);
-  spawn(getOpenCommand(), [target], { detached: true, stdio: 'ignore' }).unref();
+  spawn(getOpenCommand(), [target], { env: toolEnv(), detached: true, stdio: 'ignore' }).unref();
 }
 
 export async function openDownloadDir(id?: string): Promise<void> {
@@ -44,6 +45,6 @@ export async function openDownloadDir(id?: string): Promise<void> {
   }
 
   console.log(`Opening ${link(target, `file://${target}`)}...`);
-  const child = spawn(getOpenCommand(), [target], { detached: true, stdio: 'ignore' });
+  const child = spawn(getOpenCommand(), [target], { env: toolEnv(), detached: true, stdio: 'ignore' });
   child.unref();
 }

@@ -2,12 +2,13 @@
 import { Fragment, memo, type MouseEvent as ReactMouseEvent, type ReactNode } from 'react';
 import { ArrowUp, MoreHorizontal, RotateCw } from 'lucide-react';
 import { isTauri } from './api';
-import { diagnosis, host, isActive, isWaiting, remaining, size, speed, statusLabel, waitingDetail, waitingNote, type Job } from './downloads';
+import { diagnosis, host, isActive, isStoppedExport, isWaiting, remaining, size, speed, statusLabel, waitingDetail, waitingNote, type Job } from './downloads';
 import { useNow } from './useNow';
 import { count } from './diagnosis';
 import FilePreview, { FileIcon } from './FilePreview';
 import type { Column } from './layout';
 import { transferAction } from './queueSelection';
+import { progressFill, glideWhenVisible } from './progressGlide';
 import { actionEnabled, actionLabel, actionTitle, type ActionId } from './actionModel';
 import { actionIcons, jobRowActions, platform } from './transferActions';
 
@@ -104,6 +105,8 @@ export const QueueRow = memo(function QueueRow({
   const tab = tabbable ? 0 : -1;
   const pct = Math.min(100, Math.max(0, job.progress || 0));
   const verb = transferAction(job);
+  const displayedStatus = isStoppedExport(job) ? 'stopped' : job.status;
+  const failed = displayedStatus === 'error';
   // A transfer waiting for its network counts down to its next try.
   const now = useNow(isWaiting(job));
   const note = rowNote(job, now);
@@ -147,7 +150,7 @@ export const QueueRow = memo(function QueueRow({
               </strong>
               {!stacked && note && (
                 <small
-                  className={job.status === 'error' ? 'note-error' : undefined}
+                  className={failed ? 'note-error' : undefined}
                   title={job.error ? diagnosis(job.error) : note}
                 >
                   {note}
@@ -155,7 +158,7 @@ export const QueueRow = memo(function QueueRow({
               )}
             </span>
             {stacked && (
-              <small className={'file-sub' + (job.status === 'error' ? ' note-error' : '')} title={job.error ? diagnosis(job.error) : undefined}>
+              <small className={'file-sub' + (failed ? ' note-error' : '')} title={job.error ? diagnosis(job.error) : undefined}>
                 {rowSubline(job, now)}
               </small>
             )}
@@ -182,7 +185,8 @@ export const QueueRow = memo(function QueueRow({
     status: (
       <span
         role="gridcell"
-        className={'status ' + job.status + (isWaiting(job) ? ' waiting' : '')}
+        // A stopped export has the neutral dot, as in Media Studio's list.
+        className={'status ' + displayedStatus + (isWaiting(job) ? ' waiting' : '')}
         title={isWaiting(job) ? waitingDetail(job) : job.error ? diagnosis(job.error) : job.eta}
       >
         <i aria-hidden="true" />
@@ -227,9 +231,9 @@ export const QueueRow = memo(function QueueRow({
         )}
       </div>
     ) : (
-      <div role="gridcell" className={'progress ' + job.status} title={pct.toFixed(1) + '%'}>
-        <div className="bar" aria-hidden="true">
-          <i style={{ width: pct + '%' }} />
+      <div role="gridcell" className={'progress ' + displayedStatus} title={pct.toFixed(1) + '%'}>
+        <div className="bar" aria-hidden="true" ref={glideWhenVisible}>
+          <i style={progressFill(pct)} />
         </div>
         <span>{Math.round(pct)}%</span>
       </div>

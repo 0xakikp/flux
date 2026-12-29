@@ -32,13 +32,24 @@ pub struct Pending(Mutex<Option<Update>>);
 
 /// Whether this build carries the key that update packages must be signed with.
 pub fn configured(config: &tauri::Config) -> bool {
-    config
-        .plugins
-        .0
-        .get("updater")
-        .and_then(|updater| updater.get("pubkey"))
-        .and_then(|key| key.as_str())
-        .is_some_and(|key| !key.trim().is_empty())
+    config.plugins.0.get("updater").is_some_and(|updater| {
+        updater
+            .get("pubkey")
+            .and_then(|key| key.as_str())
+            .is_some_and(|key| !key.trim().is_empty())
+            && updater
+                .get("requireSignedVersion")
+                .and_then(|flag| flag.as_bool())
+                == Some(true)
+            && [
+                "allowDowngrades",
+                "dangerousInsecureTransportProtocol",
+                "dangerousAcceptInvalidCerts",
+                "dangerousAcceptInvalidHostnames",
+            ]
+            .iter()
+            .all(|flag| updater.get(flag).is_none())
+    })
 }
 
 #[derive(Debug, Serialize, PartialEq)]
@@ -54,17 +65,25 @@ pub struct Found {
 /// schemes; anything else is refused rather than ignored, so a check never goes out directly by
 /// mistake.
 pub fn route(proxy: Option<&str>) -> Result<Option<Url>, String> {
-    let Some(proxy) = proxy.map(str::trim).filter(|p| !p.is_empty()) else {
+    let Some(proxy) = proxy else {
         return Ok(None);
     };
-    let url = Url::parse(proxy).map_err(|_| "The Tor proxy address is not valid.".to_string())?;
-    match url.scheme() {
-        "socks5h" | "socks5" | "http" | "https" => Ok(Some(url)),
-        _ => Err(format!(
-            "FLUX cannot check for updates through a {} proxy.",
-            url.scheme()
-        )),
+    let url =
+        Url::parse(proxy.trim()).map_err(|_| "The Tor proxy address is not valid.".to_string())?;
+    if !matches!(url.scheme(), "socks5h" | "http" | "https")
+        || !url.has_host()
+        || !url.username().is_empty()
+        || url.password().is_some()
+        || !matches!(url.path(), "" | "/")
+        || url.query().is_some()
+        || url.fragment().is_some()
+    {
+        return Err(
+            "FLUX requires a Tor proxy address that resolves names remotely and carries no login."
+                .into(),
+        );
     }
+    Ok(Some(url))
 }
 
 /// Words for a failed check or install. The plugin's own errors name the cause; a signature
@@ -116,8 +135,10 @@ pub async fn check<R: Runtime>(
     if !configured(app.config()) {
         return Err("This build of FLUX does not take updates.".into());
     }
+    *pending.0.lock().unwrap() = None;
     let proxy = route(proxy)?;
     let through_tor = proxy.is_some();
+    let https_only = endpoint.is_none();
     let endpoint = match endpoint {
         Some(url) => url,
         None => Url::parse(ENDPOINT).expect("the update endpoint is a valid URL"),
@@ -126,7 +147,8 @@ pub async fn check<R: Runtime>(
         .updater_builder()
         .endpoints(vec![endpoint])
         .map_err(|err| explain(err, through_tor))?
-        .timeout(Duration::from_secs(60));
+        .timeout(Duration::from_secs(60))
+        .configure_client(move |client| client.https_only(https_only));
     if let Some(proxy) = proxy {
         // The download that follows uses the same proxy (Update carries it).
         builder = builder.proxy(proxy);
@@ -149,10 +171,18 @@ pub async fn check<R: Runtime>(
 
 /// Downloads the update the last check found and returns it only once its signature checks out
 /// (download() verifies; verify() is the same check, made explicit here).
-pub async fn fetch_verified(pending: &Pending) -> Result<(Update, Vec<u8>), String> {
+pub async fn fetch_verified(
+    pending: &Pending,
+    version: &str,
+    proxy: Option<&str>,
+) -> Result<(Update, Vec<u8>), String> {
+    let proxy = route(proxy)?;
     let Some(update) = pending.0.lock().unwrap().take() else {
         return Err("Check for updates first.".into());
     };
+    if update.version != version || update.proxy != proxy {
+        return Err("The update or network route changed. Check for updates again.".into());
+    }
     let through_tor = update.proxy.is_some();
     let bytes = update
         .download(|_, _| {}, || {})
@@ -164,14 +194,8 @@ pub async fn fetch_verified(pending: &Pending) -> Result<(Update, Vec<u8>), Stri
     Ok((update, bytes))
 }
 
-/// Installs a verified update. `stop_engine` runs first, so nothing is replaced while the engine
-/// runs from the old copy; on Windows the installer then exits FLUX, on macOS and Linux the
-/// caller restarts it. A package that failed its check never gets here, so the engine keeps
-/// running.
-pub async fn install(pending: &Pending, stop_engine: impl FnOnce()) -> Result<(), String> {
-    let (update, bytes) = fetch_verified(pending).await?;
-    stop_engine();
-    // install() checks the signature once more before it replaces anything.
+/// Installs a package that was downloaded and verified before the engine was stopped.
+pub fn install(update: Update, bytes: Vec<u8>) -> Result<(), String> {
     update.install(bytes).map_err(|err| explain(err, false))
 }
 
@@ -196,12 +220,7 @@ mod tests {
         let mut context = mock_context(noop_assets());
         context.config_mut().plugins.0.insert(
             "updater".into(),
-            serde_json::json!({
-                "pubkey": pubkey,
-                "requireSignedVersion": true,
-                // Only for the loopback server below.
-                "dangerousInsecureTransportProtocol": true
-            }),
+            serde_json::json!({ "pubkey": pubkey, "requireSignedVersion": true }),
         );
         mock_builder()
             .plugin(tauri_plugin_updater::Builder::new().build())
@@ -211,8 +230,20 @@ mod tests {
 
     /// Serves a manifest announcing `version` with `signature`, and `body` as the package.
     fn serve(version: &str, signature: &str, body: &'static [u8]) -> (Url, Arc<AtomicBool>) {
+        let (_, endpoint, fetched) = serve_fixture(version, signature, body, None);
+        (endpoint, fetched)
+    }
+
+    fn serve_fixture(
+        version: &str,
+        signature: &str,
+        body: &'static [u8],
+        origin: Option<&str>,
+    ) -> (String, Url, Arc<AtomicBool>) {
         let listener = TcpListener::bind("127.0.0.1:0").unwrap();
         let base = format!("http://{}", listener.local_addr().unwrap());
+        let origin = origin.unwrap_or(&base);
+        let endpoint = Url::parse(&format!("{origin}/latest.json")).unwrap();
         let platforms: serde_json::Map<_, _> = [
             "darwin-aarch64",
             "darwin-x86_64",
@@ -223,7 +254,7 @@ mod tests {
         .map(|target| {
             (
                 target.to_string(),
-                serde_json::json!({ "signature": signature, "url": format!("{base}/package.tar.gz") }),
+                serde_json::json!({ "signature": signature, "url": format!("{origin}/package.tar.gz") }),
             )
         })
         .collect();
@@ -260,7 +291,7 @@ mod tests {
                 let _ = stream.write_all(&content);
             }
         });
-        (Url::parse(&format!("{base}/latest.json")).unwrap(), fetched)
+        (base, endpoint, fetched)
     }
 
     fn found(app: &tauri::App<MockRuntime>, pending: &Pending, endpoint: Url) -> Option<Found> {
@@ -280,7 +311,7 @@ mod tests {
         assert!(!configured(&config));
         config.plugins.0.insert(
             "updater".into(),
-            serde_json::json!({ "pubkey": TEST_PUBKEY }),
+            serde_json::json!({ "pubkey": TEST_PUBKEY, "requireSignedVersion": true }),
         );
         assert!(configured(&config));
     }
@@ -288,7 +319,8 @@ mod tests {
     #[test]
     fn a_check_uses_only_proxy_routes() {
         assert_eq!(route(None).unwrap(), None);
-        assert_eq!(route(Some("  ")).unwrap(), None);
+        assert!(route(Some("  ")).is_err());
+        assert!(route(Some("socks5://127.0.0.1:9050")).is_err());
         assert_eq!(
             route(Some("socks5h://127.0.0.1:9050"))
                 .unwrap()
@@ -307,7 +339,8 @@ mod tests {
         let (endpoint, _) = serve("9.9.9", SIGNED_9_9_9, PACKAGE);
         let update = found(&app, &pending, endpoint).expect("an update");
         assert_eq!(update.version, "9.9.9");
-        let (_, bytes) = tauri::async_runtime::block_on(fetch_verified(&pending)).unwrap();
+        let (_, bytes) =
+            tauri::async_runtime::block_on(fetch_verified(&pending, "9.9.9", None)).unwrap();
         assert_eq!(bytes, PACKAGE);
     }
 
@@ -322,7 +355,7 @@ mod tests {
             serve("9.9.9", SIGNED_9_9_9, Box::leak(altered.into_boxed_slice()));
         found(&app, &pending, endpoint).expect("an update");
         // fetch_verified is what install() runs before it stops the engine; tests never install.
-        let result = tauri::async_runtime::block_on(fetch_verified(&pending));
+        let result = tauri::async_runtime::block_on(fetch_verified(&pending, "9.9.9", None));
         assert!(fetched.load(Ordering::SeqCst), "the package was downloaded");
         assert!(result.err().unwrap().contains("signature does not match"));
     }
@@ -334,7 +367,7 @@ mod tests {
         // A genuine signature, but for 1.0.0, announced as 9.9.9: a downgrade.
         let (endpoint, _) = serve("9.9.9", SIGNED_1_0_0, PACKAGE);
         found(&app, &pending, endpoint).expect("an update");
-        let result = tauri::async_runtime::block_on(fetch_verified(&pending));
+        let result = tauri::async_runtime::block_on(fetch_verified(&pending, "9.9.9", None));
         assert!(result.err().unwrap().contains("different version"));
     }
 
@@ -346,8 +379,46 @@ mod tests {
         let pending = Pending::default();
         let (endpoint, _) = serve("9.9.9", SIGNED_9_9_9, PACKAGE);
         found(&app, &pending, endpoint).expect("an update");
-        let result = tauri::async_runtime::block_on(fetch_verified(&pending));
+        let result = tauri::async_runtime::block_on(fetch_verified(&pending, "9.9.9", None));
         assert!(result.err().unwrap().contains("signature does not match"));
+    }
+
+    #[test]
+    fn manifest_and_package_both_use_the_selected_proxy() {
+        let app = app(TEST_PUBKEY);
+        let pending = Pending::default();
+        let (proxy, endpoint, fetched) = serve_fixture(
+            "9.9.9",
+            SIGNED_9_9_9,
+            PACKAGE,
+            Some("http://flux-updates.invalid"),
+        );
+        tauri::async_runtime::block_on(async {
+            let update = check(app.handle(), &pending, Some(&proxy), Some(endpoint))
+                .await
+                .unwrap()
+                .unwrap();
+            let (_, bytes) = fetch_verified(&pending, &update.version, Some(&proxy))
+                .await
+                .unwrap();
+            assert_eq!(bytes, PACKAGE);
+        });
+        assert!(fetched.load(Ordering::SeqCst));
+    }
+
+    #[test]
+    fn a_route_change_requires_a_new_check_before_fetching_the_package() {
+        let app = app(TEST_PUBKEY);
+        let pending = Pending::default();
+        let (endpoint, fetched) = serve("9.9.9", SIGNED_9_9_9, PACKAGE);
+        found(&app, &pending, endpoint).expect("an update");
+        let result = tauri::async_runtime::block_on(fetch_verified(
+            &pending,
+            "9.9.9",
+            Some("socks5h://127.0.0.1:9050"),
+        ));
+        assert!(result.err().unwrap().contains("network route changed"));
+        assert!(!fetched.load(Ordering::SeqCst));
     }
 
     #[test]

@@ -3,9 +3,10 @@ import { randomUUID } from 'node:crypto';
 import { logger } from '../utils/logger.js';
 import { downloadManager, RouteRefusal } from './download-manager.js';
 import { stateDir } from '../utils/brand.js';
-import { readJsonState, writeJsonDurably } from '../utils/durable.js';
+import { blockWrites, readJsonState, UnreadableStateError, writeJsonDurably } from '../utils/durable.js';
 import { loggableUrl, redactText } from '../utils/redact.js';
-import { FetchError, RouteError, routedFetch } from './routed-fetch.js';
+import { FetchError, RouteError, routedFetch, type FetchRoute } from './routed-fetch.js';
+import { DestinationRefused, feedPolicy, type DestinationPolicy } from '../utils/destinations.js';
 
 const STATE_DIR = stateDir();
 const RSS_FILE = join(STATE_DIR, 'rss.json');
@@ -123,6 +124,7 @@ class RssManager {
   private seen: Map<string, Set<string>> = new Map();
   private invalidRuleWarned: Set<string> = new Set();
   private dirty = false;
+  private refusedSave = false;
   private checking = false;
   /** Why each feed's last check failed or left matches out, kept in memory for the API. */
   private problems = new Map<string, string>();
@@ -167,7 +169,8 @@ class RssManager {
       logger.info({ feeds: this.feeds.size, rules: this.rules.size }, 'Loaded RSS state');
     } catch (err: any) {
       if (err.code !== 'ENOENT') {
-        logger.error({ err }, 'Failed to load RSS state');
+        blockWrites(RSS_FILE, err.code ?? 'it could not be loaded');
+        logger.error({ err }, 'Failed to load RSS state; FLUX will not overwrite rss.json');
       }
     }
   }
@@ -194,7 +197,10 @@ class RssManager {
       };
       await writeJsonDurably(RSS_FILE, data);
     } catch (err) {
-      logger.error({ err }, 'Failed to save RSS state');
+      if (err instanceof UnreadableStateError) {
+        if (!this.refusedSave) logger.error({ file: err.file }, err.message);
+        this.refusedSave = true;
+      } else logger.error({ err }, 'Failed to save RSS state');
     }
   }
 
@@ -323,14 +329,16 @@ class RssManager {
    * time and redirect limit on every route. Throws RouteError if the route cannot be used: the
    * feed is then not fetched at all, never fetched directly instead.
    */
-  private async fetchFeed(feed: RssFeed): Promise<string> {
+  private async fetchFeed(feed: RssFeed, route: FetchRoute | undefined, destinations: DestinationPolicy): Promise<string> {
     const res = await routedFetch(feed.url, {
-      route: downloadManager.lookupRoute(feed.useTor, "this feed's Tor choice"),
+      route,
       timeoutMs: FEED_TIMEOUT_MS,
       maxBytes: FEED_MAX_BYTES,
       maxRedirects: FEED_MAX_REDIRECTS,
       headers: { 'User-Agent': 'FLUX RSS/2.0' },
       what: 'The feed',
+      // The feed's address is the person's; where it redirects is not (utils/destinations.ts).
+      destinations,
     });
     if (res.status < 200 || res.status >= 300) throw new FetchError('The feed answered HTTP ' + res.status + '.');
     return res.body.toString('utf8');
@@ -359,11 +367,17 @@ class RssManager {
     const feed = this.feeds.get(feedId);
     if (!feed) return { fetched: false, matched: 0 };
     let xml: string;
+    // What the feed brings in (its redirects, its items and theirs) may reach the internet, the
+    // feed's own origin, and the local network only if the feed is on it (utils/destinations.ts).
+    // The feed's name is looked up here only when no route resolves it.
+    let policy: DestinationPolicy;
     try {
-      xml = await this.fetchFeed(feed);
+      const route = downloadManager.lookupRoute(feed.useTor, "this feed's Tor choice");
+      policy = await feedPolicy(feed.url, !route);
+      xml = await this.fetchFeed(feed, route, policy);
     } catch (err) {
       const error = redactText(err instanceof Error ? err.message : String(err));
-      const status = err instanceof RouteError ? 409 : 502;
+      const status = err instanceof RouteError ? 409 : err instanceof DestinationRefused ? 403 : 502;
       this.problems.set(feed.id, error);
       // A feed address can carry a passkey: logs get it without the query string.
       logger.warn({ feedId: feed.id, url: loggableUrl(feed.url), err: error }, 'Failed to fetch RSS feed');
@@ -377,6 +391,7 @@ class RssManager {
 
     let matched = 0;
     const refused: string[] = [];
+    const blocked: string[] = [];
     const items = parseItems(xml);
     for (const item of items) {
       if (seenSet.has(item.link)) continue;
@@ -390,6 +405,7 @@ class RssManager {
             type: item.link.startsWith('magnet:') ? 'magnet' : undefined,
             category: 'Torrents',
             useTor: feed.useTor,
+            automated: policy,
           });
           matched++;
           logger.info({ feedId: feed.id, title: item.title, link: loggableUrl(item.link) }, 'RSS auto-queued download');
@@ -399,6 +415,8 @@ class RssManager {
             refused.push(why);
             continue;
           }
+          // Never allowed for this feed: seen, so it is not tried again.
+          if (err instanceof DestinationRefused) blocked.push(why);
           logger.warn({ feedId: feed.id, link: loggableUrl(item.link), err: why }, 'RSS match could not be added');
         }
       } else if (matches) logger.info({ feedId: feed.id, link: loggableUrl(item.link) }, 'RSS match skipped: already queued');
@@ -410,12 +428,15 @@ class RssManager {
       }
     }
     this.save();
-    if (!refused.length) return { fetched: true, matched };
-    const error =
-      refused.length + (refused.length === 1 ? ' matching item was' : ' matching items were') + ' not added: ' + refused[0] +
-      ' To add them, set this feed to connect directly.';
+    if (!refused.length && !blocked.length) return { fetched: true, matched };
+    const notAdded = (list: string[]) => list.length + (list.length === 1 ? ' matching item was' : ' matching items were') + ' not added: ';
+    const error = [
+      ...(refused.length ? [notAdded(refused) + refused[0] + ' To add them, set this feed to connect directly.'] : []),
+      ...(blocked.length ? [notAdded(blocked) + blocked[0]] : []),
+    ].join(' ');
     this.problems.set(feed.id, error);
-    logger.warn({ feedId: feed.id, count: refused.length }, 'RSS matches not added: their route cannot be kept');
+    if (refused.length) logger.warn({ feedId: feed.id, count: refused.length }, 'RSS matches not added: their route cannot be kept');
+    if (blocked.length) logger.warn({ feedId: feed.id, count: blocked.length }, 'RSS matches not added: they lead to this Mac or the local network');
     return { fetched: true, matched, error, status: 409 };
   }
 }

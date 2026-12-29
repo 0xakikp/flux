@@ -1,5 +1,3 @@
-import { execFile } from 'node:child_process';
-import { promisify } from 'node:util';
 import { randomUUID } from 'node:crypto';
 import { createInterface } from 'node:readline';
 import { constants } from 'node:fs';
@@ -8,13 +6,14 @@ import { basename, extname, join } from 'node:path';
 import { z } from 'zod';
 import { resolveBinary } from '../utils/dependencies.js';
 import { downloadRoot } from '../utils/brand.js';
-import { spawnTool, stopTool } from '../utils/children.js';
+import { execTool, spawnTool, stopTool } from '../utils/children.js';
 import { redactText } from '../utils/redact.js';
 import { PeakReducer, waveformPoints, waveformRate } from '../utils/peaks.js';
 import { downloadManager } from './download-manager.js';
 import type { Download } from '../models/download.js';
 
-const exec = promisify(execFile);
+// Short tools in their own process groups, so none outlives a killed engine (utils/children.ts).
+const exec = execTool;
 const outputDir = join(downloadRoot(), 'converted');
 
 // What Media Studio says when something stands in the way, each with the next step to take. The
@@ -559,6 +558,11 @@ export async function startExport(
       });
       const bytes = (await stat(temp)).size;
       if (!bytes) throw new Error('The encoder produced an empty file. Export again, or choose another format.');
+      // A Stop that came as FFmpeg finished is still honoured: nothing is saved. From here on the
+      // file is being saved, so a Stop is refused (cancel finds no stopper) instead of being
+      // answered and then overtaken by the saved file.
+      if (controller.signal.aborted) throw new Error('Stopped before the file was saved.');
+      downloadManager.onCancel(job.id, undefined);
       const saved = await publish(temp, stem, options.outputFormat);
       taken = saved.taken;
       Object.assign(job, {

@@ -183,7 +183,8 @@ export function transferChoices<T>(
       group,
       label: actionLabel(id, platform, own),
       targets: [job],
-      enabled: actionEnabled(id, own),
+      // Pause, Resume and Retry wait while a request for this transfer or a bulk action runs.
+      enabled: actionEnabled(id, own, busy),
       shortcut: actionShortcut(id, platform),
       danger: id === 'remove' || undefined,
       ...extra,

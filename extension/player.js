@@ -11,17 +11,22 @@
   let reset;
   const videos = document.getElementsByTagName('video');
 
-  chrome.storage.local.get(['captureFileLinks', 'showPlayerButton']).then((s) => {
-    capture = !!s.captureFileLinks;
-    showPlayer = s.showPlayerButton !== false;
-  });
-  chrome.storage.onChanged.addListener((changes, area) => {
-    if (area !== 'local') return;
-    if (changes.captureFileLinks) capture = !!changes.captureFileLinks.newValue;
-    if (changes.showPlayerButton) {
-      showPlayer = changes.showPlayerButton.newValue !== false;
+  // The two settings come from the service worker, now and when they change: this script runs in
+  // the page's renderer, which may not read chrome.storage.local (the pairing token is there).
+  function follow(settings) {
+    if (!settings) return;
+    capture = !!settings.captureFileLinks;
+    const show = settings.showPlayerButton !== false;
+    if (show !== showPlayer) {
+      showPlayer = show;
       position();
     }
+  }
+  chrome.runtime.sendMessage({ action: 'captureSettings' }).then(follow, () => {
+    /* The service worker is starting; a change still arrives below. */
+  });
+  chrome.runtime.onMessage.addListener((message, sender) => {
+    if (sender.id === chrome.runtime.id && message?.action === 'captureSettings') follow(message.settings);
   });
 
   function mount() {
@@ -169,9 +174,12 @@
       const response = await chrome.runtime.sendMessage({
         action: 'fileClick',
         url: link.href,
-        filename: link.download || undefined,
+        // The browser ignores another origin's download name, and so does FLUX.
+        filename: (link.origin === location.origin && link.download) || undefined,
       });
-      if (!response?.success) throw new Error('Desktop unavailable');
+      // Added, or declined by FLUX in its own words (the service worker shows them): either way the
+      // browser does not download it. Only a FLUX that is not there hands the click back.
+      if (!response?.success && !response?.refused) throw new Error('Desktop unavailable');
     } catch {
       // Replay only this user-initiated link; a synthetic click cannot be captured again.
       fallback.hidden = true;

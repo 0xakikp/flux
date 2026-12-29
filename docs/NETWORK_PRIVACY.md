@@ -10,8 +10,9 @@ Code:
 - `backend/src/services/download-manager.ts`: the routing policy (`lookupRoute`, `lookupProxy`, `routeOf`, `torrentRoute`), state version 6.
 - `backend/src/services/credentials.ts`: proxy logins in the credential store.
 - `backend/src/services/rss.ts`, `torrent-search.ts`, `routes/youtube.ts`, `routes/downloads.ts`, `utils/dependencies.ts`: the routed callers.
+- `backend/src/utils/destinations.ts`: where a request FLUX makes on its own may connect (added 2026-12-25), enforced by `routed-fetch.ts` and the gate in `services/bandwidth.ts`.
 
-Tests: `network-routing.test.mjs`, `routed-fetch.test.mjs`, `credential-leaks.test.mjs`, `state-v6.test.mjs`, `privacy-units.test.mjs`, and the changed Tor-default case in `settings.test.mjs`.
+Tests: `network-routing.test.mjs`, `routed-fetch.test.mjs`, `credential-leaks.test.mjs`, `state-v6.test.mjs`, `privacy-units.test.mjs`, `feed-destinations.test.mjs`, and the changed Tor-default case in `settings.test.mjs`.
 
 ## The routing policy
 
@@ -34,7 +35,7 @@ FLUX has no global proxy setting: a proxy is chosen per download. `HTTP_PROXY`, 
 | Operation | Tool and protocol | With a route | Without one | Evidence |
 | --- | --- | --- | --- | --- |
 | RSS feed check, scheduled and manual | curl, HTTP(S) | Routed: `socks5h` (names resolved by Tor), 20 s (10 s before, too short for a new Tor circuit), 8 MB (no limit before), 5 redirects (20 before), http and https only. Refused when Tor is down (502, "Check that Tor is running"), when curl cannot use the proxy (409) or when curl is missing (409) | Direct, same limits | `network-routing.test.mjs` 1–5, `routed-fetch.test.mjs` |
-| Items a feed queues | as downloads | The feed's route | Direct | `network-routing.test.mjs` 1 |
+| Items a feed queues | as downloads, through the engine's loopback gate | The feed's route, behind the gate | Through the gate, which connects directly | `network-routing.test.mjs` 1, `feed-destinations.test.mjs` |
 | Torrent search (apibay.org) | curl, HTTPS | Routed: 20 s, 4 MB, 5 redirects. Refused as above | Direct | `network-routing.test.mjs` 2, 4 |
 | Source lookup in New download | curl `--head`; yt-dlp `--dump-single-json` through the gate | Routed; refused (409) if the extractor cannot use the proxy | Direct | `network-routing.test.mjs` 2 |
 | `/youtube/info`, `/youtube/search` | yt-dlp through the gate | Routed by the Tor default | Direct | code review |
@@ -51,6 +52,31 @@ FLUX has no global proxy setting: a proxy is chosen per download. `HTTP_PROXY`, 
 | Thumbnails, Media Studio, quarantine, archive extraction, `aria2c --show-files` | FFmpeg (`-protocol_whitelist file`), ffprobe, xattr, unzip, tar | Not applicable: local files only | — | code review |
 
 Names: Tor routes use `socks5h`, so curl, the gate and (through the gate) yt-dlp and FFmpeg send the name to Tor, which resolves it. `network-routing.test.mjs` uses names that exist only inside the stand-in for Tor (`feed.flux.test`), so a lookup on this machine would fail the test. A proxy given as `socks5://` (without `h`) resolves names locally, as that scheme means; FLUX does not change it.
+
+## Where FLUX connects on its own
+
+A link the person chose (New download, the CLI, a paired browser) goes where it says, redirects included: they chose it, and a NAS or a router's own page is a fair thing to download from. A request FLUX makes without a person choosing that exact address is an automated source: a feed check and its redirects, every item a feed adds and every connection that item makes, the torrent search, and the extractor update's GitHub requests. A feed or an item could otherwise send FLUX to a router, a printer or another service on this Mac, from inside the network, which a browser would block (F-14 in [`SECURITY_REVIEW.md`](SECURITY_REVIEW.md)).
+
+| Destination | Automated sources |
+| --- | --- |
+| This Mac (127.0.0.0/8, `::1`, `localhost`, `*.localhost`), link-local (169.254.0.0/16, fe80::/10, so the cloud metadata address too), unspecified (0.0.0.0/8, `::`), multicast and reserved (224.0.0.0/4, 240.0.0.0/4, ff00::/8) | Never, except the feed's own origin below |
+| The local network: RFC 1918 (10/8, 172.16/12, 192.168/16), CGNAT (100.64/10), ULA (fc00::/7) and site-local (fec0::/10) | Only for a feed that is itself on this Mac or the local network |
+| Anything else | Allowed |
+
+- **Every form counts.** IPv4-mapped IPv6 (`::ffff:127.0.0.1`), NAT64 (`64:ff9b::a00:1`), zone ids, and numeric IPv4 (`2130706433`, `0x7f.1`, `127.1`) are read as the address they name.
+- **The feed's own origin** (its scheme, host and port as the person entered them) stays allowed, so an indexer on this Mac (Jackett, Prowlarr) keeps working with its own item links. Another port, `localhost` for a feed entered as `127.0.0.1`, or another host on this Mac is refused.
+- **Names are checked by what they resolve to**, before connecting: every address must be allowed, and FLUX connects to the addresses it checked (curl's `resolve` option; the gate connects itself), so a name that answers differently a second time (DNS rebinding) cannot move the connection.
+- **Redirects** of FLUX's own requests are followed one at a time, each checked, at most 5 (3 for the GitHub API), `http` and `https` only.
+- **Feed items** are checked when the feed adds them; one that fails is not added, and the feed check says which and why (409, with the other items added). An item that is added runs through the engine's loopback gate from its first request, the name probe included: redirects, a `.torrent` it fetches and that torrent's HTTP tracker announces are checked there (403 to the tool, the reason in the job's log), and the job ends without retrying. Its video takes only streams a proxy can carry, as with a route: RTMP, RTSP and the rest would connect around the gate. Without the gate (it cannot carry the route) the item does not start.
+- **Under Tor or an HTTP proxy nothing is resolved on this Mac.** Names go to the route as they are (`socks5h`, or the proxy), so DNS does not leak; only literal addresses and `localhost` are checked, and a feed's private status is judged from its address as written. A `socks4://` or `socks5://` route, which resolves names on this Mac by definition, is checked after resolving.
+- **Saved with the job.** A feed item carries its limits (`automated`, with the feed's private status and origin) in `state.json`, so they hold across a restart. The field is optional and additive in state version 6; a job without it is one the person added.
+
+Limits:
+- A download the person adds follows its redirects anywhere, as before.
+- A feed torrent's BitTorrent peers, DHT and UDP trackers do not use a proxy, so the gate cannot check them. HTTP trackers and the `.torrent` file are checked.
+- Through Tor or an HTTP proxy, a name that resolves to a local address on the route's far side is not seen here.
+- Feed items queued by an earlier build carry no `automated` field and run as before.
+- Without curl (and with no route), FLUX's own requests use Node's fetch, which checks each hop but cannot hold the connection to the checked addresses. macOS always has `/usr/bin/curl`.
 
 ## Proxy logins
 
@@ -131,7 +157,7 @@ FFmpeg's environment held `http_proxy=http://flux-<18 hex>:<48 hex>@127.0.0.1:<g
 - FFmpeg's command line carries the media address and, for sites that set them, `-headers` and `-cookies` (yt-dlp builds it). Any account can read them with `ps` while FFmpeg runs. A signed media address or a site cookie is exposed that way; proxy logins are not. Fixing it needs yt-dlp to pass them another way.
 - FFmpeg and yt-dlp's JavaScript runtime have the gate's login in their environment, readable by the same account (`ps -E`) while the transfer runs. It opens only that transfer's route, through the engine, until the transfer ends.
 - The desktop app creates `engine.log` with default permissions and does not rotate it (F-13). The engine keeps logins out of it; the file mode is a Rust change.
-- Local-only tools (thumbnails, Media Studio, archive extraction, `xattr`) still inherit the engine's environment, including `FLUX_TOKEN` if the person set it in their shell.
+- Where FLUX connects on its own: see the limits in the next section.
 - A state file that could not be parsed is set aside as `state.json.corrupt-<time>` as it was; an older one can still hold logins.
 - Environment proxy variables: see the routing policy above.
 - Without curl, a request that needs a route is refused; macOS always has `/usr/bin/curl`.

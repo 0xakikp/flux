@@ -4,6 +4,54 @@ Measured on 2026-12-24, with the release-candidate runs added on 2026-12-25. Eve
 
 **Machine:** Apple M1 Max, macOS 26.5.2, Node 22.23.1, Chrome 159 headless at 1280 × 800 (device scale 1). The desktop app uses WKWebView, not Chrome, so absolute times in the app will differ. The before and after comparison is like for like.
 
+## Progress glide (2026-12-29)
+
+The comparison uses production bundles with demo data enabled, from `6ce3421` and the updated 3.0.0 candidate. Both show Adaptive Flow and move synthetic transfers once per second. The Table candidate build predates the final corrections to the stopped-export filter and selection focus. The candidate slides the fill with a transform inside the clipped track. Only tracks in view animate. A headless Chrome check confirmed the one-second transition in both presentations, and confirmed that Reduce Motion disables it.
+
+Build both source trees with `VITE_FLUX_DEMO=1` and run the same queue benchmark against their output directories:
+
+```bash
+FLUX_PERF_PRESENTATION=table node scripts/perf/queue.mjs 3 /tmp/flux-before /tmp/flux-after
+FLUX_PERF_PRESENTATION=flow node scripts/perf/queue.mjs 1 /tmp/flux-before /tmp/flux-after
+```
+
+Table figures are the median of three runs. Flow figures are from one run. Each run includes ten seconds of progress ticks on the shared development Mac.
+
+| Presentation | Transfers | Style and layout ms/s, before → after | Layouts/s, before → after | Script ms/s, before → after |
+|---|---:|---:|---:|---:|
+| Table | 115 | 25.4 → 2.2 | 60.5 → 2.3 | 3.7 → 4.6 |
+| Table | 1,015 | 13.2 → 1.7 | 60.2 → 2.7 | 5.1 → 4.8 |
+| Table | 10,015 | 14.1 → 1.6 | 60.3 → 3.2 | 27.0 → 9.3 |
+| Flow | 115 | 18.3 → 2.3 | 60.4 → 1.7 | 3.2 → 4.4 |
+| Flow | 1,015 | 19.4 → 2.2 | 60.2 → 1.7 | 5.7 → 6.2 |
+| Flow | 10,015 | 22.2 → 1.9 | 60.7 → 2.2 | 30.4 → 16.4 |
+
+The empty queues recorded zero layouts per second in both builds. Chrome recorded no long tasks during the progress windows. The demo uses a timer to deliver updates and measures rendering independently of engine message batching.
+
+### Progress over WebSocket
+
+An isolated loopback run of the recovered performance review's `live.mjs` used the same engine for both frontend builds. Five slow HTTP fixture transfers moved over synthetic history. Each number is from one ten-second measurement, in Flow with Reduce Motion enabled. Chrome recorded no long tasks during the measurement windows.
+
+| Completed records | Progress messages/s, before → after | Message batches/s, before → after | Script ms/s, before → after |
+|---:|---:|---:|---:|
+| 15 | 5.0 → 5.0 | 1.9 → 1.0 | 3.2 → 2.7 |
+| 10,000 | 4.5 → 4.5 | 1.6 → 1.1 | 28.3 → 7.8 |
+
+The candidate spent less time in script at 10,000 records. It still costs more to update the large queue, and the different batch counts limit how much of the improvement can be assigned to work per batch.
+
+## Engine release benchmark (2026-12-29)
+
+The isolated `scripts/perf/engine.mjs` run used synthetic completed queues and a slow loopback file. Each list value is the median of 11 requests. Durable-write values are medians of seven writes and include the parent directory sync where supported.
+
+| Records | Startup to first list (ms) | List median (ms) | List payload (MiB) | Durable-write median (ms) |
+|---:|---:|---:|---:|---:|
+| 0 | 270 | 2.0 | 0.00 | 10.0 |
+| 100 | 244 | 1.9 | 0.04 | 10.0 |
+| 1,000 | 250 | 3.9 | 0.35 | 15.0 |
+| 10,000 | 327 | 19.7 | 3.54 | 66.5 |
+
+With one transfer active over 10,000 completed records, the 30-second sample recorded two replacements of the 8.05 MiB state file. This is a steady-transfer measurement. The earlier churn run finished 60 small transfers in the same interval and covers a different workload.
+
 ## Release candidate (2026-12-25)
 
 The same scripts were run again on the release-candidate code (`4fe300e` and its interface, which `4fe300e` does not change). The machine was shared with other work (load average 11–17), so small differences between runs are noise.
@@ -30,7 +78,7 @@ Neither build had a long task during the ten progress ticks, at any size. With n
 - **Style and layout while moving is 2.5 to 2.7 times the old figure, at every size.** The cause is the progress glide. Direction D eases each bar to its new width over one second (`transition: width 1s linear` in `Flow.css`). Readings arrive about once a second, so some bar is always mid-transition, and a width transition lays the page out on every frame.
   - With the glide alone switched off by a test stylesheet, style and layout fell from 22.0 to 1.4 ms/s at 1,015 transfers, and from 22.7 to 1.2 ms/s at 10,015. Layouts fell from 60 a second to about 3.
   - With **Reduce motion** on, the app turns every transition off (`index.css`), so this cost does not arise.
-  - The glide is part of the approved design, so it was not changed. A version that moves only on the compositor (`transform: scaleX`) would avoid the layouts. That is a design decision, listed in [`KNOWN_ISSUES.md`](KNOWN_ISSUES.md).
+  - This measurement predates the transform-based glide. [See the December 29 comparison](#progress-glide-2026-12-29).
 
 ### Interface, as a fresh install opens it (Flow)
 

@@ -4,7 +4,7 @@ import { rm } from 'node:fs/promises';
 import { fileInfo, sessionJar, videoInfo } from '../services/source-info.js';
 import { inferType } from '../services/transfer.js';
 import { z } from 'zod';
-import { downloadManager, RouteRefusal } from '../services/download-manager.js';
+import { downloadManager, RouteRefusal, SettingError } from '../services/download-manager.js';
 import { listed } from '../models/download.js';
 import { env } from '../utils/brand.js';
 import { redactText } from '../utils/redact.js';
@@ -46,6 +46,18 @@ const directRefusal = (scope: string | undefined, useTor: boolean | undefined) =
     ? 'Tor is on for new downloads. A direct connection for this download can be chosen only in FLUX itself.'
     : undefined;
 
+/**
+ * What a paired browser (capture scope) cannot choose: the route (a proxy), a browser's whole
+ * cookie store, a conversion, a seeding time, a category or priority, or forcing a duplicate. The
+ * extension sends none of these; they are chosen in FLUX itself. A site's own cookies come only
+ * as browserCookies, after the user turns on "Share site session".
+ */
+const captureOnly = ['proxy', 'proxyCredential', 'cookiesFromBrowser', 'force', 'seedTime', 'category', 'priority'] as const;
+const captureRefusal = (scope: string | undefined, body: Partial<Record<(typeof captureOnly)[number] | 'type', unknown>>) =>
+  scope !== 'full' && (captureOnly.some((key) => body[key] !== undefined) || body.type === 'convert')
+    ? 'This connection can send links to FLUX. Their route, cookie store and other options are chosen in FLUX itself.'
+    : undefined;
+
 const batchSchema = z.object({
   action: z.enum(['pause', 'resume', 'retry', 'remove']),
   ids: z.array(z.string().min(1).max(128)).min(1).max(250),
@@ -75,6 +87,8 @@ export async function downloadRoutes(fastify: FastifyInstance) {
     const parsed = createSchema.safeParse(request.body);
     if (!parsed.success || !URL.canParse(parsed.data.url) || !/^https?:\/\//i.test(parsed.data.url))
       return reply.code(400).send({ error: 'Enter a single HTTP or HTTPS link.' });
+    const refusedCapture = captureRefusal(request.fluxScope, parsed.data);
+    if (refusedCapture) return reply.code(403).send({ error: refusedCapture });
     const { proxy, proxyCredential, ...input } = parsed.data;
     if (proxyCredential !== undefined) return reply.code(400).send({ error: 'Enter the proxy address with its login to look a source up through it.' });
     const refusedDirect = directRefusal(request.fluxScope, input.useTor);
@@ -134,6 +148,8 @@ export async function downloadRoutes(fastify: FastifyInstance) {
     // Reusing a stored proxy login is for FLUX itself, not for a paired extension.
     if (body.proxyCredential !== undefined && request.fluxScope !== 'full')
       return reply.code(403).send({ error: 'Only FLUX itself can reuse a stored proxy login.' });
+    const refusedCapture = captureRefusal(request.fluxScope, body);
+    if (refusedCapture) return reply.code(403).send({ error: refusedCapture });
     const refusedDirect = directRefusal(request.fluxScope, body.useTor);
     if (refusedDirect) return reply.code(403).send({ error: refusedDirect });
     
@@ -288,7 +304,13 @@ export async function downloadRoutes(fastify: FastifyInstance) {
 
   fastify.post('/:id/cancel', async (request) => {
     const { id } = request.params as { id: string };
-    const ok = downloadManager.cancel(id);
+    let ok: boolean;
+    try {
+      ok = downloadManager.cancel(id);
+    } catch (err) {
+      if (err instanceof SettingError) return fastify.httpErrors.conflict(err.message);
+      throw err;
+    }
     if (!ok) return fastify.httpErrors.notFound('Download not found');
     return { success: true };
   });

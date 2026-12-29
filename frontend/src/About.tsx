@@ -1,10 +1,12 @@
 import { useEffect, useState } from 'react';
 import { Info } from 'lucide-react';
 import { Modal } from './Modal';
-import { request } from './api';
+import { isMacDesktop, openRepository, request } from './api';
 import { demo } from './demo';
 import { FluxMark, FluxWordmark } from './brand';
-import { versionsText } from './dialogModel';
+import { followRepository, repositoryUrl, versionsText } from './dialogModel';
+import { automaticChecks, setAutomaticChecks, updateStatus } from './updates';
+import type { useUpdates } from './useUpdates';
 
 type About = {
   engine: string;
@@ -13,9 +15,54 @@ type About = {
   tools: { aria2c: string | null; ytDlp: string | null; ffmpeg: string | null };
 };
 
+// Updates, in builds that take them (updates.ts). The check goes out only when the button is
+// pressed here, or once a day at launch after the person ticked the box.
+function Updates({ state, check, install }: ReturnType<typeof useUpdates>) {
+  const [automatic, setAutomatic] = useState(() => automaticChecks(localStorage));
+  const busy = state.phase === 'checking' || state.phase === 'installing';
+  return (
+    <section className="about-updates" aria-labelledby="about-updates-label">
+      <h3 className="about-label" id="about-updates-label">
+        Updates
+      </h3>
+      <p className={state.phase === 'failed' ? 'about-update-status failed' : 'about-update-status'} role="status">
+        {updateStatus(state, __FLUX_VERSION__) || 'FLUX checks GitHub for a newer release when you ask.'}
+      </p>
+      {(state.phase === 'found' || state.phase === 'installing') && (
+        <p className="about-update-note">
+          FLUX installs it only if its signature matches FLUX’s release key, then restarts. Running transfers stop first, and
+          continue as Resume transfers at launch says.
+        </p>
+      )}
+      <div className="about-update-actions">
+        <label>
+          <input
+            type="checkbox"
+            checked={automatic}
+            onChange={(event) => {
+              setAutomaticChecks(localStorage, event.target.checked);
+              setAutomatic(event.target.checked);
+            }}
+          />
+          Check once a day when FLUX opens
+        </label>
+        {state.phase === 'found' || state.phase === 'installing' ? (
+          <button className="btn primary" type="button" disabled={busy} onClick={install}>
+            Install and restart
+          </button>
+        ) : (
+          <button className="btn" type="button" disabled={busy} onClick={check}>
+            Check for updates
+          </button>
+        )}
+      </div>
+    </section>
+  );
+}
+
 // Versions come from the running engine; nothing here is assumed. Copy versions puts them on the
 // clipboard as plain lines for a report.
-export function AboutDialog({ close }: { close: () => void }) {
+export function AboutDialog({ close, updates }: { close: () => void; updates: ReturnType<typeof useUpdates> }) {
   const [about, setAbout] = useState<About | null>(null);
   const [error, setError] = useState('');
   useEffect(() => {
@@ -58,9 +105,15 @@ export function AboutDialog({ close }: { close: () => void }) {
           ))}
         </dl>
       )}
+      {updates.supported && <Updates {...updates} />}
       <footer>
         <span className="about-links">
-          <a href="https://github.com/0xakikp/flux" target="_blank" rel="noreferrer">
+          <a
+            href={repositoryUrl}
+            target="_blank"
+            rel="noreferrer"
+            onClick={(event) => followRepository(event, isMacDesktop, openRepository, setCopied)}
+          >
             Source on GitHub
           </a>
           <span aria-hidden="true">·</span>

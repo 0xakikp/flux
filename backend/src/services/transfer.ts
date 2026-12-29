@@ -11,6 +11,7 @@ import { env, partialPrefix } from '../utils/brand.js';
 import { spawnTool, stopTool } from '../utils/children.js';
 import { aria2ProxyOptions, type ToolProxy } from './tool-options.js';
 import { toolRoute } from './routed-fetch.js';
+import { disabledFfmpegLocation, ffmpegGuard, GUARD_REFUSED } from '../utils/ffmpeg-guard.js';
 
 // Markers the engine asks yt-dlp and curl to print, so their output can be told apart from tool logs.
 const mark = {
@@ -21,6 +22,7 @@ const mark = {
   file: 'FLUX_FILE ',
   url: 'FLUX_URL ',
   name: 'FLUX_NAME ',
+  live: 'FLUX_LIVE ',
 };
 const after = (line: string, marker: string) => line.slice(marker.length);
 
@@ -57,6 +59,12 @@ interface Transfer {
    * The tools get it on standard input (services/tool-options.ts), never on the command line.
    */
   proxy?: ToolProxy;
+  /**
+   * The proxy is the gate only to check where a feed's transfer connects (no route, no shared
+   * limit): a torrent's HTTP requests (its file, trackers, web seeds) use it too, and a torrent
+   * file a web link serves is followed, as it would be without the gate.
+   */
+  guardOnly?: boolean;
   uploadLimit?: string;
   highThroughput: boolean;
   cookieFile?: string;
@@ -86,7 +94,8 @@ async function run(
   t: Transfer,
   bin: string,
   args: string[],
-  onLine?: (line: string) => void,
+  /** Reads each line; returns true for a line it consumed (a progress reading), which is not logged. */
+  onLine?: (line: string) => boolean | void,
   env?: NodeJS.ProcessEnv,
   input?: string,
 ) {
@@ -102,11 +111,12 @@ async function run(
       const lines = createInterface({ input: stream, crlfDelay: Infinity });
       lines.on('line', (line) => {
         if (!line || t.signal.aborted) return;
-        if (!line.startsWith('FLUX')) t.log(line);
         if (/^(?:ERROR:|curl: \(\d+\))|errorCode=/.test(line)) diagnostic = line;
         if (/error|exception|failed|timed? ?out|certificate|curl:|status=\d{3}/i.test(line))
           lastError = line;
-        onLine?.(line);
+        // Progress readings become the transfer's numbers, not log lines: once a second they would
+        // push everything else out of the job log.
+        if (onLine?.(line) !== true && !line.startsWith('FLUX')) t.log(line);
       });
     }
     child.on('error', (err) => {
@@ -211,16 +221,38 @@ async function video(t: Transfer) {
       dirname(t.path),
       job.mediaTemplate === 3 ? partialPrefix + job.id + '.%(ext)s' : job.mediaTemplate ? '%(title).140B [' + job.id.slice(0, 8) + '].%(ext)s' : '%(title)s.%(ext)s',
     ),
-    ...videoOptions(job.quality, job.format, job.sourceFormat, hasRoute(job)),
+    // A feed's video goes through the gate that checks where it connects (utils/destinations.ts),
+    // so it too takes only streams a proxy carries: RTMP and the rest would connect around it.
+    ...videoOptions(job.quality, job.format, job.sourceFormat, hasRoute(job) || !!job.automated),
   ];
   if (t.ipv4) args.push('--force-ipv4');
   if (t.limit) args.push('--limit-rate', String(t.limit));
   const ffmpeg = findSystemBinary('ffmpeg');
-  if (ffmpeg) args.push('--ffmpeg-location', ffmpeg);
+  if (context.secret) {
+    // yt-dlp would give FFmpeg this transfer's cookies and headers on its command line, which any
+    // account on the Mac can read. So HLS and DASH use yt-dlp's own downloader, live streams (which
+    // only FFmpeg records) are left alone, and FFmpeg itself is the guard, which runs it for local
+    // work only (utils/ffmpeg-guard.ts).
+    // --print makes yt-dlp quiet, so it says nothing when the filter leaves a live stream out; the
+    // pre_process print comes before the filter.
+    args.push('--downloader', 'dash,m3u8:native', '--match-filters', '!is_live', '--print', 'pre_process:' + mark.live + '%(is_live)s');
+    // The shell guard only runs on POSIX. Use an empty tool directory where it cannot run so
+    // yt-dlp can still use its native downloaders without handing credentials to FFmpeg.
+    args.push(
+      '--ffmpeg-location',
+      ffmpeg && process.platform !== 'win32'
+        ? await ffmpegGuard(ffmpeg, findSystemBinary('ffprobe'))
+        : await disabledFfmpegLocation(),
+    );
+  } else if (ffmpeg) args.push('--ffmpeg-location', ffmpeg);
+  let live = false;
+  let guarded = false;
   const youtube = /(^|\.)(youtube\.com|youtu\.be|youtube-nocookie\.com)$/i.test(new URL(job.url).hostname);
   let finalPath: string | undefined;
   const tracks = new Map<string, {received:number; total:number}>();
   const consume = (line: string) => {
+    if (line === mark.live + 'True') live = true;
+    if (line.includes(GUARD_REFUSED)) guarded = true;
     if (line.startsWith(mark.title)) {
       try {
         job.mediaTitle = safeName(JSON.parse(after(line, mark.title)));
@@ -253,24 +285,28 @@ async function video(t: Transfer) {
     job.eta = Number.isFinite(eta) ? Math.ceil(eta) + 's' : '—';
     t.update();
   };
-  const binary = await resolveBinary('yt-dlp');
+  const route = t.proxy ? toolRoute(t.proxy, job.useTor ? 'Tor' : 'the proxy', "this transfer's route") : undefined;
+  if (hasRoute(job) && !route) throw new Error('The video extractor could not keep this transfer’s route.');
+  const binary = await resolveBinary('yt-dlp', route);
   const command = args;
   try {
     await run(t, binary, command, consume, undefined, context.input);
   } catch (err) {
     t.signal.throwIfAborted();
-    if (hasRoute(job) && err instanceof Error && /requested format is not available/i.test(err.message))
+    if (guarded) throw new Error(sessionRefusal('This stream can only be downloaded by FFmpeg'));
+    if ((hasRoute(job) || job.automated) && err instanceof Error && /requested format is not available/i.test(err.message))
       throw new Error(
-        'yt-dlp found no matching stream that can go through this transfer\'s ' + (job.useTor ? 'Tor route' : 'proxy') +
-          '. Streams such as RTMP cannot use a proxy, so FLUX leaves them out when a transfer has a route. ' + err.message,
+        (hasRoute(job)
+          ? 'yt-dlp found no matching stream that can go through this transfer\'s ' + (job.useTor ? 'Tor route' : 'proxy') +
+            '. Streams such as RTMP cannot use a proxy, so FLUX leaves them out when a transfer has a route. '
+          : 'yt-dlp found no matching stream that can go through the gate where FLUX checks what a feed\'s downloads connect to. ' +
+            'Streams such as RTMP cannot use a proxy, so FLUX leaves them out of feed items. ') + err.message,
       );
     if (!youtube || !(err instanceof Error) ||
         !/page needs to be reloaded|signature|challenge|unable to extract|requested format|no video formats|no such option/i.test(err.message))
       throw err;
     // The update (GitHub's API, then the release file) goes through this transfer's own route:
     // its proxy, Tor, or the gate chained to them. curl takes it on standard input.
-    const route = t.proxy ? toolRoute(t.proxy, job.useTor ? 'Tor' : 'the proxy', "this transfer's route") : undefined;
-    if (hasRoute(job) && !route) throw err;
     t.log('Checking for a YouTube extractor update' + (route ? ' through ' + (job.useTor ? 'Tor' : 'its proxy') : '') + '.');
     const next = await updateExtractor(binary, false, route).catch((updateError: Error) => {
       t.log('Extractor update unavailable: ' + updateError.message);
@@ -281,14 +317,26 @@ async function video(t: Transfer) {
     t.log('Retrying with the updated extractor.');
     await run(t, next.path, command, consume, undefined, context.input);
   }
+  if (!finalPath && live) throw new Error(sessionRefusal('This is a live stream, which only FFmpeg can record'));
   if (!finalPath || dirname(finalPath) !== dirname(t.path))
     throw new Error('The video extractor did not report a saved file.');
   return finalPath;
 }
 
-function readAriaProgress(t: Transfer, line: string) {
+/** Why a transfer with a browser session or a site login cannot go to FFmpeg. */
+export function sessionRefusal(why: string) {
+  return (
+    why +
+    ", and FFmpeg would get this transfer's browser session or site login on its command line, where other" +
+    ' programs can read it. FLUX does not give a browser session or site login to' +
+    ' FFmpeg. Download it without the session or login.'
+  );
+}
+
+/** Reads aria2's progress line into the job. Returns whether the line was one. */
+function readAriaProgress(t: Transfer, line: string): boolean {
   const m = line.match(/\[#\w+\s+(?:(\d+)B?\/(\d+)B?(?:\((\d+)%\))?|(SEED)\b)/);
-  if (!m) return;
+  if (!m) return false;
   const job = t.job;
   if (m[4]) {
     if (job.status !== 'seeding') t.onSeeding?.();
@@ -313,13 +361,15 @@ function readAriaProgress(t: Transfer, line: string) {
     job.uploadSpeed = upload ? Number(upload[1]) / 1048576 : undefined;
   }
   t.update();
+  return true;
 }
 
 async function aria(t: Transfer, torrent: boolean) {
   const { job } = t;
   const stall = torrent ? Math.round(torrentTimeout() * 60) : 0;
-  // Torrents never have a route (the engine refuses one): peer traffic cannot use a proxy.
-  const proxy = torrent ? undefined : t.proxy;
+  // Torrents never have a route (the engine refuses one): peer traffic cannot use a proxy. A
+  // feed's torrent still sends its HTTP requests through the gate that checks where they go.
+  const proxy = torrent && !t.guardOnly ? undefined : t.proxy;
   const args = [
     // Ignore a personal ~/.aria2/aria2.conf, and exit if the engine dies so no orphan keeps transferring.
     '--no-conf=true',
@@ -327,7 +377,10 @@ async function aria(t: Transfer, torrent: boolean) {
     '--continue=true',
     '--auto-file-renaming=false',
     '--file-allocation=none',
-    '--show-console-readout=true',
+    // Progress comes from aria2's summary, once a second. The console readout is off: over a pipe
+    // it is not flushed on its own (it would arrive only with the next summary or at exit), and
+    // with the summary it repeated each reading a second late, so each speed was stored twice.
+    '--show-console-readout=false',
     '--human-readable=false',
     '--summary-interval=1',
     '--connect-timeout=12',
@@ -354,7 +407,7 @@ async function aria(t: Transfer, torrent: boolean) {
     // A web download with a route (its own proxy, Tor or the gate) stays one download: a torrent or
     // Metalink file it fetches is saved, not followed. BitTorrent peers and other mirrors would not
     // use the route, and nothing would tell the person. The engine says so when the file arrives.
-    if (hasRoute(job) || proxy) args.push('--follow-torrent=false', '--follow-metalink=false');
+    if (hasRoute(job) || (proxy && !t.guardOnly)) args.push('--follow-torrent=false', '--follow-metalink=false');
     t.log('Requesting up to ' + connections + ' file connections.');
   }
   if (t.ipv4 && !torrent) args.push('--disable-ipv6=true');
@@ -362,6 +415,10 @@ async function aria(t: Transfer, torrent: boolean) {
   if (t.cookieFile) args.push('--load-cookies=' + t.cookieFile);
   if (job.userAgent) args.push('--user-agent=' + job.userAgent);
   let result = t.path;
+  // Inside a progress summary: " *** Download Progress Summary as of … ***", a rule, a [#gid …]
+  // line per download with its FILE: line, and a closing rule. The engine reads the [#gid …] line
+  // and keeps none of the block out of the job's log.
+  let summary = false;
   // The address (which can carry a login, a passkey or a signed token), its file name, the
   // referrer and the proxy with its login go on standard input (aria2c --input-file=-), so none of
   // them is on the command line. A torrent file from the device is named by its path.
@@ -382,9 +439,16 @@ async function aria(t: Transfer, torrent: boolean) {
       await resolveBinary('aria2c'),
       [...args, ...source],
       (line) => {
-        readAriaProgress(t, line);
+        if (/^\s*\*\*\* Download Progress Summary/.test(line)) return (summary = true);
+        if (readAriaProgress(t, line)) return true;
+        if (summary) {
+          if (/^-{10,}\s*$/.test(line)) return !(summary = false);
+          if (/^={10,}\s*$|^FILE: |^\s*\(\d+ ?more\)/.test(line)) return true;
+          summary = false;
+        }
         const saved = line.match(/Download complete:\s*(.+)$/);
         if (torrent && saved) result = saved[1].trim();
+        return false;
       },
       // Proxy variables would override the route given to aria2 (and NO_PROXY could bypass it).
       proxy ? withoutProxyVariables(process.env) : undefined,

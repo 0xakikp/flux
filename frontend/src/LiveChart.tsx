@@ -1,7 +1,7 @@
 // A live chart on a canvas at the display's pixel density: the Pulse line, and a transfer's speed in
 // the inspector. It draws only the readings it is given (chart.ts); between two readings the line
 // is a monotone curve. Colours come from the theme tokens (see .live-chart in Pulse.css).
-import { useEffect, useLayoutEffect, useRef, useState } from 'react';
+import { useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import { chartCeiling, chartPoints, monotoneSegments, type ChartBox } from './chart';
 import { speed, type Job } from './downloads';
 
@@ -53,6 +53,8 @@ export function LiveChart({
   const [theme, setTheme] = useState(0);
   // The scale eases to a new top instead of jumping, unless motion is reduced.
   const scale = useRef({ from: 0, to: 0, start: 0, frame: 0 });
+  // The colour tokens, read again only when the theme changes (reading them costs a style pass).
+  const palette = useRef<{ theme: number; colors: Record<'down' | 'up' | 'fill' | 'grid' | 'wait', string> } | null>(null);
 
   useEffect(() => {
     const el = canvas.current;
@@ -93,15 +95,21 @@ export function LiveChart({
     const pixelsHigh = Math.round(box.height * box.ratio);
     if (el.width !== pixelsWide) el.width = pixelsWide;
     if (el.height !== pixelsHigh) el.height = pixelsHigh;
-    const style = getComputedStyle(el);
-    const token = (name: string) => style.getPropertyValue(name).trim();
-    const colors = {
-      down: token('--chart-down'),
-      up: token('--chart-up'),
-      fill: token('--chart-fill'),
-      grid: token('--chart-grid'),
-      wait: token('--chart-wait'),
-    };
+    if (palette.current?.theme !== theme) {
+      const style = getComputedStyle(el);
+      const token = (name: string) => style.getPropertyValue(name).trim();
+      palette.current = {
+        theme,
+        colors: {
+          down: token('--chart-down'),
+          up: token('--chart-up'),
+          fill: token('--chart-fill'),
+          grid: token('--chart-grid'),
+          wait: token('--chart-wait'),
+        },
+      };
+    }
+    const { colors } = palette.current;
     const peak = Math.max(0, ...series.flatMap((s) => s.values.slice(-slots)));
     const target = chartCeiling(peak, floor);
     const s = scale.current;
@@ -201,13 +209,19 @@ const ease = (t: number) => 1 - (1 - t) ** 3;
  * in ink and torrent upload in green, with the peak and how many readings are shown.
  */
 export function TransferSpeed({ job, online }: { job: Job; online: boolean }) {
-  const down = job.speedHistory?.slice(-60) ?? [];
-  const up = job.uploadHistory?.slice(-60) ?? [];
+  // The same readings keep the same series, so the chart draws again only when a reading arrives,
+  // not each time the window renders (a scroll, another transfer's progress).
+  const { speedHistory, uploadHistory } = job;
+  const { down, up, series } = useMemo(() => {
+    const down = speedHistory?.slice(-60) ?? [];
+    const up = uploadHistory?.slice(-60) ?? [];
+    const series: Series[] = [{ values: down, tone: 'down' }];
+    if (up.length) series.push({ values: up, tone: 'up' });
+    return { down, up, series };
+  }, [speedHistory, uploadHistory]);
   const readings = Math.max(down.length, up.length);
   const peak = Math.max(0, ...down, ...up);
   const moving = job.status === 'downloading' || job.status === 'converting' || job.status === 'seeding';
-  const series: Series[] = [{ values: down, tone: 'down' }];
-  if (up.length) series.push({ values: up, tone: 'up' });
   let note: string;
   if (!online) note = readings ? 'Engine offline · the last ' + readings + ' readings' : 'Engine offline · no readings';
   else if (!readings) note = moving ? 'Waiting for the first reading from the engine' : 'No speed readings recorded';

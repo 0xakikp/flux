@@ -81,9 +81,18 @@ impl Backend {
 async fn install_update(
     app: tauri::AppHandle,
     pending: tauri::State<'_, updates::Pending>,
+    version: String,
+    proxy: Option<String>,
 ) -> Result<(), String> {
-    let handle = app.clone();
-    updates::install(&pending, move || handle.state::<Backend>().stop()).await?;
+    let (update, bytes) = updates::fetch_verified(&pending, &version, proxy.as_deref()).await?;
+    app.state::<Backend>().stop();
+    if let Err(error) = updates::install(update, bytes) {
+        let recovery = engine_connection(app.clone()).await;
+        return Err(match recovery {
+            Ok(_) => error,
+            Err(recovery) => format!("{error} FLUX could not restart its engine. {recovery}"),
+        });
+    }
     // Windows has exited into its installer by now; macOS and Linux start the new copy.
     app.state::<Quitting>().0.store(true, Ordering::SeqCst);
     app.restart()

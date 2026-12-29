@@ -1,11 +1,10 @@
 // Files that arrive from the internet must carry macOS's quarantine attribute, so Gatekeeper checks
 // a downloaded app before its first launch (browsers do the same). Other platforms: no-op.
-import { execFile } from 'node:child_process';
-import { promisify } from 'node:util';
+import { execTool } from './children.js';
 import { lstat } from 'node:fs/promises';
 import { logger } from './logger.js';
 
-const run = promisify(execFile);
+const run = execTool;
 
 export async function quarantine(path: string): Promise<void> {
   if (process.platform !== 'darwin') return;

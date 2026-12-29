@@ -1,18 +1,14 @@
 # Session handoff
 
-**Last updated 2026-12-25 (release candidate; feature work stopped).** Read [`AGENTS.md`](../AGENTS.md) for the rules, then this file, then [`PROJECT_STATUS.md`](PROJECT_STATUS.md).
+**Last updated 2026-12-29 · FLUX 3.0.0 release preparation.**
 
-## State
+## Current release work
 
-- **Branch.** `feat/kelex-next` is pushed. `main` is untouched at `359679e`; only the owner merges. No tag or release was made.
-- **Release candidate.** The head of `feat/kelex-next` on 2026-12-25. Its last code change is `4fe300e`; the commits on top (`d06eea8` and one count correction) update only the engine's development dependencies (`npm audit fix`) and the documentation.
-- **Tests.** 253 of 253 pass on that tree (`npm test`, scratch home, 64 s, 0 skipped). The desktop shell passes 15 of 15 with and without `--features keychain`. The typechecks, `oxlint`, `cargo fmt`, `vite build` and `npm audit` are clean ([`TEST_REPORT.md`](TEST_REPORT.md)).
-- **Feature work has stopped.** The candidate is handed over for independent verification ([`audit/INDEPENDENT_AUDIT_HANDOFF.md`](audit/INDEPENDENT_AUDIT_HANDOFF.md)). Add nothing new until the audit's findings and the owner's decisions are in.
-- **Local review package** (git-ignored): `design/review/kelex-next/rc/` with its `README.md`, and the ZIP beside it, `design/review/kelex-next/flux-rc-review-2026-12-25.zip`. A scratch build of the release-candidate app is in `design/review/kelex-next/rc/build/FLUX RC Test.app`:
-  - identifier `com.flux.rctest`, ad-hoc signed;
-  - it is not installed;
-  - its interface bundle hash matches a build of the final code;
-  - run it only on a scratch home, as `tools/release-candidate/run-probe.sh` does.
+- `feat/kelex-next` resumes from `6ce3421`. The recovery checkpoint preserved the original 64 modified and 19 untracked files without changing the index. The previous GitHub draft was built from `d2769b0`; its assets predate the resumed changes.
+- Reconciled the engine, interface, performance, desktop packaging and extension findings from the interrupted review. [Known issues](KNOWN_ISSUES.md), [security](SECURITY_REVIEW.md), [performance](PERFORMANCE_REPORT.md) and the [test report](TEST_REPORT.md) record the fixes and verification.
+- The signing configuration for GitHub has no updater key. Use the draft's checked installers for this build. [Release setup](RELEASING.md#update-packages-fluxs-own-key) covers signed updates for a later build.
+- The release workflow builds the exact revision on `release-candidate/3.0.0`. Its assembly step requires a matching source commit on each accepted platform artifact. The source revision is linked in the draft notes.
+- Keep publishing blocked until the owner resolves or explicitly accepts the personal file in published history and approves publication. The local remediation plan is in the ignored review folder. The [manual checklist](verification/MANUAL_CHECKLIST.md) covers the remaining hands-on checks.
 
 ## What the consolidation and release-candidate work did (2026-12-24 to 2026-12-25)
 
@@ -44,16 +40,16 @@
    - **Captures.** Final screens (35: 33 captures and 2 stills from a recording) and recordings (4) against a scratch engine.
    - **Manual checklist** written ([`verification/MANUAL_CHECKLIST.md`](verification/MANUAL_CHECKLIST.md)).
 
-## Pick up here
+## Engine fixes from the 2026-12-25 reviews
 
-1. **Wait for the independent audit.** Fix only what it confirms, each with a test that fails first, and record the rest in [`KNOWN_ISSUES.md`](KNOWN_ISSUES.md).
-2. **The owner's decisions**, listed in [`PROJECT_STATUS.md`](PROJECT_STATUS.md#decisions-waiting-for-the-owner). The first is a personal file still in `main`'s published history (committed in `7ca4d2c`): removing it needs a history rewrite, which only the owner can choose.
-3. **The owner's click-through** of the debug build, from [`verification/MANUAL_CHECKLIST.md`](verification/MANUAL_CHECKLIST.md): drags from Finder and a browser, file pickers, Open and Show in Finder, Hide, Close Window, row keyboard, full screen, ⌘N focus, playback at the front, and Chrome's cookie dialog.
-4. **After that, from [`ROADMAP.md`](ROADMAP.md):**
-   - a free-space floor that pauses the queue;
-   - aria2 RPC so torrents share the total limit;
-   - the Keychain trial on a separate account;
-   - Windows job objects for tool cleanup.
+Each has a test that fails on the code before it (mutation runs). Details are in [`KNOWN_ISSUES.md`](KNOWN_ISSUES.md#fixed-in-30-development) and [`SECURITY_REVIEW.md`](SECURITY_REVIEW.md) F-13, F-14, F-19.
+
+- **F-14, automated sources.** Feed checks, their redirects, the torrent search and extractor updates, and every connection a feed item makes, are checked against where an automated source may connect (`utils/destinations.ts`, enforced in `routed-fetch.ts` and the gate). A feed item runs through the gate from its first request. Under Tor nothing is resolved locally. A download the person adds is unchanged and still reaches loopback and LAN addresses ([`NETWORK_PRIVACY.md`](NETWORK_PRIVACY.md#where-flux-connects-on-its-own); `feed-destinations.test.mjs`). Jobs carry an optional `automated` field, additive in state version 6, so the version was not raised.
+- **Sleep and wake.** Network waits and retries use `utils/clock.ts` (a monotonic clock that leaves out sleep) and `services/network-wait.ts`. Waiting transfers are checked within 5 s of waking.
+- **aria2 progress** comes from the summary once a second (`--show-console-readout=false --summary-interval=1`). With `--summary-interval=0` aria2 does not flush its readout over a pipe, so progress arrives only at exit: do not switch to it.
+- **Logs.** `redactLogLine` (job logs: host and path only) and Bearer, `Cookie` and `Set-Cookie` removal in `redactText`.
+- **Smaller ones.** `safeName` removes bidi and format characters; `flx extension` and the health check use no shell; feed videos take only proxy-carried streams.
+- **Not changed.** Perf F2, the state-file rewrites during churn, is recorded in `KNOWN_ISSUES.md` with the reason.
 
 ## Practical notes
 

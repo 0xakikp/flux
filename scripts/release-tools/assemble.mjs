@@ -19,6 +19,7 @@ if (!from || !to) {
 }
 const version = JSON.parse(readFileSync(join(root, 'package.json'), 'utf8')).version;
 const tag = `v${version}`;
+const sourceCommit = process.env.GITHUB_SHA;
 const repository = process.env.GITHUB_REPOSITORY || '0xakikp/flux';
 const download = (file) => `https://github.com/${repository}/releases/download/${tag}/${encodeURIComponent(file)}`;
 
@@ -37,6 +38,9 @@ for (const [platform] of PLATFORMS) {
   if (!existsSync(join(dir, 'platform.json'))) continue;
   const info = JSON.parse(readFileSync(join(dir, 'platform.json'), 'utf8'));
   if (info.version !== version) throw new Error(`${platform} was built as ${info.version}, not ${version}`);
+  if (sourceCommit && info.sourceCommit !== sourceCommit) {
+    throw new Error(`${platform} was built from ${info.sourceCommit}, not ${sourceCommit}`);
+  }
   const files = readdirSync(dir).filter((n) => n !== 'platform.json');
   for (const name of files) copyFileSync(join(dir, name), join(to, name));
   collected.set(platform, { ...info, files });
@@ -68,7 +72,8 @@ if (signed.length) {
 
 const size = (name) => `${(statSync(join(to, name)).size / 1048576).toFixed(1)} MB`;
 const installers = (platform) => (collected.get(platform)?.files || []).filter((n) => !n.endsWith('.sig') && !n.endsWith('.app.tar.gz'));
-const lines = [notes, '', '## Downloads', '', '| For | File | Size |', '| --- | --- | --- |'];
+const source = sourceCommit ? ['', `[Source revision ${sourceCommit.slice(0, 12)}](https://github.com/${repository}/commit/${sourceCommit})`] : [];
+const lines = [notes, ...source, '', '## Downloads', '', '| For | File | Size |', '| --- | --- | --- |'];
 for (const [platform, what] of PLATFORMS)
   for (const file of installers(platform)) lines.push(`| ${what} | [${file}](${download(file)}) | ${size(file)} |`);
 const missing = PLATFORMS.filter(([platform]) => !collected.has(platform)).map(([, what]) => what);
@@ -101,7 +106,9 @@ lines.push(
   ...sums.map(([hash, name]) => `${hash}  ${name}`),
   '```',
 );
-if (signed.length)
+if (!signed.length)
+  lines.push('', 'App updates are manual for this build. Download new versions from GitHub Releases.');
+else
   lines.push('', `Update packages are signed with FLUX's release key for ${signed.map((c) => c.platform).join(', ')}; FLUX checks that signature before it installs an update.`);
 writeFileSync(join(to, 'RELEASE_NOTES.md'), lines.join('\n') + '\n');
 

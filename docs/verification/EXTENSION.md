@@ -2,10 +2,67 @@
 
 The browser extension was checked four times, each time loaded in a real Chrome, connected to a FLUX engine and driven through every flow it offers:
 
-- a **release-candidate rerun** on 2026-12-25, recorded first below;
+- the **independent review's fixes** on 2026-12-25 (seven findings, X-F1 to X-F7), recorded first below;
+- a **release-candidate rerun** on 2026-12-25;
 - the **pairing stepper and refusals** on 2026-12-25, with FLUX's side of pairing;
 - the **Direction D redesign** of the popup and review window on 2026-12-24;
 - the **first pass** on 2026-12-24, on the design before it. That record is kept as it was, under [First pass](#first-pass-before-the-redesign).
+
+## Release verification (2026-12-29)
+
+All 29 extension handoff tests passed. FLUX Capture confines API requests to the chosen loopback engine origin, rejects redirects, omits ambient browser credentials, and validates pairing approvals before saving a replacement token. In a fresh headless Chrome 159 profile, the extension completed the desktop pairing approval, verified the engine, read authenticated stats and captured a local fixture with matching bytes. The engine reported scratch-only data folders. Brave, Edge, store installation and Chrome's optional cookie-permission prompt still need hands-on checks.
+
+## Review fixes (2026-12-25)
+
+An independent review of FLUX Capture at `c49e5f9` found seven problems, none critical or high. Each was checked against the code, fixed, and given a regression test in `desktop/test/extension-handoff.test.mjs` that fails on the code before the fix. The fixes were then run in a scratch headless Chrome 159 against a scratch engine. The engine and its limits are unchanged.
+
+### What changed
+
+| Finding | Before | Now |
+|---|---|---|
+| X-F1 · An impostor could take over a paired extension | With FLUX closed and a program answering on its port without the proof, the popup said "Not connected" and offered Connect. One click paired with that program, which approves at once, and the saved pairing was overwritten. The next link went to it with the token, referer, user agent and cookies. | A saved pairing and an engine that cannot prove it is a state of its own (`EngineUnproven`). The popup stays on This tab and says "FLUX did not prove itself": something at that address answers as FLUX but cannot prove it is the FLUX this browser is paired with, nothing was sent, and the pairing was kept. The header reads "Not verified". Retry now looks again, and the popup reconnects by itself when the real FLUX answers. Pair again is the only way to pair with what answers, and the saved pairing is replaced only once that request is allowed. Connect to FLUX no longer pairs over a saved pairing. |
+| X-F2 · Invalid cookies or a long referer lost the whole link | A nameless cookie (`Set-Cookie: justavalue`), a name with a space, or a page address over 4,096 characters made the engine refuse the link ("Invalid download options."), and a captured click fell back to the browser without a word. | Each part the engine would refuse is left out and the link is still sent: cookies that fail the engine's own rules, cookies past the 200th, a user agent it would not take, and a same-origin referer over 4,096 characters, which becomes the page's origin. The engine's checks are unchanged. |
+| X-F3 · SameSite=Strict cookies went with cross-site links | A link from a page on another site carried the target's Strict cookies. | A Strict cookie goes only when the page is on the link's own host, or inside the cookie's own `Domain` (which the browser never lets be a public suffix), with the same scheme. A pasted link has no page behind it and is treated like an address typed into the browser. Without the public suffix list, a host-only Strict cookie is left out when the page is on a sibling host of the same site, which the browser would have sent. |
+| X-F4 · A click FLUX refused was replayed in the browser | Clicking a `.torrent` link with the Tor default on started a browser download, and FLUX's reason was lost. | The service worker passes the refusal back with FLUX's words and shows them in a notification ("FLUX did not add this"). The page does not hand such a click to the browser. A click still falls back to the browser when FLUX is not running or does not prove itself, as before. |
+| X-F5 · Another origin's `<a download>` name was used | A link to `report.csv` on another origin with `download="invoice.pdf"` was saved as `invoice.pdf`. | The name is sent only for a link on the page's own origin, as the browser does, and the service worker checks the same. |
+| X-F6 · Raw errors and no timeouts while pairing | "Failed to fetch" appeared when FLUX stopped during pairing, and a responder that never answered left "Connecting…" up for good. | Pairing requests time out after 8 s and say "FLUX did not answer in time", "FLUX stopped answering" or "FLUX gave an answer FLUX Capture could not read", each with what to do. Link requests use the same words. |
+| X-F7 · Page renderers could read the token | The content script, which runs in the page's renderer, could read `chrome.storage.local` and so the pairing token. | The service worker sets `chrome.storage.local` to trusted contexts (`setAccessLevel`, when the browser offers it). The content script gets its two settings (link capture, player button) from the service worker, and changes reach open tabs by message. |
+
+A browser disconnected in FLUX now reads the same way: FLUX no longer knows the pairing, so it cannot prove it either, and the warning names that case ("If you disconnected this browser in FLUX, choose Pair again"). Before, the popup went straight to Connect to FLUX; the extra step is the price of telling the user rather than trusting the answer.
+
+The popup's new notice uses the existing notice and button styles; no colour, permission or dependency was added.
+
+### The Origin binding covers POSTs only
+
+Extension tokens are bound to the origin that paired them, but the engine can check that only when a request carries an `Origin` header (`backend/src/utils/auth.ts`, `identify`). Chrome sends one with the extension's POSTs and none with its GETs, which the review verified in Chrome 159. So a capture token used without an `Origin` header passes for the two GET routes a capture token may use, `/downloads` and `/downloads/stats`: whoever holds a stolen token can read the queue from another extension or from a local process. A local process could send any `Origin` it liked anyway, so the binding never stopped one; the token is the control, and content scripts can no longer read it (X-F7). Requiring an `Origin` would refuse the extension's own GETs, so this is documented, not changed.
+
+### Live check
+
+Scratch headless Chrome 159 with a throwaway profile, the extension copied with its ports moved to 3641 and 3642, a scratch engine on 3641 (`FLUX_ISOLATED=1`, whose "Data folders" line named only scratch paths), a loopback fixture on 3643, and a stand-in impostor and a never-answering responder on 3641 when the engine was stopped. Requests to 3001, 3002 and 5173 were blocked and none was attempted.
+
+| Check | Result |
+|---|---|
+| Pairing with a responder that never answers: "FLUX did not answer in time…" after 8.1 s, Connect offered again | Verified |
+| FLUX stopped while the code waited: "FLUX stopped answering…" | Verified |
+| A content script reads `chrome.storage.local` and `chrome.storage.session`: "Access to storage is not allowed from this context." | Verified |
+| A click on a file link is captured, with the setting delivered by message; turning capture off reaches the open page without a reload | Verified |
+| A `.torrent` click under the Tor default: no browser download, no job, the fixture never asked, a notification with FLUX's sentence | Verified |
+| With nothing on FLUX's port, the same kind of click falls back to the browser | Verified |
+| Cross-origin `download="invoice.pdf"` saved as `report.csv`; same-origin `download="named.csv"` kept | Verified |
+| A site holding a nameless cookie and one named `a b`: the link is added, and only `sid` reaches the site | Verified |
+| A link from a page whose address is over 5,000 characters: added, with the origin as the referer | Verified |
+| Strict and Lax cookies on `localhost`: from a `127.0.0.1` page only `lx` reaches the site; from a `localhost` page `st` and `lx` | Verified |
+| Paired, FLUX stopped, the impostor on its port: This tab stays, "Not verified" and the warning; the saved client id is unchanged; Connect's request refuses; a link is refused with "FLUX did not prove itself…"; the impostor received four health checks, none with a token | Verified |
+| The real FLUX back on its port: "Connected to FLUX.", the same client id, nothing to redo | Verified |
+| Pair again chosen with the impostor answering: it pairs, as the user chose (the only path that replaces a pairing) | Verified |
+
+Evidence, git-ignored: `design/review/kelex-next/rc/extension-fixes/` (`live-results.json`, `f1-unproven.png` and the driver in `tools/`).
+
+### Not verified
+
+- Whether Chrome keeps the storage access level across a browser restart before the service worker runs again. The service worker sets it each time it starts, and it starts with the first page request any tab makes.
+- Brave and Edge, and browsers without `setAccessLevel` on `storage.local` (the call is skipped there, and content scripts keep their default access).
+- The first pairing still trusts what answers when the user pairs (KNOWN_ISSUES). A code typed into the extension from FLUX, with the token released under a MAC keyed by that code, would close it; that needs changes in the engine and the app.
 
 ## Release candidate rerun (2026-12-25)
 

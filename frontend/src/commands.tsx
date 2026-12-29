@@ -74,6 +74,8 @@ export interface CommandContext {
   current?: Job;
   /** The selection `current` belongs to (several when several are selected), else [current]. */
   targets: Job[];
+  /** A request for `current`, or a bulk action, is still running: its Pause, Resume and Retry wait. */
+  busy?: boolean;
   /** The sidebar as shown in Downloads. */
   sidebar: 'open' | 'rail' | 'hidden';
   /** What Settings needs, so FLUX Command can find a single setting (settingRows.tsx). */
@@ -166,7 +168,7 @@ function selectionCommands(ctx: CommandContext): Command[] {
   const { current } = ctx;
   if (!current || ctx.workspace !== 'Downloads') return [];
   // The row menu's choices (actionModel.ts), those that can run now.
-  const choices = jobChoices(current, ctx.targets).filter((choice) => choice.enabled);
+  const choices = jobChoices(current, ctx.targets, ctx.busy).filter((choice) => choice.enabled);
   return choices.map((choice) => ({
     id: 'selection-' + choice.id,
     group: 'Selection',

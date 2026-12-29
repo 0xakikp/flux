@@ -5,7 +5,9 @@ import type { Job } from '../src/downloads.ts';
 import {
   routeLabel,
   isActive,
+  isStoppedExport,
   isWaiting,
+  matchesStatus,
   matchesView,
   statusLabel,
   views,
@@ -88,4 +90,25 @@ test('the inspector names the route a transfer was given, and says what a direct
   assert.equal(routeLabel({ useTor: false, type: 'magnet' }), 'Direct · peers and trackers see your IP address');
   assert.equal(routeLabel({ type: 'torrent' }), 'Direct · peers and trackers see your IP address');
   assert.equal(routeLabel({ useTor: false, type: 'http' }), 'Direct');
+});
+
+test('an export the person stopped is not a failure: not in Failed, and labelled Stopped', () => {
+  const stopped = job({ type: 'convert', status: 'error', error: 'Cancelled by user' });
+  assert.equal(isStoppedExport(stopped), true);
+  assert.equal(matchesView(stopped, 'Failed'), false);
+  assert.equal(matchesView(stopped, 'All transfers'), true);
+  assert.equal(matchesStatus(stopped, 'error'), false);
+  assert.equal(matchesStatus(stopped, 'any'), true);
+  assert.equal(statusLabel(stopped), 'Stopped');
+  // An export that failed on its own is a failure; so is a download cancelled with `flx cancel`,
+  // which keeps its Retry.
+  for (const failed of [
+    job({ type: 'convert', status: 'error', error: 'FFmpeg exited with code 1' }),
+    job({ type: 'http', status: 'error', error: 'Cancelled by user' }),
+  ]) {
+    assert.equal(isStoppedExport(failed), false);
+    assert.equal(matchesView(failed, 'Failed'), true);
+    assert.equal(matchesStatus(failed, 'error'), true);
+    assert.equal(statusLabel(failed), 'Failed');
+  }
 });

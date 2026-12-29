@@ -1,12 +1,12 @@
 import type { FastifyInstance } from 'fastify';
-import { execSync } from 'child_process';
 import { readdir, stat, statfs } from 'fs/promises';
 import os from 'os';
-import { join, extname } from 'path';
+import { basename, join, extname } from 'path';
+import { unreadableFiles } from '../utils/durable.js';
 import { downloadManager, SettingError } from '../services/download-manager.js';
 import { settingRanges } from '../utils/settings.js';
 
-import { checkExtractorUpdate, toolVersions } from '../utils/dependencies.js';
+import { checkExtractorUpdate, findSystemBinary, toolVersions } from '../utils/dependencies.js';
 import { FetchError, RouteError } from '../services/routed-fetch.js';
 import { engineVersion } from '../version.js';
 import { downloadRoot, env, stateDirNames } from '../utils/brand.js';
@@ -121,6 +121,7 @@ export async function systemRoutes(fastify: FastifyInstance) {
       highThroughput: downloadManager.getHighThroughput(),
       ...downloadManager.settings(),
       torProxy: downloadManager.getTorProxy(),
+      torProxyRequiresAuth: downloadManager.torProxyRequiresAuth(),
       // Settings an environment variable sets, by name: the app shows them as fixed.
       fixed,
       ranges: settingRanges,
@@ -178,27 +179,14 @@ export async function systemRoutes(fastify: FastifyInstance) {
 
   fastify.get('/system/health', async () => {
     const checks = {
-      aria2c: false,
-      ytDlp: false,
-      ffmpeg: false,
+      aria2c: !!findSystemBinary('aria2c'),
+      ytDlp: !!findSystemBinary('yt-dlp'),
+      ffmpeg: !!findSystemBinary('ffmpeg'),
     };
 
-    try {
-      execSync('which aria2c');
-      checks.aria2c = true;
-    } catch { /* no-op */ }
-
-    try {
-      execSync('which yt-dlp');
-      checks.ytDlp = true;
-    } catch { /* no-op */ }
-
-    try {
-      execSync('which ffmpeg');
-      checks.ffmpeg = true;
-    } catch { /* no-op */ }
-
-    return { status: 'ok', tools: checks };
+    // State files FLUX could not read and keeps as they are, without saving changes over them.
+    const unreadable = unreadableFiles().map(({ file, reason }) => ({ file: basename(file), reason }));
+    return { status: unreadable.length ? 'degraded' : 'ok', tools: checks, ...(unreadable.length ? { unreadable } : {}) };
   });
 
   fastify.post('/system/speed-limit', async (request) => {

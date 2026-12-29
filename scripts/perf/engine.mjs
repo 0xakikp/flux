@@ -5,6 +5,7 @@
 //
 // Every run gets its own temporary HOME and DOWNLOAD_DIR, a random token and port 3201;
 // nothing outside the temporary folder is read or written. Results: JSON lines on stdout.
+import assert from 'node:assert/strict';
 import { spawn, execFileSync } from 'node:child_process';
 import { mkdir, mkdtemp, rm, writeFile, stat } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
@@ -53,7 +54,7 @@ for (const n of [0, 100, 1000, 10000]) {
   const t0 = performance.now();
   const engine = spawn(process.execPath, ['dist/index.js'], {
     cwd: backend,
-    env: { PATH: process.env.PATH, HOME: home, DOWNLOAD_DIR: dl, FLUX_TOKEN: TOKEN, FLUX_PORT: String(port), PORT: String(port), LOG_LEVEL: 'warn' },
+    env: { PATH: process.env.PATH, HOME: home, DOWNLOAD_DIR: dl, FLUX_ISOLATED: '1', FLUX_TOKEN: TOKEN, FLUX_PORT: String(port), PORT: String(port), LOG_LEVEL: 'warn' },
     stdio: ['ignore', 'ignore', 'pipe'],
   });
   let err = '';
@@ -64,7 +65,7 @@ for (const n of [0, 100, 1000, 10000]) {
   for (let i = 0; i < 300 && readyMs === null; i++) {
     try {
       const res = await fetch(api, { headers });
-      if (res.ok) { count = (await res.json()).length; readyMs = performance.now() - t0; }
+      if (res.ok) { count = (await res.json()).downloads.length; readyMs = performance.now() - t0; }
     } catch {}
     if (readyMs === null) await delay(20);
   }
@@ -78,6 +79,7 @@ for (const n of [0, 100, 1000, 10000]) {
   const rssKB = Number(execFileSync('ps', ['-o', 'rss=', '-p', String(engine.pid)]).toString().trim());
   engine.kill('SIGTERM');
   await new Promise((r) => engine.once('exit', r));
+  assert.equal(count, n, 'the engine lists the whole synthetic queue');
   const row = {
     records: n, listed: count, stateFileMB: +(stateBytes / 1048576).toFixed(2),
     startToListMs: Math.round(readyMs), listMedianMs: +median(lat).toFixed(1), listPayloadMB: +(bytes[0] / 1048576).toFixed(2),
@@ -111,7 +113,7 @@ for (const n of [0, 100, 1000, 10000]) {
   const port = 3201;
   const engine = spawn(process.execPath, ['dist/index.js'], {
     cwd: backend,
-    env: { PATH: process.env.PATH, HOME: home, DOWNLOAD_DIR: dl, FLUX_TOKEN: TOKEN, FLUX_PORT: String(port), PORT: String(port), LOG_LEVEL: 'warn' },
+    env: { PATH: process.env.PATH, HOME: home, DOWNLOAD_DIR: dl, FLUX_ISOLATED: '1', FLUX_TOKEN: TOKEN, FLUX_PORT: String(port), PORT: String(port), LOG_LEVEL: 'warn' },
     stdio: 'ignore',
   });
   const api = `http://127.0.0.1:${port}/api/v1/downloads`;
@@ -140,6 +142,8 @@ for (const n of [0, 100, 1000, 10000]) {
   await new Promise((r) => engine.once('exit', r));
   source.closeAllConnections();
   source.close();
+  assert.equal(final.status, 'downloading');
+  assert.ok(final.downloaded > 0, 'the active measurement moved data');
   const row = { scenario: 'one active transfer', records: n, seconds, status: final.status, stateWrites: writes, stateFileMB: +(size / 1048576).toFixed(2), writtenMB: +((writes * size) / 1048576).toFixed(1) };
   out.push(row);
   console.log(JSON.stringify(row));

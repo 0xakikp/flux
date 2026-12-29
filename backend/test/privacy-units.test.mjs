@@ -80,9 +80,16 @@ test('the source address goes to yt-dlp and curl on standard input, never as an 
   assert.throws(() => curlSource('https://a.test/\nurl = "http://evil"'), /control characters/);
 });
 
-test('tools do not inherit the engine token or the app login channel', () => {
-  const env = toolEnv({ PATH: '/bin', FLUX_TOKEN: 'x', KELEX_TOKEN: 'y', FLUX_VAULT_SOCKET: '/s', FLUX_TOR_PROXY: 'socks5h://127.0.0.1:9050' });
-  assert.deepEqual(env, { PATH: '/bin', FLUX_TOR_PROXY: 'socks5h://127.0.0.1:9050' });
+test('tools do not inherit the engine token, app login channel or Tor proxy credentials', () => {
+  const env = toolEnv({
+    PATH: '/bin',
+    FLUX_TOKEN: 'x',
+    KELEX_TOKEN: 'y',
+    FLUX_VAULT_SOCKET: '/s',
+    FLUX_TOR_PROXY: 'socks5h://fixture:fixture-password@127.0.0.1:9050',
+    KELEX_TOR_PROXY: 'socks5h://fixture:legacy-password@127.0.0.1:9050',
+  });
+  assert.deepEqual(env, { PATH: '/bin' });
 });
 
 test('flx --debug hides passwords, tokens and logins in URLs', () => {

@@ -29,7 +29,7 @@ import {
 } from 'lucide-react';
 import { TabList } from './Tabs';
 import { tabPanel } from './tabModel';
-import { kind, size as bytes, type Job } from './downloads';
+import { isStoppedExport, kind, size as bytes, type Job } from './downloads';
 import { useStudio, type Studio } from './useStudio';
 import {
   bitRateLabel,
@@ -951,7 +951,7 @@ function Queue({ studio: s, jobs, showJob }: { studio: Studio; jobs: Job[]; show
           {exports.map((job) => {
             const encoding = job.status === 'converting';
             const done = job.status === 'completed';
-            const cancelled = job.status === 'error' && job.error === 'Cancelled by user';
+            const cancelled = isStoppedExport(job);
             const planned = s.sent[job.id]?.name;
             const renamed = done && planned && planned !== job.filename;
             const state = encoding ? 'converting' : done ? 'completed' : cancelled ? 'cancelled' : 'error';

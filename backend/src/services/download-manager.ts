@@ -1,14 +1,13 @@
-import { execFile } from 'node:child_process';
 import { chmod, mkdir, unlink, lstat, stat, writeFile, rename, readdir, realpath, link, copyFile, rm } from 'node:fs/promises';
 import { constants } from 'node:fs';
 import { safeName, browserName, fileInfo, sessionJar } from './source-info.js';
-import { promisify, stripVTControlCharacters } from 'node:util';
+import { stripVTControlCharacters } from 'node:util';
 import { dirname, join, basename, extname, resolve, sep } from 'node:path';
 import net from 'node:net';
 import { randomUUID } from 'node:crypto';
 import { logger } from '../utils/logger.js';
 import { downloadRoot, env, partialPrefix, stateDir, stateDirNames } from '../utils/brand.js';
-import { readJsonState, writeJsonDurably } from '../utils/durable.js';
+import { blockWrites, readJsonState, UnreadableStateError, writeJsonDurably } from '../utils/durable.js';
 import { quarantine } from '../utils/quarantine.js';
 import { parseRate } from '../utils/rate.js';
 import {
@@ -26,9 +25,12 @@ import { resolveBinary } from '../utils/dependencies.js';
 import { availableName, directoryNames, fetchedTorrent, hasRoute, inferType, isMediaPage, transfer } from './transfer.js';
 import { bandwidthGate, type GateLease } from './bandwidth.js';
 import { describeNetworkFailure, networkFailure, type NetworkFailure } from '../utils/network-failure.js';
-import { toolEnv } from '../utils/children.js';
+import { execTool, toolEnv } from '../utils/children.js';
+import { AwakeClock } from '../utils/clock.js';
+import { DestinationRefused, hostKind, isOrigin, storedPolicy } from '../utils/destinations.js';
+import { NetworkWaits } from './network-wait.js';
 import { credentialStore, newProxyKey, validProxyKey } from './credentials.js';
-import { HIDDEN, ProxyAddressError, publicProxy, redactText, rememberLogin, splitProxy, withLogin, type ProxyLogin } from '../utils/redact.js';
+import { HIDDEN, ProxyAddressError, publicProxy, redactLogLine, redactText, rememberLogin, splitProxy, withLogin, type ProxyLogin } from '../utils/redact.js';
 import { leaseProxy, routeProxy, type ToolProxy } from './tool-options.js';
 import type { FetchRoute } from './routed-fetch.js';
 
@@ -42,11 +44,12 @@ export const TOR_SETTING = 'Settings › Privacy › "Use Tor for new downloads"
  */
 export class RouteRefusal extends Error {}
 
-const execFileAsync = promisify(execFile);
+// Short tools in their own process groups, so none outlives a killed engine (utils/children.ts).
+const execFileAsync = execTool;
 const logClock = new Intl.DateTimeFormat('en-GB', { timeStyle: 'medium', hour12: false });
 const timeout = /timed?\s*out|timeout|network is unreachable|connection reset|curl:\s*\(28\)/i;
 const permanent =
-  /certificate|certificat|self.signed|unsupported url|not installed|ENOENT|HTTP(?: Error)? (?:400|401|404|410)|error: 404|requested format is not available|DRM protected|No peers sent data|unsupported proxy/i;
+  /certificate|certificat|self.signed|unsupported url|not installed|ENOENT|HTTP(?: Error)? (?:400|401|404|410)|error: 404|requested format is not available|DRM protected|No peers sent data|unsupported proxy|does not give a browser session or site login to FFmpeg/i;
 
 function legacyCookies(raw: string, url: URL): BrowserCookie[] {
   return raw.split(';').flatMap((pair) => {
@@ -110,8 +113,6 @@ const STATE_FILE = join(STATE_DIR, 'state.json');
 // from now on store `useTor: false` (direct), which older engines read as before.
 const STATE_VERSION = 6;
 const PROGRESS_SAVE_MS = 15000;
-// Seconds between checks while a transfer waits for its network; the last step repeats.
-const NETWORK_BACKOFF_S = [5, 10, 20, 40, 60];
 
 /** "9 seconds", "30 minutes", "2 hours". */
 function span(ms: number) {
@@ -228,8 +229,17 @@ class DownloadManager {
   private static MAX_LOG_LINES = 200;
   private downloads: Map<string, Download> = new Map();
   private attempts = new Map<string, { controller: AbortController; done: Promise<void> }>();
+  private refusedSave = false;
+  /** How far each transfer had got when it last failed (bytes), to tell a new failure from a repeat. */
+  private progressMark = new Map<string, number>();
   private removing = new Set<string>();
   private sessions = new Map<string, BrowserCookie[]>();
+  /**
+   * Retries and network checks are timed on the awake clock (utils/clock.ts): sleep does not
+   * count, and setting the wall clock neither brings them forward nor holds them back.
+   */
+  private clock = new AwakeClock();
+  /** When each scheduled retry or network check is due, on the awake clock. */
   private retryAt = new Map<string, number>();
   private thumbnails = new Map<string, Promise<string | undefined>>();
   private thumbnailQueue: Promise<unknown> = Promise.resolve();
@@ -238,8 +248,8 @@ class DownloadManager {
   private logs: Map<string, string[]> = new Map();
   private torRetried: Set<string> = new Set();
   private queue: string[] = [];
-  /** Checks made in each transfer's current wait for the network, for the backoff. */
-  private networkChecks = new Map<string, number>();
+  /** Each transfer's current wait for the network: when it began and its backoff (services/network-wait.ts). */
+  private networkWaits = new NetworkWaits(this.clock);
   /** The transfers running or waiting at quit, noted before shutdown pauses them (saved as `active`). */
   private quitActive?: string[];
 
@@ -273,6 +283,16 @@ class DownloadManager {
   /** The Tor proxy's address, without any login. */
   getTorProxy(): string {
     return this.torPublic;
+  }
+
+  /** Whether another client can use the Tor proxy without knowing its login. */
+  torProxyRequiresAuth(): boolean {
+    try {
+      return !!splitProxy(this.torProxy).login;
+    } catch {
+      // A client must refuse an unusable route, even if the public address still looks valid.
+      return true;
+    }
   }
 
   /**
@@ -392,8 +412,9 @@ class DownloadManager {
 
   private appendLog(id: string, chunk: string) {
     const buf = this.logs.get(id) || [];
-    // Tool output can echo a proxy URL or a login: the job log (API, export) never keeps one.
-    for (const line of redactText(stripVTControlCharacters(chunk)).split('\n')) {
+    // Tool output can echo a proxy URL, a login, a cookie or a signed link: the job log (API,
+    // Copy activity log, flx logs) keeps each URL's host and path, without its query or login.
+    for (const line of redactLogLine(stripVTControlCharacters(chunk)).split('\n')) {
       if (line.trim()) buf.push('[' + logClock.format(Date.now()) + '] ' + line.trimEnd());
     }
     while (buf.length > DownloadManager.MAX_LOG_LINES) buf.shift();
@@ -499,6 +520,12 @@ class DownloadManager {
           if (typeof d.proxy === 'string' && d.proxy) await this.moveProxyLogin(d);
           else delete d.proxy;
           if (d.proxyCredential !== undefined && !validProxyKey(d.proxyCredential)) delete d.proxyCredential;
+          // A feed item keeps its destination policy across restarts; anything else there goes.
+          if (d.automated !== undefined) {
+            const policy = storedPolicy(d.automated);
+            if (policy) d.automated = policy;
+            else delete d.automated;
+          }
           if (d.type === 'convert' && (d.status === 'converting' || d.status === 'paused')) {
             d.status = 'error'; d.eta = 'Interrupted';
             d.error = 'Export interrupted. Open the source in Media Studio to export again.';
@@ -560,7 +587,9 @@ class DownloadManager {
       await this.releaseProxyLogins();
     } catch (err: any) {
       if (err.code !== 'ENOENT') {
-        logger.error({ err }, 'Failed to load download state');
+        // What could not be loaded must not be replaced by what was: the queue is kept as it is.
+        blockWrites(STATE_FILE, err.code ?? 'it could not be loaded');
+        logger.error({ err }, 'Failed to load download state; FLUX will not overwrite state.json');
       }
     } finally {
       this.loaded = true;
@@ -651,16 +680,21 @@ class DownloadManager {
       if (this.staleBackup) {
         // The copy made at load still held the logins that moved to the credential store.
         this.staleBackup = false;
-        await copyFile(STATE_FILE, STATE_FILE + '.bak')
-          .then(() => chmod(STATE_FILE + '.bak', 0o600))
+        await writeJsonDurably(STATE_FILE + '.bak', data)
           .catch((err: Error) => {
             this.staleBackup = true;
             logger.warn({ error: err.message }, 'Could not rewrite the backup of the queue');
           });
       }
     } catch (err) {
-      this.dirty = true;
-      logger.error({ err }, 'Failed to save download state');
+      if (err instanceof UnreadableStateError) {
+        // Said once: the save is refused every second until the engine restarts.
+        if (!this.refusedSave) logger.error({ file: err.file }, err.message);
+        this.refusedSave = true;
+      } else {
+        this.dirty = true;
+        logger.error({ err }, 'Failed to save download state');
+      }
     } finally {
       this.flushing = false;
     }
@@ -700,6 +734,8 @@ class DownloadManager {
 
   private processQueue() {
     if (this.stopping || !this.loaded) return;
+    // Read every second, so the clock tells time asleep from time awake.
+    if (this.clock.slept() > 0) this.woke();
     // Torrents cannot go through the gate, so web transfers sharing the total get what they leave.
     if (this.settings().totalLimit) {
       let torrents = 0;
@@ -709,15 +745,19 @@ class DownloadManager {
     } else bandwidthGate.setReserved(0);
     while (this.running() < this.settings().maxConcurrent) {
       const index = this.queue.findIndex(
-        (id) => !this.attempts.has(id) && (this.retryAt.get(id) || 0) <= Date.now(),
+        (id) => !this.attempts.has(id) && (this.retryAt.get(id) || 0) <= this.clock.now(),
       );
       if (index < 0) break;
       const [id] = this.queue.splice(index, 1);
       const download = this.downloads.get(id);
       if (download?.status === 'queued') {
+        // Registered before it starts: a transfer refused before its first await (an old torrent
+        // with a route, a lost proxy login) finishes inside this call, and its finally must find
+        // and remove this entry, or the entry would hold a slot until the engine restarts.
         const controller = new AbortController();
-        const done = this.startDownload(download, controller);
-        this.attempts.set(id, { controller, done });
+        const attempt = { controller, done: Promise.resolve() };
+        this.attempts.set(id, attempt);
+        attempt.done = this.startDownload(download, controller);
       }
     }
   }
@@ -767,6 +807,19 @@ class DownloadManager {
         : input.type || (customizeMedia ? 'youtube' : inferType(url));
     const torrentType = type === 'torrent' || type === 'magnet';
     if (torrentType) this.torrentRoute(input);
+    // A link FLUX found on its own (a feed item) that names this Mac or the local network outright
+    // is refused now; a name is checked when the transfer connects (services/bandwidth.ts).
+    const automated = input.automated && storedPolicy(input.automated);
+    if (automated && url.protocol !== 'magnet:') {
+      const kind = hostKind(url.hostname);
+      const port = Number(url.port) || (url.protocol === 'https:' ? 443 : 80);
+      if (kind && kind !== 'public' && !(kind === 'private' && automated.private) && !isOrigin(automated, url.hostname, port))
+        throw new DestinationRefused(
+          'FLUX did not add ' + url.hostname + ': that address is ' +
+            (kind === 'local' ? 'on this Mac, or is link-local, multicast or reserved' : 'on the local network, and this feed is not') +
+            '. A feed item may lead only to the internet' + (automated.private ? ' or the local network.' : '.'),
+        );
+    }
     // The proxy's address and its login part here: the job, the API and state.json get the address.
     let route: ReturnType<typeof splitProxy> | undefined;
     try {
@@ -847,6 +900,7 @@ class DownloadManager {
       proxy: route?.address || (tor ? this.torPublic : undefined),
       proxyCredential,
       seedTime: input.seedTime,
+      automated,
     };
     if (route?.login) {
       const { key, saved } = this.proxyKeyFor(route.address, route.login);
@@ -933,6 +987,8 @@ class DownloadManager {
     let lease: GateLease | undefined;
     /** The lease shares the total limit (rather than only carrying the route). */
     let shared = false;
+    /** The lease is there only to check where a feed's transfer connects (no route, no shared limit). */
+    let guardOnly = false;
     let settled = '';
     try {
       const torrent = download.type === 'torrent' || download.type === 'magnet';
@@ -956,9 +1012,33 @@ class DownloadManager {
       }
       const cookieFile = await sessionJar(download.url, this.sessions.get(download.id));
       if (cookieFile) cookieDir = dirname(cookieFile);
+      // A transfer FLUX added on its own (a feed item) goes through the engine's loopback gate from
+      // its first request, so every connection it makes (the name probe, redirects, a torrent file
+      // and that torrent's HTTP trackers) is checked against where it may go (utils/destinations.ts).
+      // Without the gate it does not start. BitTorrent peers and DHT do not use a proxy.
+      if (download.automated) {
+        const metered = !!this.settings().totalLimit && !torrent;
+        if (metered) bandwidthGate.setLimit(this.speedLimitBps);
+        lease = await bandwidthGate
+          .open(download.id, {
+            upstream: route,
+            ipv4: !!download.retries && !download.proxy,
+            metered,
+            destinations: download.automated,
+            onRefused: (message) => this.appendLog(download.id, message),
+          })
+          .catch(() => undefined);
+        controller.signal.throwIfAborted();
+        if (!lease)
+          throw new RouteRefusal(
+            'FLUX checks where a feed\'s downloads connect through its own loopback gate, which cannot use this route. FLUX did not start it.',
+          );
+        shared = metered;
+        guardOnly = !metered;
+      }
       if (download.discoverFilename && !download.outputPath) {
-        // curl takes the route and its login on standard input.
-        const info = await fileInfo(download, cookieFile, controller.signal, routeTool).catch(() => null);
+        // curl takes the route (or the gate) and its login on standard input.
+        const info = await fileInfo(download, cookieFile, controller.signal, lease ? leaseProxy(lease) : routeTool).catch(() => null);
         controller.signal.throwIfAborted();
         if (info) {
           download.discoverFilename = false;
@@ -996,7 +1076,7 @@ class DownloadManager {
       download.category = category;
       // With the total limit on, web transfers share one budget through the engine's loopback gate.
       // Torrents cannot: BitTorrent peer traffic does not use HTTP proxies. They keep their own limit.
-      if (this.settings().totalLimit && !torrent) {
+      if (this.settings().totalLimit && !torrent && !lease) {
         bandwidthGate.setLimit(this.speedLimitBps);
         let why = 'Its proxy cannot be chained through the shared limit';
         lease = await bandwidthGate
@@ -1022,6 +1102,7 @@ class DownloadManager {
         limit: shared ? 0 : (download.torrentDownloadLimit ?? this.speedLimitBps),
         // The gate, or the route itself; the tools get it, login included, on standard input.
         proxy: lease ? leaseProxy(lease) : routeTool,
+        guardOnly,
         uploadLimit: download.torrentUploadLimit?.toString() ?? this.uploadLimit,
         highThroughput: this.highThroughput,
         ipv4: !!download.retries && !download.proxy,
@@ -1051,7 +1132,7 @@ class DownloadManager {
       let saved = await transfer(context);
       controller.signal.throwIfAborted();
       // aria2 saved a torrent or Metalink file instead of following it (a route, or the shared limit).
-      if (download.type === 'http' && (hasRoute(download) || lease)) {
+      if (download.type === 'http' && (hasRoute(download) || (lease && !guardOnly))) {
         const kept = await fetchedTorrent(saved);
         controller.signal.throwIfAborted();
         if (kept) {
@@ -1141,6 +1222,10 @@ class DownloadManager {
       // Through the shared limit a tool sees only the gate's 502; the gate knows what failed.
       const gateFailure = lease?.failure();
       if (gateFailure && /\b502\b|Bad Gateway|Proxy connection failed/i.test(reason)) reason += ' (' + redactText(gateFailure) + ')';
+      // The gate refused a connection this feed's transfer may not make: that is why it stopped,
+      // and trying again would be refused again.
+      const destination = lease?.refusal();
+      if (destination) reason = download.type === 'torrent' || download.type === 'magnet' ? reason + ' (' + destination + ')' : destination;
       this.appendLog(download.id, reason);
       const geo = /geo.restrict|not available in your country/i.test(reason);
       if (!refused && geo && !download.proxy && download.useTor !== false && !this.torRetried.has(download.id) && (await this.checkTor())) {
@@ -1150,15 +1235,22 @@ class DownloadManager {
         download.useTor = true;
         this.scheduleRetry(download, reason, 1000);
       } else if (!controller.signal.aborted) {
-        const final = refused || permanent.test(reason);
+        const final = refused || !!destination || permanent.test(reason);
         const network = final ? undefined : networkFailure(reason);
+        // A failure after the transfer got well past where it last failed starts a new count, so
+        // hours of good progress do not keep the retries an earlier hiccup used up.
+        const reached = download.downloaded || 0;
+        const mark = this.progressMark.get(download.id);
+        if (mark !== undefined && download.retries && reached > mark + Math.max(1048576, (download.size || 0) / 100))
+          download.retries = 0;
+        this.progressMark.set(download.id, Math.max(mark ?? 0, reached));
         if (!final && !download.waiting && (download.retries || 0) < this.settings().maxRetries) {
           download.retries = (download.retries || 0) + 1;
           this.scheduleRetry(download, reason, Math.min(30000, 2000 * 2 ** (download.retries - 1)));
           if (timeout.test(reason) && download.type === 'youtube' && !download.proxy)
             this.appendLog(download.id, 'Retrying the connection over IPv4.');
         } else if (!network || !this.waitForNetwork(download, reason, network)) {
-          const waited = download.waiting && network ? Date.now() - (Date.parse(download.waitingSince ?? '') || Date.now()) : 0;
+          const waited = download.waiting && network ? this.networkWaits.waited(download.id) : 0;
           this.clearWaiting(download);
           download.status = 'error';
           download.eta = '—';
@@ -1169,7 +1261,7 @@ class DownloadManager {
     } finally {
       lease?.close();
       if (cookieDir) await rm(cookieDir, { recursive: true, force: true }).catch(() => {});
-      this.attempts.delete(download.id);
+      if (this.attempts.get(download.id)?.controller === controller) this.attempts.delete(download.id);
       download.speed = 0;
       if (download.uploadSpeed !== undefined) download.uploadSpeed = 0;
       if (this.downloads.has(download.id)) this.broadcast(download);
@@ -1200,7 +1292,7 @@ class DownloadManager {
     download.status = 'queued';
     download.error = reason;
     download.eta = 'Retrying';
-    this.retryAt.set(download.id, Date.now() + delay);
+    this.retryAt.set(download.id, this.clock.now() + delay);
     this.appendLog(download.id, 'Retry scheduled in ' + Math.ceil(delay / 1000) + 's.');
     this.requeue(download);
   }
@@ -1214,14 +1306,9 @@ class DownloadManager {
    */
   private waitForNetwork(download: Download, reason: string, kind: NetworkFailure): boolean {
     const limit = Math.round(this.settings().networkWait * 60000);
-    const now = Date.now();
-    const since = (download.waiting && Date.parse(download.waitingSince ?? '')) || now;
-    const until = since + limit;
-    if (!(limit > 0) || now >= until) return false;
-    const checks = this.networkChecks.get(download.id) ?? 0;
-    this.networkChecks.set(download.id, checks + 1);
-    // The last check comes when the wait ends, so it never fails early or runs long.
-    const at = Math.min(now + NETWORK_BACKOFF_S[Math.min(checks, NETWORK_BACKOFF_S.length - 1)] * 1000, until);
+    // Time asleep does not count (utils/clock.ts): a Mac that slept through the wait still waits.
+    const plan = this.networkWaits.plan(download.id, limit, !!download.waiting);
+    if (!plan) return false;
     if (!download.waiting) {
       const route = download.useTor ? ' through Tor' : download.proxy ? ' through its proxy' : '';
       this.appendLog(
@@ -1231,16 +1318,41 @@ class DownloadManager {
       );
     }
     download.waiting = 'network';
-    download.waitingSince = new Date(since).toISOString();
-    download.waitingUntil = new Date(until).toISOString();
-    download.nextAttemptAt = new Date(at).toISOString();
+    download.waitingSince = plan.since;
+    download.waitingUntil = plan.until;
+    download.nextAttemptAt = plan.next;
     download.status = 'queued';
     download.eta = 'Retrying';
     download.error = reason;
-    this.retryAt.set(download.id, at);
-    this.appendLog(download.id, 'Next check in ' + Math.ceil((at - now) / 1000) + 's.');
+    this.retryAt.set(download.id, plan.at);
+    this.appendLog(download.id, 'Next check in ' + Math.ceil((plan.at - this.clock.now()) / 1000) + 's.');
     this.requeue(download);
     return true;
+  }
+
+  /**
+   * The Mac woke from sleep (or the engine was stopped for a while). Transfers waiting for the
+   * network are checked within a few seconds, with their backoff from the start, rather than at
+   * the end of an interval that began before the sleep. Their waits go on: sleep did not count,
+   * so the times shown for them move on by the time asleep.
+   */
+  private woke() {
+    const soon = this.networkWaits.woke();
+    const now = this.clock.now();
+    const wall = this.clock.wall();
+    const limit = Math.round(this.settings().networkWait * 60000);
+    for (const id of this.queue) {
+      const download = this.downloads.get(id);
+      if (!download?.waiting || this.attempts.has(id)) continue;
+      const at = Math.min(this.retryAt.get(id) ?? soon, soon);
+      this.retryAt.set(id, at);
+      download.nextAttemptAt = new Date(wall + Math.round(at - now)).toISOString();
+      const since = wall - Math.round(this.networkWaits.waited(id));
+      download.waitingSince = new Date(since).toISOString();
+      download.waitingUntil = new Date(since + limit).toISOString();
+      this.appendLog(id, 'The Mac woke from sleep. Next check in ' + Math.max(1, Math.ceil((at - now) / 1000)) + 's.');
+      this.broadcast(download);
+    }
   }
 
   /** Data is arriving again: the wait is over. */
@@ -1256,7 +1368,7 @@ class DownloadManager {
     delete download.waitingSince;
     delete download.waitingUntil;
     delete download.nextAttemptAt;
-    this.networkChecks.delete(download.id);
+    this.networkWaits.clear(download.id);
   }
 
   /**
@@ -1454,6 +1566,9 @@ class DownloadManager {
       download.type === 'convert'
     )
       return false;
+    // Resuming is the person's choice: the transfer gets its whole retry budget again.
+    download.retries = 0;
+    this.progressMark.delete(id);
     this.enqueue(download);
     this.appendLog(id, 'Queued to resume.');
     return true;
@@ -1480,6 +1595,10 @@ class DownloadManager {
       const stop = this.stoppers.get(id);
       if (!stop || download.status !== 'converting') return false;
       stop();
+    } else if (!['queued', 'downloading', 'paused'].includes(download.status)) {
+      // A finished, seeding or failed transfer has nothing to cancel: its file stays complete and
+      // it is not counted as failed.
+      throw new SettingError('This transfer is not running or waiting, so there is nothing to cancel.', 409);
     }
     this.queue = this.queue.filter((queued) => queued !== id);
     this.attempts.get(id)?.controller.abort();
@@ -1578,7 +1697,7 @@ class DownloadManager {
       this.sessions.delete(id);
       this.retryAt.delete(id);
       this.torRetried.delete(id);
-      this.networkChecks.delete(id);
+      this.networkWaits.clear(id);
       // Its proxy login goes with the last job that names it.
       this.unmovedLogins.delete(id);
       if (download.proxyCredential) await this.releaseProxyLogins([download.proxyCredential]);
@@ -1614,6 +1733,7 @@ class DownloadManager {
       download.progress = download.downloaded = download.size = 0;
     }
     download.retries = 0;
+    this.progressMark.delete(id);
     this.torRetried.delete(id);
     this.enqueue(download);
     return true;

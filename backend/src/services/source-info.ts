@@ -2,6 +2,7 @@ import { rm, writeFile } from 'node:fs/promises';
 import { basename, join } from 'node:path';
 import type { BrowserCookie, DownloadCreateInput } from '../models/download.js';
 import { findSystemBinary, resolveBinary } from '../utils/dependencies.js';
+import { toolRoute } from './routed-fetch.js';
 import { spawnTool, stopTool } from '../utils/children.js';
 import { privateTemp } from '../utils/private-temp.js';
 import { redactText } from '../utils/redact.js';
@@ -49,10 +50,20 @@ export function lookup(
 }
 export const browserName = /^(chrome|chromium|brave|firefox|edge|opera|safari|vivaldi)(?::[^\r\n=]+)?$/i;
 
+// Invisible format characters (Unicode Cf): bidi controls such as U+202E, which would show
+// "invoice<U+202E>fdp.exe" as "invoiceexe.pdf", the bidi marks U+200E, U+200F and U+061C, zero-width
+// spaces, U+FEFF, soft hyphens and tag characters. None of them belongs in a file name.
+// Zero-width joiners (U+200C, U+200D) are kept between two non-ASCII characters, where Persian,
+// Indic scripts and emoji need them; anywhere else they go too.
+const FORMAT = /(?![\u200c\u200d])\p{Cf}/gu;
+const LONE_JOINER = /(?<![^\x00-\x7f])[\u200c\u200d]|[\u200c\u200d](?![^\x00-\x7f])/gu;
+
 export function safeName(raw: string) {
   const clean = raw
     .normalize('NFC')
-    .replace(/[\x00-\x1f<>:"/\\|?*]/g, '_')
+    .replace(FORMAT, '')
+    .replace(LONE_JOINER, '')
+    .replace(/[\p{Cc}\u2028\u2029<>:"/\\|?*]/gu, '_')
     .replace(/^[. ]+|[. ]+$/g, '');
   let name = '';
   for (const char of clean) {
@@ -94,8 +105,10 @@ export function extractorContext(
   jar?: string,
   proxy?: ToolProxy,
   target: string = job.url,
-): { args: string[]; input: string } {
+): { args: string[]; input: string; secret: boolean } {
   const args = ['--ignore-config', '--no-playlist'];
+  // Whether yt-dlp gets a browser session or a site login, which it would hand on to FFmpeg.
+  let secret = false;
   const config: string[] = [];
   if (proxy) config.push(...ytdlpProxyOptions(proxy));
   if (/[\x00-\x1f\x7f]/.test(target + (job.referer ?? '') + (job.userAgent ?? '')))
@@ -105,8 +118,12 @@ export function extractorContext(
   if (jar) args.push('--cookies', jar);
   else if (job.cookiesFromBrowser && browserName.test(job.cookiesFromBrowser))
     args.push('--cookies-from-browser', job.cookiesFromBrowser);
+  if (args.includes('--cookies') || args.includes('--cookies-from-browser')) secret = true;
   const credentials = credentialStore.getForUrl(job.url);
-  if (credentials) config.push(...ytdlpLoginOptions(credentials.username, credentials.password));
+  if (credentials) {
+    config.push(...ytdlpLoginOptions(credentials.username, credentials.password));
+    secret = true;
+  }
   // A config file's arguments that are not options are addresses, as on a command line. "--"
   // cannot mark the address here: yt-dlp would read the command line's own options after it as
   // addresses. So nothing that starts with "-" goes in (every address FLUX passes starts with a
@@ -120,7 +137,7 @@ export function extractorContext(
     const node = deno ? null : findSystemBinary('node');
     if (deno || node) args.push('--js-runtimes', deno ? 'deno:' + deno : 'node:' + node);
   }
-  return { args, input: config.join('\n') + '\n' };
+  return { args, input: config.join('\n') + '\n', secret };
 }
 
 function fromPath(url: string) {
@@ -216,7 +233,8 @@ interface SourceFormat {
   has_drm?: boolean;
 }
 export async function videoInfo(job: Context, jar?: string, signal?: AbortSignal, proxy?: ToolProxy) {
-  const binary = await resolveBinary('yt-dlp');
+  const route = proxy && toolRoute(proxy, 'its proxy', 'the route for this source lookup');
+  const binary = await resolveBinary('yt-dlp', route);
   const context = extractorContext(job, jar, proxy);
   const args = [
     ...context.args,

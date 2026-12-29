@@ -62,7 +62,9 @@ export {
   labels,
   isActive,
   isWaiting,
+  isStoppedExport,
   views,
+  matchesStatus,
   matchesView,
   statusLabel,
   waitingNote,
@@ -174,6 +176,7 @@ export interface Config {
   /** Transfers that were running when FLUX quit start again at launch (off: they come back paused). */
   resumeOnLaunch?: boolean;
   torProxy?: string;
+  torProxyRequiresAuth?: boolean;
   /** Settings set by an environment variable, with the variable's name. */
   fixed?: Partial<Record<FixableSetting, string>>;
   ranges?: { maxConcurrent: [number, number]; maxRetries: [number, number]; networkWait?: [number, number] };

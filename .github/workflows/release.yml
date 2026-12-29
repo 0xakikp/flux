@@ -61,13 +61,14 @@ jobs:
         env:
           UPDATER_KEY: ${{ secrets.TAURI_SIGNING_PRIVATE_KEY }}
           UPDATER_PUBKEY: ${{ vars.FLUX_UPDATER_PUBKEY }}
+          UPDATER_PASSWORD: ${{ secrets.TAURI_SIGNING_PRIVATE_KEY_PASSWORD }}
           APPLE_CERTIFICATE: ${{ secrets.APPLE_CERTIFICATE }}
           APPLE_SIGNING_IDENTITY: ${{ secrets.APPLE_SIGNING_IDENTITY }}
           APPLE_ID: ${{ secrets.APPLE_ID }}
           APPLE_TEAM_ID: ${{ secrets.APPLE_TEAM_ID }}
         run: |
           set_output() { echo "$1=$2" >> "$GITHUB_OUTPUT"; echo "$1: $2"; }
-          if [ -n "$UPDATER_KEY" ] && [ -n "$UPDATER_PUBKEY" ]; then set_output updater true; else set_output updater false; fi
+          if [ -n "$UPDATER_KEY" ] && [ -n "$UPDATER_PUBKEY" ] && [ -n "$UPDATER_PASSWORD" ]; then set_output updater true; else set_output updater false; fi
           if [ -n "$APPLE_CERTIFICATE" ] && [ -n "$APPLE_SIGNING_IDENTITY" ]; then set_output apple true; else set_output apple false; fi
           if [ -n "$APPLE_CERTIFICATE" ] && [ -n "$APPLE_ID" ] && [ -n "$APPLE_TEAM_ID" ]; then set_output notarize true; else set_output notarize false; fi
 
@@ -205,7 +206,7 @@ jobs:
           unzip -l "$out/FLUX-Capture-$VERSION.zip"
           node -e '
             const fs = require("fs");
-            fs.writeFileSync(process.argv[1], JSON.stringify({ platform: "extension", version: process.env.VERSION, updater: null, checks: ["manifest names this version"] }));
+            fs.writeFileSync(process.argv[1], JSON.stringify({ platform: "extension", sourceCommit: process.env.GITHUB_SHA, version: process.env.VERSION, updater: null, checks: ["manifest names this version"] }));
           ' "$out/platform.json"
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:

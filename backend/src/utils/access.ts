@@ -14,14 +14,11 @@ export function loopbackHost(host: string | undefined): boolean {
 
 export const isLoopbackAddress = (address: string) => loopbackNames.has(address) || address === '::ffff:127.0.0.1';
 
-// The desktop app's WebView (macOS/Linux, Windows) and the Vite dev server used by `npm run app:dev`.
-const appOrigins = new Set([
-  'tauri://localhost',
-  'http://tauri.localhost',
-  'https://tauri.localhost',
-  'http://localhost:5173',
-  'http://127.0.0.1:5173',
-]);
+// The desktop app's WebView (macOS/Linux, Windows). The Vite dev server (`npm run app:dev`) is not
+// trusted by default: any local page on Vite's usual port could otherwise use the engine's public
+// routes and ask to pair. Debug builds of the app name it in FLUX_ALLOWED_ORIGINS
+// (desktop/src-tauri/src/dev_profile.rs), and a hand-started engine needs it set the same way.
+const appOrigins = new Set(['tauri://localhost', 'http://tauri.localhost', 'https://tauri.localhost']);
 
 /** FLUX_ALLOWED_ORIGINS: extra exact origins, comma separated (for example another dev server port). */
 export function extraOrigins(value = process.env.FLUX_ALLOWED_ORIGINS): Set<string> {

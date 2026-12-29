@@ -16,10 +16,16 @@
 // BitTorrent peer traffic does not go through HTTP proxies, so the gate cannot hold torrents back.
 // The engine reports what running torrents receive (setReserved) and web transfers share what is
 // left, so torrents count toward the total; each torrent is still limited on its own by aria2.
+//
+// A transfer FLUX started on its own (a feed's item) also comes here, unmetered, so that every
+// connection it makes, redirects included, is checked against where it may go
+// (utils/destinations.ts): the gate resolves the name, checks every address and connects to one
+// it checked. A refused connection is answered 403, and the lease says why.
 // Nothing runs until the first transfer asks for a lease.
 import net from 'node:net';
 import { lookup } from 'node:dns/promises';
 import { randomBytes, timingSafeEqual } from 'node:crypto';
+import { checkDestination, DestinationRefused, type DestinationPolicy } from '../utils/destinations.js';
 
 /** What a tool needs to use the gate. */
 export interface GateLease {
@@ -40,6 +46,8 @@ export interface GateLease {
    * if it did. A tool sees only the gate's 502; the engine reads this to tell a lost network apart.
    */
   failure(): string | undefined;
+  /** Why the gate last refused a connection that the transfer's destination policy does not allow. */
+  refusal(): string | undefined;
   close(): void;
 }
 
@@ -113,6 +121,10 @@ interface Flow {
    * held back: that transfer keeps its own limit, as it would without the gate.
    */
   metered: boolean;
+  /** Where the transfer may connect, for one FLUX started on its own (utils/destinations.ts). */
+  destinations?: DestinationPolicy;
+  refusal?: string;
+  onRefused?: (message: string) => void;
 }
 
 const TICK_MS = 200;
@@ -292,8 +304,23 @@ async function viaSocks(up: Upstream, host: string, port: number, ipv4: boolean,
   }
 }
 
-function openUpstream(flow: Flow, host: string, port: number, track: Track) {
+/** Connects to the first of `addresses` that answers. */
+async function connectAny(addresses: string[], port: number, track: Track) {
+  let last: unknown;
+  for (const address of addresses) {
+    try {
+      return await connectSocket(address, port, false, track);
+    } catch (err) {
+      last = err;
+    }
+  }
+  throw last ?? new Error('No address to connect to');
+}
+
+function openUpstream(flow: Flow, host: string, port: number, track: Track, addresses?: string[]) {
   const up = flow.upstream;
+  // Addresses the destination check resolved and allowed: the connection goes to one of them.
+  if (addresses?.length) return up.kind === 'direct' ? connectAny(addresses, port, track) : viaSocks(up, addresses[0], port, flow.ipv4, track);
   if (up.kind === 'direct') return connectSocket(host, port, flow.ipv4, track);
   if (up.kind === 'http') return viaHttpProxy(up, host, port, track);
   return viaSocks(up, host, port, flow.ipv4, track);
@@ -439,7 +466,15 @@ export class BandwidthGate {
    */
   async open(
     id: string,
-    options: { upstream?: string; ipv4?: boolean; metered?: boolean } = {},
+    options: {
+      upstream?: string;
+      ipv4?: boolean;
+      metered?: boolean;
+      /** Check every connection against this policy (a transfer FLUX started on its own). */
+      destinations?: DestinationPolicy;
+      /** Told each time a connection is refused by the policy. */
+      onRefused?: (message: string) => void;
+    } = {},
   ): Promise<GateLease | undefined> {
     const upstream = parseUpstream(options.upstream);
     if (!upstream) return undefined;
@@ -463,6 +498,8 @@ export class BandwidthGate {
       wanted: true,
       seen: 0,
       metered: options.metered ?? true,
+      destinations: options.destinations,
+      onRefused: options.onRefused,
     };
     this.flows.set(user, flow);
     const proxy = 'http://127.0.0.1:' + port;
@@ -473,6 +510,7 @@ export class BandwidthGate {
       url: 'http://' + user + ':' + pass + '@127.0.0.1:' + port,
       tunnel: upstream.kind !== 'http',
       failure: () => flow.failure,
+      refusal: () => flow.refusal,
       close: () => {
         if (!this.flows.delete(user)) return;
         this.drop(flow);
@@ -554,6 +592,28 @@ export class BandwidthGate {
     const toProxy = !tunnel && flow.upstream.kind === 'http';
     if (!toProxy && (!port || port > 65535)) return answer(client, '400 Bad Request');
 
+    // A transfer FLUX started on its own: checked before anything is sent. The name is resolved
+    // here only when nothing behind the gate resolves it (direct, or a socks5:// route, which
+    // would resolve it here anyway); the connection then goes to an address that was checked.
+    let addresses: string[] | undefined;
+    if (flow.destinations) {
+      try {
+        addresses = await checkDestination(host, port || (toProxy ? 80 : 0), flow.destinations, {
+          resolve: flow.upstream.kind === 'direct' || flow.upstream.kind === 'socks5',
+          ipv4: flow.ipv4,
+        });
+      } catch (err) {
+        if (!(err instanceof DestinationRefused)) {
+          flow.failure = (err as Error).message;
+          return answer(client, '502 Bad Gateway');
+        }
+        flow.refusal = err.message;
+        flow.onRefused?.(err.message);
+        return answer(client, '403 Forbidden');
+      }
+      if (!this.flows.has(flow.user) || client.destroyed) return void client.destroy();
+    }
+
     const conn: Conn = { client, throttled: false, blocked: false };
     flow.conns.add(conn);
     flow.seen = Date.now();
@@ -565,7 +625,7 @@ export class BandwidthGate {
     });
     let upstream: net.Socket;
     try {
-      upstream = await this.reach(flow, conn, toProxy ? undefined : { host, port });
+      upstream = await this.reach(flow, conn, toProxy ? undefined : { host, port, addresses });
     } catch (err) {
       flow.conns.delete(conn);
       flow.failure = (err as Error).message || 'The source could not be reached';
@@ -604,10 +664,12 @@ export class BandwidthGate {
   }
 
   /** Connects to the source (or to an HTTP upstream proxy itself), within the handshake timeout. */
-  private reach(flow: Flow, conn: Conn, target?: { host: string; port: number }) {
+  private reach(flow: Flow, conn: Conn, target?: { host: string; port: number; addresses?: string[] }) {
     const track: Track = (socket) => (conn.pending = socket);
     const up = flow.upstream;
-    const work = target ? openUpstream(flow, target.host, target.port, track) : connectSocket(up.host!, up.port!, false, track);
+    const work = target
+      ? openUpstream(flow, target.host, target.port, track, target.addresses)
+      : connectSocket(up.host!, up.port!, false, track);
     return new Promise<net.Socket>((resolve, reject) => {
       let settled = false;
       const timer = setTimeout(() => {

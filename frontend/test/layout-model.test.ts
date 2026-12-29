@@ -227,7 +227,7 @@ test('upgrades from v1 and from before v1 also open in Table', () => {
   assert.equal(v1.presentation, 'table');
   assert.equal(v1.inspectorDock, 'bottom');
   assert.equal(v1.rowHeight, 58);
-  // v1's shipped density moves to v3's default through v2's.
+  // v1's shipped density moves to v3's default.
   const v1Defaulted = loadLayout(store({ [legacyStorageKey]: { rowHeight: 45, listFont: 12.5 } }));
   assert.equal(densityOf(v1Defaulted), 'balanced');
   const older = loadLayout(store({ 'kelex.activityPane': 'collapsed' }));

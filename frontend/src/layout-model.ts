@@ -186,14 +186,18 @@ export function migrateV1(v1: Record<string, unknown>): Record<string, unknown> 
 /**
  * v2 → v3 (Direction D). An upgrade keeps what the person had: the queue as a table, the inspector
  * under it where the activity pane was, and every customized value as it was. Only values still
- * at v2's shipped defaults take v3's: the default density pair (38 px rows, 13 px text) and the
- * default Media Studio split. A v1 layout passes through migrateV1 first.
+ * at their release's shipped defaults take v3's: v2's density pair (38 px rows, 13 px text), and
+ * the Media Studio split v1 and v2 both shipped.
+ *
+ * A v1 layout passes through migrateV1 first (`from: 'v1'`). That has already dropped v1's own
+ * defaults, so a row height or text size still in it is the person's choice, and v2's pair is not
+ * applied to it: 2.3.5's slider reached 38 px, and a v1 layout never had v2's defaults.
  */
-export function migrateV2(v2: Record<string, unknown>): Record<string, unknown> {
+export function migrateV2(v2: Record<string, unknown>, from: 'v1' | 'v2' = 'v2'): Record<string, unknown> {
   const next: Record<string, unknown> = { ...v2, version: 3, presentation: 'table', inspectorDock: 'bottom' };
   const rowHeight = next.rowHeight ?? v2Defaults.rowHeight;
   const listFont = next.listFont ?? v2Defaults.listFont;
-  if (rowHeight === v2Defaults.rowHeight && listFont === v2Defaults.listFont) {
+  if (from === 'v2' && rowHeight === v2Defaults.rowHeight && listFont === v2Defaults.listFont) {
     delete next.rowHeight;
     delete next.listFont;
   }
@@ -306,8 +310,10 @@ export function loadLayout(read: (key: string) => string | null): Layout {
     if (current) return fromStored(current);
     const v2 = parse(read(v2StorageKey)) ?? parse(read(renamedStorageKey));
     const v1 = v2 ? null : parse(read(legacyStorageKey));
-    const earlier = v2 ?? (v1 ? migrateV1(v1) : preV1(read));
-    return fromStored({ ...(earlier ? migrateV2(earlier) : {}), ...reviewSettings(read) });
+    const older = v2 ? null : v1 ? migrateV1(v1) : preV1(read);
+    // Only a layout read from a v2 key had v2's defaults; v1 and pre-v1 layouts never did.
+    const earlier = v2 ? migrateV2(v2) : older ? migrateV2(older, 'v1') : {};
+    return fromStored({ ...earlier, ...reviewSettings(read) });
   } catch {
     return { ...defaults };
   }

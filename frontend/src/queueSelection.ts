@@ -2,6 +2,7 @@ import { useEffect, useRef, useState } from 'react';
 import type { Job } from './downloads';
 
 export type TransferAction = 'pause' | 'resume' | 'retry';
+const none: Job[] = [];
 export function transferAction(job: Pick<Job, 'type' | 'status'>): TransferAction | undefined {
   if (job.type === 'convert') return;
   if (['queued', 'downloading', 'seeding'].includes(job.status)) return 'pause';
@@ -29,16 +30,17 @@ export function useQueueSelection(items: Job[], jobs: Job[]) {
   const anchor = useRef('');
   // While Shift+arrows extend a range: its anchor, and what was selected before it began.
   const extending = useRef<{ anchor: string; base: Set<string> } | null>(null);
-  const selected = items.filter((job) => ids?.has(job.id));
+  // Not selecting: nothing to look up, however long the queue.
+  const selected = ids ? items.filter((job) => ids.has(job.id)) : none;
   const all = items.length > 0 && selected.length === items.length;
   const hidden = ids ? ids.size - selected.length : 0;
   useEffect(() => {
     if (!items.some((job) => job.id === anchor.current)) anchor.current = '';
   }, [items]);
   useEffect(() => {
-    const known = new Set(jobs.map((job) => job.id));
     setIds((prev) => {
       if (!prev) return prev;
+      const known = new Set(jobs.map((job) => job.id));
       const kept = new Set([...prev].filter((id) => known.has(id)));
       return kept.size === prev.size ? prev : kept;
     });

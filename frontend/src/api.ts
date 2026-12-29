@@ -96,6 +96,12 @@ export async function reveal(path?: string) {
   await invoke('reveal_download', { path: path || null });
 }
 
+/** Opens FLUX's repository in the browser (About › Source on GitHub). The macOS app only. */
+export async function openRepository() {
+  const { invoke } = await import('@tauri-apps/api/core');
+  await invoke('open_repository');
+}
+
 /** Opens a finished file with its default app. The shell refuses programs and scripts. */
 export async function openFile(path: string) {
   const { invoke } = await import('@tauri-apps/api/core');

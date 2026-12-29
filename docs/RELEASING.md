@@ -75,13 +75,13 @@ cd desktop && npx tauri signer generate -w ~/.tauri/flux-updates.key   # asks fo
 | `FLUX_UPDATER_PUBKEY` | Variable (not secret) | The contents of `~/.tauri/flux-updates.key.pub` |
 
 With all three set, the release build does the following:
-- It adds the public key to the app, with `requireSignedVersion` on. FLUX then shows **Check for Updates…**, and Settings gets an automatic-check option, off by default.
+- It adds the public key to the app, with `requireSignedVersion` on. About FLUX shows **Check for updates** and an automatic-check option, off by default.
 - It signs the update packages: `.app.tar.gz` for macOS, the setup `.exe` for Windows and the AppImage for Linux.
 - It writes `latest.json`.
 
-Without the three, the build has no update code path at all (`desktop/src-tauri/src/updates.rs`).
+The workflow enables app updates when all three entries are present. Otherwise users download each version from GitHub Releases. A signed build requires a signature bound to the offered version. It checks settings again before installation and asks for a new check if the route changed. Tor uses remote name resolution. An authenticated Tor proxy requires manual updates because its login stays in the engine. Checks and package downloads require HTTPS.
 
-A version built without the key cannot update itself. Its users download the next version by hand. So add the key before the first release that should update.
+The 3.0.0 draft is built for manual updates. The local signed fixtures cover valid packages, altered packages, a mismatched key, a mismatched version and proxy routing. Before turning on production updates, use an isolated signed build and two test versions to check installation and restart on each enabled platform.
 
 ### Apple Developer ID and notarization
 
@@ -100,7 +100,7 @@ Windows code signing is not set up. SmartScreen warns about the unsigned install
 
 ## Before the first public release
 
-- **Clean the history.** A personal file is in the published history of `main` (`7ca4d2c`). Remove it with the owner's approval before publishing; the plan is outside the repository, in the review package. Rewriting history changes every commit hash, so build the release after the rewrite.
+- **Resolve the public-history issue.** Publication requires the owner to approve remediation or explicitly accept the known personal file in old history. The plan is outside the repository in the local review package. If history is rewritten, rebuild the draft from the resulting source revision.
 - **Decide the licence.** The repository has none yet, so the default is all rights reserved.
 - **Add the update key**, if 3.0.0 should be able to update itself.
 

@@ -24,3 +24,22 @@ export function limitTiming(status: string) {
 export function versionsText(app: string, rows: readonly (readonly [string, string | null | undefined])[]) {
   return ['FLUX ' + app, ...rows.map(([name, value]) => name + ': ' + (value || 'Not installed'))].join('\n');
 }
+
+/** The repository About links to. The macOS shell opens the same address (REPOSITORY in menu.rs). */
+export const repositoryUrl = 'https://github.com/0xakikp/flux';
+
+/**
+ * About's "Source on GitHub". In a browser and the demo it stays a plain link. The macOS app's
+ * WebView opens no windows, so there the click asks the shell to open the repository (`open`), and
+ * a failure is reported instead of the link doing nothing.
+ */
+export function followRepository(
+  event: { preventDefault(): void },
+  desktop: boolean,
+  open: () => Promise<unknown>,
+  failed: (message: string) => void,
+) {
+  if (!desktop) return;
+  event.preventDefault();
+  open().catch((err: unknown) => failed('Could not open the browser: ' + String((err as Error)?.message ?? err)));
+}

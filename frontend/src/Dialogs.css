@@ -671,6 +671,33 @@
   font-size: 12.5px;
   color: var(--muted);
 }
+.about-updates {
+  margin-top: 16px;
+}
+.about-update-status,
+.about-update-note {
+  margin: 0;
+  padding: 0 12px 8px;
+  color: var(--muted);
+  font-size: 12px;
+}
+.about-update-status.failed {
+  color: var(--state-wait);
+}
+.about-update-actions {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  padding: 0 12px;
+}
+.about-update-actions label {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+}
+
 .about-links {
   display: flex;
   gap: 6px;

@@ -1,21 +1,21 @@
-import { execFile, execFileSync } from 'node:child_process';
+import { execFileSync } from 'node:child_process';
+import { execTool, toolEnv } from './children.js';
 import { createHash } from 'node:crypto';
 import { existsSync } from 'node:fs';
 import { access, mkdir, mkdtemp, rename, rm, writeFile } from 'node:fs/promises';
 import { join } from 'node:path';
 import os from 'node:os';
-import { promisify } from 'node:util';
 import { logger } from './logger.js';
 import { env, toolsHome } from './brand.js';
 import { routedFetch, type FetchRoute } from '../services/routed-fetch.js';
 
-const exec = promisify(execFile);
+const exec = execTool;
 const BIN_DIR = join(toolsHome(), 'bin');
 const managedExtractor = join(BIN_DIR, process.platform === 'win32' ? 'yt-dlp.exe' : 'yt-dlp');
 const dateVersion = /^\d{4}\.\d{1,2}\.\d{1,2}(?:\.\d+)*$/;
-let extractor: Promise<string> | undefined;
-let update: Promise<{ path: string; installed: boolean }> | undefined;
-let lastCheck = 0;
+let extractor: Promise<string | null> | undefined;
+let update: { proxy?: string; result: Promise<{ path: string; installed: boolean }> } | undefined;
+let lastCheck: { proxy?: string; at: number } | undefined;
 
 export async function fileExists(path: string): Promise<boolean> {
   try {
@@ -34,6 +34,7 @@ export function findSystemBinary(name: string): string | null {
   for (const dir of paths) if (existsSync(join(dir, name))) return join(dir, name);
   try {
     const path = execFileSync(process.platform === 'win32' ? 'where' : 'which', [name], {
+      env: toolEnv(),
       stdio: ['ignore', 'pipe', 'ignore'],
     })
       .toString()
@@ -78,6 +79,8 @@ async function installRelease(current?: string, route?: FetchRoute) {
     maxRedirects: 3,
     headers: { Accept: 'application/vnd.github+json' },
     what: 'The yt-dlp release check',
+    // FLUX's own request: it and its redirects reach only the internet (utils/destinations.ts).
+    destinations: { private: false },
   });
   if (release.status !== 200)
     throw new Error('Cannot check the official yt-dlp release (HTTP ' + release.status + ').');
@@ -111,6 +114,8 @@ async function installRelease(current?: string, route?: FetchRoute) {
     // GitHub sends release files from another host.
     maxRedirects: 5,
     what: 'The yt-dlp download',
+    // FLUX's own request: it and its redirects reach only the internet (utils/destinations.ts).
+    destinations: { private: false },
   });
   if (response.status !== 200) throw new Error('Cannot download yt-dlp (HTTP ' + response.status + ').');
   const binary = response.body;
@@ -133,32 +138,36 @@ async function installRelease(current?: string, route?: FetchRoute) {
   }
 }
 
-// Concurrent transfers share a checked, atomically installed release. Keep working system tools available.
+// Concurrent checks on the same route can share a request. Checks on different routes run in turn
+// so that the managed binary has one writer and a routed check cannot join a direct request.
 // `route`: Tor or a proxy the update must go through (a routed transfer's own, or the Tor default).
 export async function updateExtractor(current?: string, forceCheck = false, route?: FetchRoute) {
-  if (update) return update;
-  if (current && !forceCheck && Date.now() - lastCheck < 10 * 60 * 1000)
+  const proxy = route?.proxy;
+  while (update) {
+    if (update.proxy === proxy) return update.result;
+    await update.result.catch(() => undefined);
+  }
+  if (current && !forceCheck && lastCheck && lastCheck.proxy === proxy && Date.now() - lastCheck.at < 10 * 60 * 1000)
     return { path: (await extractor) || current, installed: false };
-  lastCheck = Date.now();
-  update = installRelease(current, route);
+  lastCheck = { proxy, at: Date.now() };
+  const result = installRelease(current, route);
+  update = { proxy, result };
   try {
-    const result = await update;
-    extractor = Promise.resolve(result.path);
-    return result;
+    const installed = await result;
+    extractor = Promise.resolve(installed.path);
+    return installed;
   } finally {
     update = undefined;
   }
 }
 
-export async function resolveBinary(name: 'yt-dlp' | 'aria2c' | 'ffmpeg' | 'ffprobe'): Promise<string> {
+export async function resolveBinary(name: 'yt-dlp' | 'aria2c' | 'ffmpeg' | 'ffprobe', route?: FetchRoute): Promise<string> {
   if (name === 'yt-dlp') {
-    extractor ??= preferredExtractor()
-      .then(async (path) => path || (await updateExtractor()).path)
-      .catch((err) => {
-        extractor = undefined;
-        throw err;
-      });
-    return extractor;
+    extractor ??= preferredExtractor().catch((err) => {
+      extractor = undefined;
+      throw err;
+    });
+    return (await extractor) || (await updateExtractor(undefined, false, route)).path;
   }
   const system = findSystemBinary(name);
   if (system) return system;

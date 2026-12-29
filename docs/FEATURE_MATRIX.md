@@ -111,7 +111,7 @@ The biggest gaps, by the owner's own priorities:
 | HTTP source, connection, resume and integrity information | Partial | Shows host, connection count and route. No resume capability or integrity. |
 | Segmented transfer map from real engine data | Missing | Needs piece data from aria2 RPC. Nothing is drawn without it. |
 | Connection activity indicators | Partial | The status-bar arrows light while data moves. There is no per-transfer indicator. |
-| Smooth progress transitions | Verified | Bars glide to each reading over 1 s (`transition: width 1s linear`, `Flow.css`); measured in [`PERFORMANCE_REPORT.md`](PERFORMANCE_REPORT.md#release-candidate-2026-12-25), where the glide is the per-frame layout cost. Reduce motion turns it off. |
+| Smooth progress transitions | Verified | Bars glide to each reading over 1 s with a transform that runs on the compositor (`transition: transform 1s linear`, `Flow.css`, `progressGlide.ts`), only while on screen; measured in [`PERFORMANCE_REPORT.md`](PERFORMANCE_REPORT.md#progress-glide-on-the-compositor-2026-12-25). Reduce motion turns it off. |
 | Completion transition | Missing | |
 
 ## 4. Signature experiences

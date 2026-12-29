@@ -14,6 +14,7 @@ import { join } from 'node:path';
 import { setTimeout as delay } from 'node:timers/promises';
 import { scratchDir } from './scratch.mjs';
 import { closedPort, listen, socksProxy, startEngine, until } from './net-fixtures.mjs';
+import { updateExtractor } from '../dist/utils/dependencies.js';
 
 const MAGNET = 'magnet:?xt=urn:btih:' + 'b'.repeat(40) + '&amp;dn=fixture';
 
@@ -46,6 +47,17 @@ const feed = (items) =>
   items.map(([title, link]) => '<item><title>' + title + '</title><link>' + link + '</link></item>').join('') +
   '</channel></rss>';
 
+test('concurrent extractor checks keep the route requested for each check', async (t) => {
+  const first = await socksProxy(t);
+  const second = await socksProxy(t);
+  const check = (proxy) => updateExtractor(undefined, true, { proxy, label: 'Tor', setting: 'the fixture route' });
+  const results = await Promise.allSettled([check(first.url), check(second.url)]);
+  assert.ok(results.every((result) => result.status === 'rejected' && /through Tor/.test(result.reason.message)));
+  // Both stand-ins refuse the GitHub name locally. Joining one check would leave the other idle.
+  assert.deepEqual(first.requests.map(({ host }) => host), ['api.github.com']);
+  assert.deepEqual(second.requests.map(({ host }) => host), ['api.github.com']);
+});
+
 test('feeds are checked through Tor when it is the default, on schedule and on demand, with names resolved by Tor; torrent items are refused with the remedy', async (t) => {
   const { home, downloads, tmp } = await scratch('rss');
   const file = Buffer.alloc(64 * 1024, 3);
@@ -60,9 +72,14 @@ test('feeds are checked through Tor when it is the default, on schedule and on d
     '/a.bin': (req, res) => res.writeHead(200, { 'Content-Length': file.length }).end(file),
   });
   // The names exist only inside the stand-in for Tor: a client that resolved them itself would fail.
-  const tor = await socksProxy(t, { hosts: { 'feed.flux.test': source.port, 'files.flux.test': source.port } });
-  const engine = await startEngine(t, { HOME: home, DOWNLOAD_DIR: downloads, TMPDIR: tmp, FLUX_TOR_PROXY: tor.url, FLUX_TOR_DEFAULT: '1' });
-  assert.equal((await engine.call('/system/config')).body.torProxy, tor.url);
+  const login = { user: 'fixture-stream-user', pass: 'fixture-stream-password' };
+  const tor = await socksProxy(t, { login, hosts: { 'feed.flux.test': source.port, 'files.flux.test': source.port } });
+  const route = tor.url.replace('://', '://' + login.user + ':' + login.pass + '@');
+  const engine = await startEngine(t, { HOME: home, DOWNLOAD_DIR: downloads, TMPDIR: tmp, FLUX_TOR_PROXY: route, FLUX_TOR_DEFAULT: '1' });
+  const config = await engine.call('/system/config');
+  assert.equal(config.body.torProxy, tor.url);
+  assert.equal(config.body.torProxyRequiresAuth, true);
+  assert.ok(!config.raw.includes(login.user) && !config.raw.includes(login.pass));
 
   // Private trackers put a passkey in the feed address: the logs never show it.
   const added = await engine.call('/rss/feeds', 'POST', { name: 'Fixture', url: 'http://feed.flux.test/rss.xml?passkey=5ec7e7a55c0de' });
@@ -173,6 +190,7 @@ test('the torrent search goes through Tor by name, and a direct choice or a feed
   const source = await web(t, { '/rss.xml': (req, res) => res.writeHead(200).end(feed([])) });
   const tor = await socksProxy(t);
   const engine = await startEngine(t, { HOME: home, DOWNLOAD_DIR: downloads, TMPDIR: tmp, FLUX_TOR_PROXY: tor.url });
+  assert.equal((await engine.call('/system/config')).body.torProxyRequiresAuth, false);
   // Tor is off by default: a feed check is direct (here, to the local fixture).
   const plain = await engine.call('/rss/feeds', 'POST', { name: 'Plain', url: 'http://127.0.0.1:' + source.port + '/rss.xml' });
   assert.equal((await engine.call('/rss/feeds/' + plain.body.id + '/check', 'POST')).status, 200);

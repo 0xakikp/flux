@@ -364,7 +364,8 @@ test('the engine token is created owner-only on first start and kept', async (t)
   // An installation from before the rename keeps its ~/.kelex folder.
   const legacyHome = join(dir, 'legacy-home');
   await mkdir(join(legacyHome, '.kelex'), { recursive: true });
-  await startEngine(t, { HOME: legacyHome, DOWNLOAD_DIR: downloads, FLUX_TOKEN: '' });
+  // Its own download folder: the second engine above still holds this one (utils/engine-lock.ts).
+  await startEngine(t, { HOME: legacyHome, DOWNLOAD_DIR: join(dir, 'legacy-downloads'), FLUX_TOKEN: '' });
   assert.match((await readFile(join(legacyHome, '.kelex', 'engine-token'), 'utf8')).trim(), /^[0-9a-f]{64}$/);
   assert.equal(existsSync(join(legacyHome, '.flux')), false);
 });

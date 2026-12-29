@@ -3,6 +3,7 @@ import { z } from 'zod';
 import { downloadManager, RouteRefusal } from '../services/download-manager.js';
 import { resolveBinary } from '../utils/dependencies.js';
 import { extractorContext, lookup } from '../services/source-info.js';
+import { redactLogLine } from '../utils/redact.js';
 
 const downloadSchema = z.object({
   url: z.string().url(),
@@ -20,7 +21,7 @@ async function extractor(target: string, url: string, args: string[]) {
   const route = await downloadManager.lookupProxy({ extractor: true });
   try {
     const context = extractorContext({ url }, undefined, route.proxy, target);
-    return await lookup(await resolveBinary('yt-dlp'), [...context.args, ...args], {
+    return await lookup(await resolveBinary('yt-dlp', downloadManager.lookupRoute()), [...context.args, ...args], {
       input: context.input,
       timeout: 60000,
       maxBuffer: 32 * 1024 * 1024,
@@ -87,7 +88,7 @@ export async function youtubeRoutes(fastify: FastifyInstance) {
       if ((err as NodeJS.ErrnoException).code === 'ENOENT')
         return { results: [], query: q, total: 0, error: 'yt-dlp is not installed. Run "brew install yt-dlp" to install YouTube support.' };
       // If yt-dlp failed, return empty results with the error so the interface can handle it.
-      fastify.log.warn({ err: (err as { stderr?: string }).stderr?.trim() }, 'YouTube search failed');
+      fastify.log.warn({ err: redactLogLine((err as { stderr?: string }).stderr?.trim() || '') }, 'YouTube search failed');
       return { results: [], query: q, total: 0, error: 'YouTube search requires authentication. Use the URL tab to paste a direct YouTube link.' };
     }
     try {
